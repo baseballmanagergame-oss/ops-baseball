@@ -5,3 +5,5 @@ roms/
 
 node_modules/
 dist/
+
+public/cores/
