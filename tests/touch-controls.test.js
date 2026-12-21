@@ -25,6 +25,7 @@ function setup() {
   const root = document.createElement('div')
   const sink = { down: vi.fn(), up: vi.fn(), menu: vi.fn() }
   const controls = mountTouchControls(root, sink, { vibrate: false })
+  for (const el of root.querySelectorAll('*')) el.setPointerCapture = () => {}
   return { root, sink, controls }
 }
 
