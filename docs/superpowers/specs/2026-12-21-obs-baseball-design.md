@@ -110,8 +110,9 @@ menu save / leaving the app -> emulator.saveState -> rom-store
   - `rom-patcher`
   - `input` mapping
   - `rom-store`, using fake-indexeddb
-- **Emulator check:** a freely licensed homebrew NES ROM is kept in `tests/fixtures/`, so no copyrighted ROM is
-  ever needed in the repo.
+- **Test ROMs:** unit tests build a tiny valid iNES file in code (`tests/fixtures/make-test-rom.js`), so no
+  third-party ROM is ever in the repo. The emulator module is tested with Nostalgist mocked, and the real core is
+  checked by hand.
 - **Manual testing:**
   - In Chrome on PC, including device emulation, using the owner's local RBI Baseball ROM.
   - By the owner on an Android phone.

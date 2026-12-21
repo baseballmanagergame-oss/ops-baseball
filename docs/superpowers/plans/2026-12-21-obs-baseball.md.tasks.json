@@ -1,0 +1,107 @@
+{
+  "planPath": "docs/superpowers/plans/2026-12-21-obs-baseball.md",
+  "tasks": [
+    {
+      "id": 0,
+      "subject": "Task 0: Project scaffold and core files",
+      "status": "pending",
+      "description": "See docs/superpowers/plans/2026-12-21-obs-baseball.md, Task 0: Project scaffold and core files\n\n```json:metadata\n{\"files\":[],\"verifyCommand\":\"npm test\",\"acceptanceCriteria\":[\"See plan Task 0\"],\"requiresUserVerification\":false}\n```"
+    },
+    {
+      "id": 1,
+      "subject": "Task 1: rom-id",
+      "status": "pending",
+      "blockedBy": [
+        0
+      ],
+      "description": "See docs/superpowers/plans/2026-12-21-obs-baseball.md, Task 1: rom-id\n\n```json:metadata\n{\"files\":[],\"verifyCommand\":\"npm test\",\"acceptanceCriteria\":[\"See plan Task 1\"],\"requiresUserVerification\":false}\n```"
+    },
+    {
+      "id": 2,
+      "subject": "Task 2: rom-patcher",
+      "status": "pending",
+      "blockedBy": [
+        0
+      ],
+      "description": "See docs/superpowers/plans/2026-12-21-obs-baseball.md, Task 2: rom-patcher\n\n```json:metadata\n{\"files\":[],\"verifyCommand\":\"npm test\",\"acceptanceCriteria\":[\"See plan Task 2\"],\"requiresUserVerification\":false}\n```"
+    },
+    {
+      "id": 3,
+      "subject": "Task 3: rom-store (IndexedDB)",
+      "status": "pending",
+      "blockedBy": [
+        0
+      ],
+      "description": "See docs/superpowers/plans/2026-12-21-obs-baseball.md, Task 3: rom-store (IndexedDB)\n\n```json:metadata\n{\"files\":[],\"verifyCommand\":\"npm test\",\"acceptanceCriteria\":[\"See plan Task 3\"],\"requiresUserVerification\":false}\n```"
+    },
+    {
+      "id": 4,
+      "subject": "Task 4: input (keyboard mapping)",
+      "status": "pending",
+      "blockedBy": [
+        0
+      ],
+      "description": "See docs/superpowers/plans/2026-12-21-obs-baseball.md, Task 4: input (keyboard mapping)\n\n```json:metadata\n{\"files\":[],\"verifyCommand\":\"npm test\",\"acceptanceCriteria\":[\"See plan Task 4\"],\"requiresUserVerification\":false}\n```"
+    },
+    {
+      "id": 5,
+      "subject": "Task 5: touch-controls",
+      "status": "pending",
+      "blockedBy": [
+        0
+      ],
+      "description": "See docs/superpowers/plans/2026-12-21-obs-baseball.md, Task 5: touch-controls\n\n```json:metadata\n{\"files\":[],\"verifyCommand\":\"npm test\",\"acceptanceCriteria\":[\"See plan Task 5\"],\"requiresUserVerification\":false}\n```"
+    },
+    {
+      "id": 6,
+      "subject": "Task 6: emulator wrapper",
+      "status": "pending",
+      "blockedBy": [
+        0
+      ],
+      "description": "See docs/superpowers/plans/2026-12-21-obs-baseball.md, Task 6: emulator wrapper\n\n```json:metadata\n{\"files\":[],\"verifyCommand\":\"npm test\",\"acceptanceCriteria\":[\"See plan Task 6\"],\"requiresUserVerification\":false}\n```"
+    },
+    {
+      "id": 7,
+      "subject": "Task 7: App screens, menu, auto-save, first real run",
+      "status": "pending",
+      "blockedBy": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "description": "See docs/superpowers/plans/2026-12-21-obs-baseball.md, Task 7: App screens, menu, auto-save, first real run\n\n```json:metadata\n{\"files\":[],\"verifyCommand\":\"\",\"acceptanceCriteria\":[\"See plan Task 7\"],\"requiresUserVerification\":true,\"userVerificationPrompt\":\"O.B.S. Baseball is running at the local URL. Does RBI Baseball play correctly on your PC (keyboard controls, save/load, and resume)?\"}\n```"
+    },
+    {
+      "id": 8,
+      "subject": "Task 8: Installable PWA and offline",
+      "status": "pending",
+      "blockedBy": [
+        7
+      ],
+      "description": "See docs/superpowers/plans/2026-12-21-obs-baseball.md, Task 8: Installable PWA and offline\n\n```json:metadata\n{\"files\":[],\"verifyCommand\":\"\",\"acceptanceCriteria\":[\"See plan Task 8\"],\"requiresUserVerification\":false}\n```"
+    },
+    {
+      "id": 9,
+      "subject": "Task 9: Deploy to GitHub Pages",
+      "status": "pending",
+      "blockedBy": [
+        8
+      ],
+      "description": "See docs/superpowers/plans/2026-12-21-obs-baseball.md, Task 9: Deploy to GitHub Pages\n\n```json:metadata\n{\"files\":[],\"verifyCommand\":\"\",\"acceptanceCriteria\":[\"See plan Task 9\"],\"requiresUserVerification\":false}\n```"
+    },
+    {
+      "id": 10,
+      "subject": "Task 10: Owner test on Android",
+      "status": "pending",
+      "blockedBy": [
+        9
+      ],
+      "description": "See docs/superpowers/plans/2026-12-21-obs-baseball.md, Task 10: Owner test on Android\n\n```json:metadata\n{\"files\":[],\"verifyCommand\":\"\",\"acceptanceCriteria\":[\"See plan Task 10\"],\"requiresUserVerification\":true,\"userVerificationPrompt\":\"On your Android phone: does O.B.S. Baseball install, play RBI Baseball with good touch controls, save/resume, and work offline?\"}\n```"
+    }
+  ],
+  "lastUpdated": "2026-12-21T19:25:27.652Z"
+}
