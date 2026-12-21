@@ -1,0 +1,241 @@
+import { openStore } from './rom-store.js'
+import { parseHeader, identifyRom, KNOWN_ROMS } from './rom-id.js'
+import { applyPatches } from './rom-patcher.js'
+import { createEmulator } from './emulator.js'
+import { DEFAULT_KEYMAP, BUTTONS, remap, attachKeyboard } from './input.js'
+import { mountTouchControls } from './touch-controls.js'
+
+const $ = (sel) => document.querySelector(sel)
+const SLOTS = [0, 1, 2, 3]
+
+// In-memory fallback so the app still plays when IndexedDB is unavailable.
+function memoryStore() {
+  const roms = new Map(); const slots = new Map(); const settings = new Map()
+  return {
+    async saveRom(r) { roms.set(r.crc, { ...r, lastPlayed: Date.now() }) },
+    async touchRom() {},
+    async listRoms() { return [...roms.values()].map(({ crc, name, lastPlayed }) => ({ crc, name, lastPlayed })) },
+    async getRom(crc) { return roms.get(crc) },
+    async deleteRom(crc) { roms.delete(crc) },
+    async putSlot(crc, slot, v) { slots.set(`${crc}/${slot}`, { crc, slot: String(slot), ...v, time: Date.now() }) },
+    async listSlots(crc) { return Object.fromEntries([...slots.values()].filter((s) => s.crc === crc).map((s) => [s.slot, s])) },
+    async deleteSlot(crc, slot) { slots.delete(`${crc}/${slot}`) },
+    async getSetting(k, d) { return settings.has(k) ? settings.get(k) : d },
+    async setSetting(k, v) { settings.set(k, v) },
+    async exportSaves() { return { format: 'obs-baseball-saves', version: 1, settings: [], slots: [] } },
+    async importSaves() {},
+  }
+}
+
+export async function startApp() {
+  let store
+  try { store = await openStore() } catch {
+    store = memoryStore()
+    showBanner("Saves won't be kept in this browser.")
+  }
+
+  const state = {
+    emu: null, crc: null, romName: null, muted: false,
+    keymap: await store.getSetting('keymap', DEFAULT_KEYMAP),
+    detachKeys: null, touch: null,
+  }
+
+  // ---------- Home ----------
+  async function renderHome() {
+    show('home')
+    const list = $('#rom-list')
+    const roms = await store.listRoms()
+    $('#first-visit').hidden = roms.length > 0
+    list.innerHTML = ''
+    for (const r of roms) {
+      const label = KNOWN_ROMS[r.crc]?.label ?? r.name
+      const slots = await store.listSlots(r.crc)
+      const li = document.createElement('li')
+      li.innerHTML = `<button class="rom-play"></button>${slots.auto ? '<button class="rom-resume">Resume where you left off</button>' : ''}<button class="rom-del" aria-label="Remove">✕</button>`
+      li.querySelector('.rom-play').textContent = label
+      li.querySelector('.rom-play').onclick = () => play(r.crc)
+      li.querySelector('.rom-resume')?.addEventListener('click', () => play(r.crc, slots.auto.state))
+      li.querySelector('.rom-del').onclick = async () => { await store.deleteRom(r.crc); renderHome() }
+      list.append(li)
+    }
+  }
+
+  $('#rom-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0]
+    e.target.value = ''
+    if (!file) return
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    if (!parseHeader(bytes).valid) return homeError("That file isn't an NES ROM.")
+    const { crc } = identifyRom(bytes)
+    await store.saveRom({ crc, name: file.name, bytes })
+    play(crc)
+  })
+
+  function homeError(msg) { const p = $('#home-error'); p.textContent = msg; p.hidden = false }
+
+  // ---------- Play ----------
+  async function play(crc, initialState) {
+    $('#home-error').hidden = true
+    const rom = await store.getRom(crc)
+    if (!rom) return homeError('That ROM is no longer saved. Load it again.')
+    state.crc = crc
+    state.romName = rom.name
+    show('play')
+    const tap = $('#tap-to-start')
+    tap.hidden = false
+    // A user tap is required before audio can start on phones.
+    tap.querySelector('button').onclick = () => { tap.hidden = true; launch(rom, initialState) }
+  }
+
+  async function launch(rom, initialState) {
+    const errBox = $('#launch-error')
+    errBox.hidden = true
+    try {
+      const romBytes = applyPatches(rom.bytes, [])
+      state.emu = await createEmulator({ canvas: $('#screen'), romBytes, romName: rom.name, state: initialState })
+      state.muted = false // a fresh emulator starts unmuted
+      await store.touchRom(rom.crc)
+      if (!(await store.getSetting('sound', true))) { state.emu.toggleMute(); state.muted = true }
+      await attachInputs()
+    } catch (err) {
+      console.error(err)
+      errBox.querySelector('.error').textContent = 'The emulator failed to start. Check your connection the first time you play, then retry.'
+      errBox.hidden = false
+      errBox.querySelector('button').onclick = () => launch(rom, initialState)
+    }
+  }
+
+  const sink = {
+    down: (b, p) => state.emu?.down(b, p),
+    up: (b, p) => state.emu?.up(b, p),
+    menu: () => openMenu(),
+  }
+
+  async function attachInputs() {
+    detachInputs()
+    state.detachKeys = attachKeyboard(window, sink, () => state.keymap, openMenu)
+    const touchWanted = matchMedia('(pointer: coarse)').matches || (await store.getSetting('forceTouch', false))
+    if (touchWanted) state.touch = mountTouchControls($('#touch'), sink, { vibrate: await store.getSetting('vibrate', true) })
+    document.body.classList.toggle('has-touch', touchWanted)
+  }
+
+  function detachInputs() {
+    state.detachKeys?.(); state.detachKeys = null
+    state.touch?.destroy(); state.touch = null
+  }
+
+  async function stopGame() {
+    detachInputs()
+    state.emu?.exit()
+    state.emu = null
+  }
+
+  // ---------- Auto-save ----------
+  async function autoSave() {
+    if (!state.emu || !state.crc) return
+    try { await store.putSlot(state.crc, 'auto', await state.emu.saveState()) } catch (err) { console.warn('auto-save failed', err) }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoSave() })
+  window.addEventListener('pagehide', autoSave)
+
+  // ---------- Menu ----------
+  const menu = $('#menu')
+  async function openMenu() {
+    if (!state.emu || menu.open) return
+    state.emu.pause()
+    await renderMenu()
+    menu.showModal()
+  }
+  function closeMenu() { menu.close(); state.emu?.resume() }
+  menu.addEventListener('cancel', (e) => { e.preventDefault(); closeMenu() })
+
+  async function renderMenu() {
+    const slots = await store.listSlots(state.crc)
+    const box = $('#slots')
+    box.innerHTML = ''
+    for (const n of SLOTS) {
+      const s = slots[n]
+      const div = document.createElement('div')
+      div.className = 'slot'
+      div.innerHTML = `<div class="thumb"></div><div class="slot-label">Slot ${n + 1}<br><small>${s ? new Date(s.time).toLocaleString() : 'Empty'}</small></div><button data-save>Save</button><button data-load ${s ? '' : 'disabled'}>Load</button>`
+      if (s?.thumbnail) {
+        const img = new Image(); img.src = URL.createObjectURL(s.thumbnail); div.querySelector('.thumb').append(img)
+      }
+      div.querySelector('[data-save]').onclick = async () => { await store.putSlot(state.crc, n, await state.emu.saveState()); renderMenu() }
+      div.querySelector('[data-load]').onclick = async () => { await state.emu.loadState(s.state); closeMenu() }
+      box.append(div)
+    }
+    for (const input of menu.querySelectorAll('[data-setting]')) {
+      const key = input.dataset.setting
+      input.checked = await store.getSetting(key, key === 'forceTouch' ? false : true)
+    }
+    renderKeymap()
+  }
+
+  menu.addEventListener('click', async (e) => {
+    const action = e.target.closest('[data-action]')?.dataset.action
+    if (action === 'resume') closeMenu()
+    if (action === 'reset') { state.emu.reset(); closeMenu() }
+    if (action === 'home') { menu.close(); await autoSave(); await stopGame(); renderHome() }
+    if (action === 'export') downloadJson(await store.exportSaves(), 'obs-baseball-saves.json')
+  })
+
+  menu.addEventListener('change', async (e) => {
+    const key = e.target.dataset?.setting
+    if (key) {
+      await store.setSetting(key, e.target.checked)
+      if (key === 'sound' && state.muted === e.target.checked) { state.emu.toggleMute(); state.muted = !e.target.checked }
+      if (key === 'vibrate' || key === 'forceTouch') await attachInputs()
+    }
+    if (e.target.id === 'import-file' && e.target.files[0]) {
+      try { await store.importSaves(JSON.parse(await e.target.files[0].text())); renderMenu() }
+      catch { alertInMenu('That file is not an O.B.S. Baseball save file.') }
+      e.target.value = ''
+    }
+  })
+
+  function renderKeymap() {
+    const box = $('#keymap')
+    box.innerHTML = ''
+    for (const player of [1, 2]) {
+      for (const button of BUTTONS) {
+        const codes = Object.entries(state.keymap).filter(([, v]) => v.player === player && v.button === button).map(([k]) => k)
+        const row = document.createElement('div')
+        row.className = 'key-row'
+        row.innerHTML = `<span>P${player} ${button.toUpperCase()}</span><button>${codes.join(', ') || '—'}</button>`
+        row.querySelector('button').onclick = (ev) => {
+          ev.target.textContent = 'Press a key…'
+          const once = async (k) => {
+            k.preventDefault(); k.stopPropagation()
+            window.removeEventListener('keydown', once, true)
+            if (k.code !== 'Escape') {
+              state.keymap = remap(state.keymap, player, button, k.code)
+              await store.setSetting('keymap', state.keymap)
+            }
+            renderKeymap()
+          }
+          window.addEventListener('keydown', once, true)
+        }
+        box.append(row)
+      }
+    }
+  }
+
+  function alertInMenu(msg) { const p = document.createElement('p'); p.className = 'error'; p.textContent = msg; $('#slots').before(p) }
+
+  renderHome()
+}
+
+function show(id) {
+  for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id
+}
+
+function showBanner(msg) { const b = $('#banner'); b.textContent = msg; b.hidden = false }
+
+function downloadJson(obj, name) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(obj)], { type: 'application/json' }))
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}

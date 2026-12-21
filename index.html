@@ -9,7 +9,49 @@
   <link rel="stylesheet" href="./src/styles.css" />
 </head>
 <body>
-  <div id="app"></div>
+  <div id="banner" class="banner" hidden></div>
+
+  <section id="home" class="screen">
+    <header class="brand">
+      <img src="./icon.svg" alt="" width="72" height="72" />
+      <h1>O.B.S. Baseball</h1>
+    </header>
+    <p class="hint" id="first-visit">Bring your own NES ROM file. It stays on this device and is never uploaded.</p>
+    <label class="big-btn">Load ROM<input id="rom-file" type="file" accept=".nes" hidden /></label>
+    <p id="home-error" class="error" hidden></p>
+    <ul id="rom-list" class="rom-list"></ul>
+  </section>
+
+  <section id="play" class="screen" hidden>
+    <div class="stage"><canvas id="screen"></canvas></div>
+    <div id="touch"></div>
+    <div id="tap-to-start" class="overlay"><button class="big-btn">Tap to start</button></div>
+    <div id="launch-error" class="overlay" hidden><p class="error"></p><button class="big-btn">Retry</button></div>
+  </section>
+
+  <dialog id="menu" class="menu">
+    <h2>Paused</h2>
+    <div id="slots" class="slots"></div>
+    <div class="menu-row">
+      <button data-action="resume" class="big-btn">Resume</button>
+      <button data-action="reset">Reset</button>
+      <button data-action="home">Home</button>
+    </div>
+    <div class="menu-row toggles">
+      <label><input type="checkbox" data-setting="sound" /> Sound</label>
+      <label><input type="checkbox" data-setting="vibrate" /> Vibration</label>
+      <label><input type="checkbox" data-setting="forceTouch" /> Show touch controls</label>
+    </div>
+    <details>
+      <summary>Keyboard controls</summary>
+      <div id="keymap"></div>
+    </details>
+    <div class="menu-row">
+      <button data-action="export">Export saves</button>
+      <label class="btn">Import saves<input id="import-file" type="file" accept=".json" hidden /></label>
+    </div>
+  </dialog>
+
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>

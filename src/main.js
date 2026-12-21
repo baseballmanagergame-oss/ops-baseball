@@ -1,1 +1,2 @@
-document.getElementById('app').textContent = 'O.B.S. Baseball'
+import { startApp } from './app.js'
+startApp()
