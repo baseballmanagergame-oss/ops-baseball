@@ -1,5 +1,6 @@
 :root { --bg: #0f3d2e; --field: #1f6b4f; --chalk: #f4efe1; --gold: #e9c46a; --red: #d1495b; }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--chalk); font-family: system-ui, sans-serif; overscroll-behavior: none; }
 button, .btn { font: inherit; color: var(--chalk); background: var(--field); border: 2px solid var(--gold); border-radius: 10px; padding: .5em 1em; cursor: pointer; }
 button:disabled { opacity: .4; }
