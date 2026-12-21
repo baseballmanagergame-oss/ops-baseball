@@ -68,3 +68,12 @@ body:not(.has-touch) #touch { display: none; }
 .toggles label { display: flex; gap: .35rem; align-items: center; }
 .key-row { display: flex; justify-content: space-between; padding: .2rem 0; }
 .btn input { display: none; }
+
+/* Controls guide */
+.guide { z-index: 5; overflow: auto; padding: 1rem; }
+.guide-card { background: var(--bg); border: 2px solid var(--gold); border-radius: 16px; padding: 1rem 1.25rem; max-width: 30rem; text-align: left; }
+.guide-card h2, .guide-card h3 { color: var(--gold); margin: .25rem 0 .5rem; }
+.guide-card table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.guide-card th, .guide-card td { padding: .2rem .4rem; border-bottom: 1px solid rgb(255 255 255 / .15); }
+.guide-card ul { padding-left: 1.1rem; margin: .25rem 0; font-size: .9rem; }
+.guide-card .big-btn { display: block; margin: .75rem auto 0; }

@@ -27,6 +27,30 @@
     <div id="touch"></div>
     <div id="tap-to-start" class="overlay"><button class="big-btn">Tap to start</button></div>
     <div id="launch-error" class="overlay" hidden><p class="error"></p><button class="big-btn">Retry</button></div>
+    <div id="key-guide" class="overlay guide" hidden>
+      <div class="guide-card">
+        <h2>Controls</h2>
+        <table>
+          <tr><th>Keyboard</th><th>Touch</th><th>NES button</th></tr>
+          <tr><td>Arrows</td><td>D-pad</td><td>D-pad</td></tr>
+          <tr><td>X</td><td>A</td><td>A</td></tr>
+          <tr><td>Z</td><td>B</td><td>B</td></tr>
+          <tr><td>Enter</td><td>START</td><td>Start</td></tr>
+          <tr><td>Shift</td><td>SELECT</td><td>Select</td></tr>
+          <tr><td>Esc</td><td>☰</td><td>Pause menu (saves, settings)</td></tr>
+        </table>
+        <h3>Baseball tips</h3>
+        <ul>
+          <li><b>1P / 2P:</b> Select to switch, Start to confirm.</li>
+          <li><b>Pick a team:</b> left/right to browse, A to choose.</li>
+          <li><b>Pitch:</b> D-pad picks the pitch, A throws.</li>
+          <li><b>Swing:</b> A (tap it quickly to bunt). D-pad moves you in the box.</li>
+          <li><b>Change pitchers:</b> while pitching, Start (time-out), then A.</li>
+        </ul>
+        <p class="hint">Keys can be changed in the pause menu → Keyboard controls.</p>
+        <button class="big-btn" data-guide-close>Got it</button>
+      </div>
+    </div>
   </section>
 
   <dialog id="menu" class="menu">
@@ -36,6 +60,7 @@
       <button data-action="resume" class="big-btn">Resume</button>
       <button data-action="reset">Reset</button>
       <button data-action="home">Home</button>
+      <button data-action="guide">Controls guide</button>
     </div>
     <div class="menu-row toggles">
       <label><input type="checkbox" data-setting="sound" /> Sound</label>

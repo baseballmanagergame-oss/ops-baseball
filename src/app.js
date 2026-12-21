@@ -99,6 +99,7 @@ export async function startApp() {
       await store.touchRom(rom.crc)
       if (!(await store.getSetting('sound', true))) { state.emu.toggleMute(); state.muted = true }
       await attachInputs()
+      if (!(await store.getSetting('seenGuide', false))) showGuide()
     } catch (err) {
       console.error(err)
       errBox.querySelector('.error').textContent = 'The emulator failed to start. Check your connection the first time you play, then retry.'
@@ -140,6 +141,18 @@ export async function startApp() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') autoSave() })
   window.addEventListener('pagehide', autoSave)
 
+  // ---------- Controls guide (shown on first play, and from the menu) ----------
+  const guide = $('#key-guide')
+  function showGuide() {
+    state.emu?.pause()
+    guide.hidden = false
+  }
+  guide.querySelector('[data-guide-close]').addEventListener('click', async () => {
+    guide.hidden = true
+    await store.setSetting('seenGuide', true)
+    state.emu?.resume()
+  })
+
   // ---------- Menu ----------
   const menu = $('#menu')
   async function openMenu() {
@@ -179,6 +192,7 @@ export async function startApp() {
     if (action === 'resume') closeMenu()
     if (action === 'reset') { state.emu.reset(); closeMenu() }
     if (action === 'home') { menu.close(); await autoSave(); await stopGame(); renderHome() }
+    if (action === 'guide') { menu.close(); showGuide() }
     if (action === 'export') downloadJson(await store.exportSaves(), 'obs-baseball-saves.json')
   })
 
