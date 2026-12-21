@@ -28,6 +28,8 @@ function memoryStore() {
 }
 
 export async function startApp() {
+  // Grab the canvas once: the emulator renames its id to 'canvas' after launch.
+  const gameCanvas = $('#screen')
   let store
   try { store = await openStore() } catch {
     store = memoryStore()
@@ -92,7 +94,7 @@ export async function startApp() {
     errBox.hidden = true
     try {
       const romBytes = applyPatches(rom.bytes, [])
-      state.emu = await createEmulator({ canvas: $('#screen'), romBytes, romName: rom.name, state: initialState })
+      state.emu = await createEmulator({ canvas: gameCanvas, romBytes, romName: rom.name, state: initialState })
       state.muted = false // a fresh emulator starts unmuted
       await store.touchRom(rom.crc)
       if (!(await store.getSetting('sound', true))) { state.emu.toggleMute(); state.muted = true }
