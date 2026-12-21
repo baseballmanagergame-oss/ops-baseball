@@ -1,0 +1,7 @@
+# ROMs are never committed or deployed
+*.nes
+*.zip
+roms/
+
+node_modules/
+dist/
