@@ -87,7 +87,7 @@
     {
       "id": 9,
       "subject": "Task 9: Deploy to GitHub Pages",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         8
       ],
@@ -103,5 +103,5 @@
       "description": "See docs/superpowers/plans/2026-12-21-obs-baseball.md, Task 10: Owner test on Android\n\n```json:metadata\n{\"files\":[],\"verifyCommand\":\"\",\"acceptanceCriteria\":[\"See plan Task 10\"],\"requiresUserVerification\":true,\"userVerificationPrompt\":\"On your Android phone: does O.B.S. Baseball install, play RBI Baseball with good touch controls, save/resume, and work offline?\"}\n```"
     }
   ],
-  "lastUpdated": "2026-12-21T21:17:11.478Z"
+  "lastUpdated": "2026-12-21T23:12:20.703Z"
 }
