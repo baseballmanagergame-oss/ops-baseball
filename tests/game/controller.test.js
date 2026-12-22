@@ -14,3 +14,9 @@ test('live controller tracks held buttons', () => {
   c.down('nonsense'); expect(c.read()).toBe(BTN.a)
   c.clear(); expect(c.read()).toBe(0)
 })
+test('a tap between two reads still registers once', () => {
+  const c = createLiveController()
+  c.down('a'); c.up('a')
+  expect(c.read()).toBe(BTN.a)
+  expect(c.read()).toBe(0)
+})

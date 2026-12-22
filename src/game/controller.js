@@ -4,12 +4,13 @@ export const has = (mask, name) => (mask & BTN[name]) !== 0
 export const pressed = (now, prev, name) => has(now, name) && !has(prev, name)
 
 // Fed by the keyboard and touch controls; read once per simulation step.
+// A tap shorter than one step (press and release between two reads) still counts as held for one read.
 export function createLiveController() {
-  let mask = 0
+  let mask = 0, tapped = 0
   return {
-    down(name) { if (BTN[name]) mask |= BTN[name] },
+    down(name) { if (BTN[name]) { mask |= BTN[name]; tapped |= BTN[name] } },
     up(name) { if (BTN[name]) mask &= ~BTN[name] },
-    read: () => mask,
-    clear() { mask = 0 },
+    read() { const m = mask | tapped; tapped = 0; return m },
+    clear() { mask = 0; tapped = 0 },
   }
 }
