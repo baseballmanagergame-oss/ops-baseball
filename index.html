@@ -17,6 +17,8 @@
       <h1>O.P.S. Baseball</h1>
     </header>
     <p class="hint" id="first-visit">Bring your own NES ROM file. It stays on this device and is never uploaded.</p>
+    <button id="play-ball" class="big-btn">Play Ball <small>(preview)</small></button>
+    <p class="hint">Or play your own NES ROM:</p>
     <label class="big-btn">Load ROM<input id="rom-file" type="file" accept=".nes" hidden /></label>
     <p id="home-error" class="error" hidden></p>
     <ul id="rom-list" class="rom-list"></ul>
@@ -51,6 +53,39 @@
         <button class="big-btn" data-guide-close>Got it</button>
       </div>
     </div>
+  </section>
+
+  <section id="ball" class="screen" hidden>
+    <div class="stage"><canvas id="ball-screen"></canvas></div>
+    <div id="ball-touch"></div>
+    <div id="ball-start" class="overlay guide">
+      <div class="guide-card">
+        <h2>At-bat practice</h2>
+        <p>1927 New York vs 1975 Cincinnati. A feel test: pitching and hitting only.</p>
+        <p id="ball-error" class="error" hidden></p>
+        <div class="menu-row">
+          <button class="big-btn" data-role="bat">You bat</button>
+          <button class="big-btn" data-role="pitch">You pitch</button>
+          <button data-role="back">Back</button>
+        </div>
+        <h3>Controls</h3>
+        <ul>
+          <li><b>Pitch:</b> A throws. Hold up (fastball) or down (change-up) as you let go. Push left/right while the ball flies to curve it. Before the pitch, left/right moves you on the mound.</li>
+          <li><b>Bat:</b> move in the box with the stick or arrows. A swings. Hold B to bunt.</li>
+          <li><b>Menu:</b> ☰ or Esc for tuning sliders, swapping sides, exit.</li>
+        </ul>
+        <p class="hint">Data: Lahman Baseball Database (SABR). The information used here was obtained free of charge from and is copyrighted by Retrosheet. Interested parties may contact Retrosheet at www.retrosheet.org.</p>
+      </div>
+    </div>
+    <dialog id="ball-menu" class="menu">
+      <h2>Paused</h2>
+      <div class="menu-row">
+        <button data-ball="resume" class="big-btn">Resume</button>
+        <button data-ball="swap">Swap: bat / pitch</button>
+        <button data-ball="exit">Exit</button>
+      </div>
+      <details><summary>Tuning (feel sliders)</summary><div id="tune" class="tune"></div></details>
+    </dialog>
   </section>
 
   <dialog id="menu" class="menu">

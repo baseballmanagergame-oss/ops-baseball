@@ -77,3 +77,13 @@ body:not(.has-touch) #touch { display: none; }
 .guide-card th, .guide-card td { padding: .2rem .4rem; border-bottom: 1px solid rgb(255 255 255 / .15); }
 .guide-card ul { padding-left: 1.1rem; margin: .25rem 0; font-size: .9rem; }
 .guide-card .big-btn { display: block; margin: .75rem auto 0; }
+
+/* Play Ball */
+#ball { position: fixed; inset: 0; height: 100dvh; background: #000; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; --game-h: 100dvh; }
+#ball .stage { position: absolute; left: 0; right: 0; top: 0; height: var(--game-h); display: grid; place-items: center; background: #000; }
+#ball .stage canvas { width: min(100%, calc(var(--game-h) * 256 / 224)); height: auto; aspect-ratio: 256 / 224; image-rendering: pixelated; }
+@media (orientation: portrait) { body.has-touch #ball { --game-h: min(100dvh, calc(100vw * 224 / 256)); } }
+body:not(.has-touch) #ball-touch { display: none; }
+#ball-start { touch-action: auto; }
+.tune { display: grid; gap: .35rem; max-height: 50vh; overflow: auto; padding: .25rem; }
+.tune-row { display: grid; grid-template-columns: 1fr 8rem 3.5rem; gap: .5rem; align-items: center; font-size: .8rem; }

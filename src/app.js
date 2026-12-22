@@ -73,6 +73,17 @@ export async function startApp() {
     play(crc)
   })
 
+  $('#play-ball').addEventListener('click', async () => {
+    show('ball')
+    const { startBall } = await import('./game/main.js')
+    startBall({
+      getKeymap: () => state.keymap,
+      vibrate: await store.getSetting('vibrate', true),
+      forceTouch: await store.getSetting('forceTouch', false),
+      onExit: () => renderHome(),
+    })
+  })
+
   function homeError(msg) { const p = $('#home-error'); p.textContent = msg; p.hidden = false }
 
   // ---------- Play ----------

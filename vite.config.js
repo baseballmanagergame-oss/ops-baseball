@@ -30,7 +30,12 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,wasm}'],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
-        globIgnores: ['**/*.nes', '**/*.zip'],
+        globIgnores: ['**/*.nes', '**/*.zip', 'teams/**'],
+        runtimeCaching: [{
+          urlPattern: /\/teams\/[^/]+\.json$/,
+          handler: 'StaleWhileRevalidate',
+          options: { cacheName: 'ops-teams', expiration: { maxEntries: 500 } },
+        }],
       },
     }),
   ],
