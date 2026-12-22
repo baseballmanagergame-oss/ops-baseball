@@ -76,13 +76,14 @@ function batterPose(s, t) {
   const live = s.phase === 'set' || s.phase === 'windup' || s.phase === 'flight'
   if (s.bunting && live) return 'bunt'
   if (!s.swing) return 'stance'
-  const f = s.swing.f, c = t.swingContactFrame
-  if (f < 2) return 'load'
-  if (f < c) return 'swing1'
-  if (f < c + 5) return 'swing2'          // bat held level across the plate: the live hitting window
-  if (f < c + 9) return 'swing3'
-  if (f < t.swingFrames + 10) return 'finish'
-  return 'stance'
+  if (!s.swing.held) return 'stance'      // checked swing: back to the stance
+  const f = s.swing.f
+  // Measured from R.B.I.: about 3 frames with the bat lagging flat behind the hands, 3 coming down through,
+  // then the bat level out over the plate, held there until the pitch is over.
+  if (f < 1) return 'stance'
+  if (f <= 3) return 'lag'
+  if (f <= 6) return 'through'
+  return 'extend'
 }
 function pitcherPose(s, t) {
   if (s.phase === 'windup') { const f = s.phaseFrame / t.windupFrames; return f < 0.5 ? 'kick' : f < 0.85 ? 'stride' : 'release' }

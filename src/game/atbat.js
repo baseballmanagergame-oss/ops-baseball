@@ -38,9 +38,10 @@ export function stepAtBat(s, batIn, pitIn, rng, t) {
     s.bunting = has(batIn, 'b')
     if (!s.bunting && s.phase !== 'set' && pressed(batIn, bPrev, 'a')) s.swing = { f: 0, held: true, done: false }
   }
-  // The swing only moves while A is held; letting go stops the bat where it is (a check swing, or a bunt-like tap).
+  // Letting go of A in the first few frames stops the swing (a check swing). After the commit frame the swing
+  // always finishes, whether or not A is still held.
   if (live && s.swing && s.swing.held) {
-    if (has(batIn, 'a')) { if (s.swing.f < t.swingFrames) s.swing.f++ }
+    if (has(batIn, 'a') || s.swing.f >= t.swingCommitFrame) { if (s.swing.f < t.swingFrames) s.swing.f++ }
     else s.swing.held = false
   }
 
@@ -79,17 +80,10 @@ function tryContact(s, rng, t) {
     return
   }
   if (!s.swing || s.swing.done) return
+  if (!s.swing.held) return                 // checked swing: the bat never came through
   s.swing.done = true
-  const f = s.swing.f, c = t.swingContactFrame
-  if (!s.swing.held) {
-    // Stopped swing: the bat held out over the plate can deaden the ball like a bunt.
-    if (f < c - 1 || f > c + 3) return
-    const hit = resolveBunt({ ballX: s.cross.x, ballZ: s.cross.z, side: s.side, bx: s.bx, bunt: s.batter.r.bunt, t, rng })
-    if (hit) startPlay(s, hit, t)
-    return
-  }
-  // Moving swing: timingErr < 0 means the bat got there early (pull), > 0 late (other way).
-  const hit = resolveSwing({ ballX: s.cross.x, ballZ: s.cross.z, timingErr: c - f, side: s.side, bx: s.bx,
+  // timingErr < 0 means the bat got there early (pull), > 0 late (other way).
+  const hit = resolveSwing({ ballX: s.cross.x, ballZ: s.cross.z, timingErr: t.swingContactFrame - s.swing.f, side: s.side, bx: s.bx,
     contact: s.batter.r.contact, power: s.batter.r.power, t, rng })
   if (hit) startPlay(s, hit, t)
 }
@@ -104,7 +98,7 @@ function startPlay(s, hit, t) {
 function finishPitch(s, t) {
   const c = s.count
   s.events.push({ type: 'catch' })
-  const swung = (!!s.swing && s.swing.f >= t.swingContactFrame) || s.buntTried   // a checked swing is not a strike
+  const swung = (!!s.swing && s.swing.held) || s.buntTried   // a checked swing is not a strike
   if (swung || inZone(s.pitch.x, s.pitch.z)) {
     c.strikes++
     if (c.strikes >= 3) { c.outs++; s.events.push({ type: 'call', text: 'STRIKE' }); return show(s, 'STRIKE OUT', true) }

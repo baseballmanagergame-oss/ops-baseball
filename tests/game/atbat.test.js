@@ -72,9 +72,9 @@ test('two-strike foul keeps the count; two-strike foul bunt is a strikeout', () 
 })
 test('a checked swing (A let go before the bat reaches the plate) is not a strike', () => {
   const { s, rng } = setup()
-  const check = (st) => (st.phase === 'flight' && st.pitch.frame < 3 ? BTN.a : 0)
+  const check = (st) => (st.phase === 'flight' && st.pitch.frame < 2 ? BTN.a : 0)
   pitchOnce(s, rng, { curve: 1, bat: check })
-  expect(s.swing.f).toBeLessThan(t.swingContactFrame)
+  expect(s.swing.f).toBeLessThan(t.swingCommitFrame)
   expect(s.result).toBe('BALL'); expect(s.count.strikes).toBe(0)
 })
 test('the swing only advances while A is held', () => {
@@ -84,6 +84,13 @@ test('the swing only advances while A is held', () => {
   expect(s.swing.f).toBe(2)
   stepAtBat(s, 0, 0, rng, t); stepAtBat(s, BTN.a, 0, rng, t)
   expect(s.swing.f).toBe(2); expect(s.swing.held).toBe(false)
+})
+test('once past the commit frame the swing finishes even if A is let go', () => {
+  const { s, rng } = setup()
+  stepAtBat(s, 0, BTN.a, rng, t)
+  for (let i = 0; i < t.swingCommitFrame; i++) stepAtBat(s, BTN.a, 0, rng, t)
+  for (let i = 0; i < 20; i++) stepAtBat(s, 0, 0, rng, t)
+  expect(s.swing.held).toBe(true); expect(s.swing.f).toBe(t.swingFrames)
 })
 test('outs reset after three in practice', () => {
   const { s, rng } = setup()

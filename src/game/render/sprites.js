@@ -57,17 +57,15 @@ export function uniform(team) {
 
 // Batter seen from high behind the plate (right-handed; mirror for lefties). The shoulder line points at the pitcher,
 // the front leg hides behind the back leg (only its toe shows), hands by the back shoulder, a sliver of cheek visible.
-// Hands start low, by the back shoulder and chest. The swing: load (bat cocked back) -> swing1 (bat flat behind)
-// -> swing2 (bat level across the plate: contact) -> swing3 (bat rising past the front shoulder) -> finish (wrapped).
-// Coordinates are on a design grid; OX shifts the body right to leave room for the long bat behind it.
+// Swing shape measured frame by frame from R.B.I. (the art is ours): the hands drop from the back shoulder to the
+// belt and stay low; the bat lags flat behind them, comes down through toward the catcher, then finishes level
+// out over the plate. No high wrap-around finish.
 const OX = 5
 const POSES = {
-  stance: { hands: [14, 22], end: [7, 3] },
-  load: { hands: [12, 23], end: [1, 8], toe: -1 },
-  swing1: { hands: [16, 25], end: [-4, 23], toe: 2, turn: 1 },
-  swing2: { hands: [21, 25], end: [43, 23], front: true, toe: 3, turn: 2 },
-  swing3: { hands: [24, 21], end: [41, 6], front: true, toe: 3, turn: 2 },
-  finish: { hands: [24, 15], end: [8, 5], toe: 3, turn: 2 },
+  stance: { hands: [14, 23], end: [7, 4] },
+  lag: { hands: [18, 27], end: [-4, 26], front: true, toe: 1, turn: 1 },
+  through: { hands: [21, 27], end: [38, 42], front: true, toe: 2, turn: 1 },
+  extend: { hands: [22, 26], end: [45, 25], front: true, toe: 2, turn: 2 },
   bunt: { hands: [20, 21], end: [41, 19], front: true, bunt: true },
 }
 export const BATTER_POSES = Object.keys(POSES)

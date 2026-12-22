@@ -14,8 +14,9 @@ export const TUNING_SCHEMA = [
   ['batterMoveSpeed', 'Batter move speed in box (ft/frame)', 0, 0.2, 0.005, 0.04],
   ['batterBoxHalfWidth', 'Batter move range sideways (ft)', 0, 1.5, 0.05, 0.6],
   ['batterBoxHalfDepth', 'Batter move range up/back (ft)', 0, 2, 0.05, 1],
-  ['swingFrames', 'Swing length (frames)', 4, 40, 1, 20],
-  ['swingContactFrame', 'Swing frame that can hit', 1, 20, 1, 5],
+  ['swingFrames', 'Swing length (frames)', 4, 40, 1, 12],
+  ['swingCommitFrame', 'Swing commits after frame (let go before = check swing)', 1, 10, 1, 3],
+  ['swingContactFrame', 'Swing frame that can hit', 1, 20, 1, 7],
   ['timingWindowMin', 'Hit window, worst contact (frames each side)', 0, 10, 0.5, 4],
   ['timingWindowMax', 'Hit window, best contact (frames each side)', 0, 12, 0.5, 8],
   ['reachHalfWidth', 'Bat reach half-width (ft)', 0.2, 2, 0.05, 0.9],
@@ -36,7 +37,7 @@ export const TUNING_SCHEMA = [
   ['fenceCenter', 'Fence distance to center (ft)', 300, 460, 5, 400],
 ]
 export const DEFAULT_TUNING = Object.freeze(Object.fromEntries(TUNING_SCHEMA.map((r) => [r[0], r[5]])))
-const KEY = 'ops-tuning-v2'
+const KEY = 'ops-tuning-v3'
 
 export function loadTuning(storage = globalThis.localStorage) {
   let saved = {}
