@@ -4,13 +4,13 @@
     {
       "id": 0,
       "subject": "Task 1: Deterministic core (random numbers, math, controller, loop)",
-      "status": "pending",
+      "status": "completed",
       "description": "**Goal:** The foundation every simulation module uses: seeded random numbers, deterministic trig, controller bitmasks and a fixed-step loop.\n\nFull steps: see plan file, Task 1: Deterministic core (random numbers, math, controller, loop).\n\n```json:metadata\n{\"files\": [\"src/game/rng.js\", \"src/game/fmath.js\", \"src/game/controller.js\", \"src/game/loop.js\", \"tests/game/rng.test.js\", \"tests/game/fmath.test.js\", \"tests/game/controller.test.js\", \"tests/game/loop.test.js\"], \"verifyCommand\": \"npx vitest run tests/game\", \"acceptanceCriteria\": [\"seeded random numbers repeatable, bell curve mean~0 sd~1\", \"dsin/dcos within 1e-6\", \"forbidden-function scan test\", \"fixed-step loop with capped catch-up\"], \"requiresUserVerification\": false}\n```"
     },
     {
       "id": 1,
       "subject": "Task 2: Ratings and team data converter (all 3,081 teams)",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         0
       ],
@@ -19,7 +19,7 @@
     {
       "id": 2,
       "subject": "Task 3: Tuning values (every feel number in one place)",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         1
       ],
@@ -28,7 +28,7 @@
     {
       "id": 3,
       "subject": "Task 4: Pitch, swing and batted-ball physics",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         2
       ],
@@ -37,7 +37,7 @@
     {
       "id": 4,
       "subject": "Task 5: At-bat state machine",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         3
       ],
@@ -46,7 +46,7 @@
     {
       "id": 5,
       "subject": "Task 6: Prototype computer pitcher and batter, plus the determinism check",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         4
       ],
@@ -55,7 +55,7 @@
     {
       "id": 6,
       "subject": "Task 7: Renderer (framebuffer, Scale2x, font, sprites, at-bat scene)",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         5
       ],
@@ -64,7 +64,7 @@
     {
       "id": 7,
       "subject": "Task 8: Sound, tuning panel and the \"Play Ball (preview)\" screen",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         6
       ],
@@ -73,7 +73,7 @@
     {
       "id": 8,
       "subject": "Task 9: Measure R.B.I.'s feel and set the defaults (controller-run)",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         7
       ],
@@ -89,5 +89,5 @@
       "description": "**Goal:** Put the preview on the live site and have the owner confirm on their phone that the at-bat feels like R.B.I. Their slider tweaks feed straight back into the defaults.\n\nFull steps: see plan file, Task 10: Publish the preview and Checkpoint 1 (owner plays the at-bat).\n\n```json:metadata\n{\"files\": [\"src/game/tuning.js\", \"docs/feel-targets.md\"], \"verifyCommand\": \"curl -s -o /dev/null -w \\\"%{http_code}\\\" https://baseballmanagergame-oss.github.io/ops-baseball/teams/1927_NYA.json\", \"acceptanceCriteria\": [\"preview deployed and reachable\", \"team files served\", \"owner confirms at-bat feel on phone\"], \"requiresUserVerification\": true, \"userVerificationPrompt\": \"Checkpoint 1: on your phone, does the at-bat (pitch speed and curve, swing timing, ball off the bat) feel like R.B.I. Baseball?\"}\n```"
     }
   ],
-  "lastUpdated": "2026-12-22T19:56:43.136Z"
+  "lastUpdated": "2026-12-22T20:30:19.178Z"
 }
