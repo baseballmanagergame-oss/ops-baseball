@@ -1,0 +1,46 @@
+// Prototype computer opponent. It returns controller bitmasks exactly like a human, so replays stay deterministic.
+// The Easy/Normal/Hard levels come in plan 3.
+import { BTN } from './controller.js'
+import { inZone, RELEASE_Y } from './pitch.js'
+import { CONTACT_PLANE } from './atbat.js'
+import { BATTER_DIST } from './bat.js'
+
+export const createCpuPitcher = () => ({ wait: null, target: 0, kind: 'normal', curve: 0, curveFrames: 0 })
+
+export function cpuPitcher(s, rng, t, m) {
+  if (s.phase === 'set') {
+    if (m.wait === null) {
+      m.wait = s.frame + rng.int(25, 70)
+      m.target = rng.range(-1, 1) * t.pitcherMoveFeet * 0.6
+      const k = rng.next(); m.kind = k < 0.45 ? 'fast' : k < 0.8 ? 'normal' : 'change'
+      const c = rng.next(); m.curve = c < 0.5 ? 0 : c < 0.75 ? -1 : 1
+      m.curveFrames = rng.int(5, 25)
+    }
+    if (s.frame >= m.wait) return BTN.a
+    if (s.releaseX < m.target - t.pitcherMoveSpeed) return BTN.right
+    if (s.releaseX > m.target + t.pitcherMoveSpeed) return BTN.left
+    return 0
+  }
+  if (s.phase === 'windup') return m.kind === 'fast' ? BTN.up : m.kind === 'change' ? BTN.down : 0
+  if (s.phase === 'flight') { m.wait = null; return m.curve && s.pitch.frame < m.curveFrames ? (m.curve > 0 ? BTN.right : BTN.left) : 0 }
+  m.wait = null
+  return 0
+}
+
+export const createCpuBatter = () => ({ plan: null })
+
+export function cpuBatter(s, rng, t, m, skill = { timingSd: 1.8, chase: 0.25, take: 0.12 }) {
+  if (s.phase !== 'flight' || !s.pitch) { m.plan = null; return 0 }
+  if (!m.plan) {
+    const p = s.pitch
+    const crossAt = Math.ceil(p.total * (1 - (CONTACT_PLANE + s.by) / RELEASE_Y))
+    const swing = inZone(p.targetX, p.targetZ) ? !rng.chance(skill.take) : rng.chance(skill.chase)
+    const err = Math.round(rng.normal() * skill.timingSd)
+    m.plan = { swing, pressAt: crossAt - t.swingContactFrame - 1 + err, wantBx: p.targetX - s.side * (BATTER_DIST - t.sweetSpotX) }
+  }
+  let mask = 0
+  if (s.bx < m.plan.wantBx - t.batterMoveSpeed) mask |= BTN.right
+  else if (s.bx > m.plan.wantBx + t.batterMoveSpeed) mask |= BTN.left
+  if (m.plan.swing && s.pitch.frame === m.plan.pressAt) mask |= BTN.a
+  return mask
+}
