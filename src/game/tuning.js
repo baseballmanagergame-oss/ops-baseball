@@ -1,8 +1,8 @@
 // Every number that affects how the game feels. Units: feet, frames (60 per second), mph, degrees.
 // [key, slider label, min, max, step, default]. Defaults matched to timings measured from R.B.I. (docs/rbi-mechanics-analysis.md).
 export const TUNING_SCHEMA = [
-  ['pitchFramesFastMax', 'Fastball frames to plate (best arm)', 15, 90, 1, 20],
-  ['pitchFramesFastMin', 'Fastball frames to plate (weakest arm)', 15, 120, 1, 26],
+  ['pitchFramesFastMax', 'Fastball frames to plate (best arm)', 15, 90, 1, 23],
+  ['pitchFramesFastMin', 'Fastball frames to plate (weakest arm)', 15, 120, 1, 30],
   ['pitchNormalFactor', 'Normal pitch: x fastball time', 1, 1.6, 0.01, 1.3],
   ['pitchChangeFactor', 'Change-up: x fastball time', 1, 2.5, 0.01, 2],
   ['windupFrames', 'Windup length (frames)', 6, 90, 1, 24],

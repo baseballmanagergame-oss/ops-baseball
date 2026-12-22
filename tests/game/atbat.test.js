@@ -23,7 +23,7 @@ function finishResult(s, rng) { while (s.phase === 'result') stepAtBat(s, 0, 0, 
 const perfectSwing = (s) => {
   if (s.phase !== 'flight' || !s.pitch) return 0
   const crossAt = Math.ceil(s.pitch.total * (1 - (CONTACT_PLANE + s.by) / RELEASE_Y))
-  return s.pitch.frame === crossAt - t.swingContactFrame - 1 ? BTN.a : 0
+  return s.pitch.frame >= crossAt - t.swingContactFrame ? BTN.a : 0   // press and hold A so the bat reaches the plate as the ball does
 }
 
 test('starts at 0-0 in the set position', () => {
@@ -54,8 +54,7 @@ test('a well-timed swing puts the ball in play with solid contact', () => {
 })
 test('swing and miss on a ball is still a strike', () => {
   const { s, rng } = setup()
-  let pressedOnce = false
-  const early = (st) => { if (st.phase === 'windup' && !pressedOnce) { pressedOnce = true; return BTN.a } return 0 }
+  const early = (st) => (st.phase === 'windup' || st.phase === 'flight' ? BTN.a : 0)   // full swing, far too early
   pitchOnce(s, rng, { curve: 1, bat: early })
   expect(s.result).toBe('SWING STRIKE'); expect(s.count.strikes).toBe(1)
 })
@@ -70,6 +69,21 @@ test('two-strike foul keeps the count; two-strike foul bunt is a strikeout', () 
   s.count.strikes = 2; s.phase = 'inplay'; s.hit = { foul: true, bunt: true }; s.ball = { done: true, frame: 1 }
   stepAtBat(s, 0, 0, rng, t)
   expect(s.result).toBe('STRIKE OUT'); expect(s.count.outs).toBe(1)
+})
+test('a checked swing (A let go before the bat reaches the plate) is not a strike', () => {
+  const { s, rng } = setup()
+  const check = (st) => (st.phase === 'flight' && st.pitch.frame < 3 ? BTN.a : 0)
+  pitchOnce(s, rng, { curve: 1, bat: check })
+  expect(s.swing.f).toBeLessThan(t.swingContactFrame)
+  expect(s.result).toBe('BALL'); expect(s.count.strikes).toBe(0)
+})
+test('the swing only advances while A is held', () => {
+  const { s, rng } = setup()
+  stepAtBat(s, 0, BTN.a, rng, t)                       // pitcher starts the windup
+  stepAtBat(s, BTN.a, 0, rng, t); stepAtBat(s, BTN.a, 0, rng, t)
+  expect(s.swing.f).toBe(2)
+  stepAtBat(s, 0, 0, rng, t); stepAtBat(s, BTN.a, 0, rng, t)
+  expect(s.swing.f).toBe(2); expect(s.swing.held).toBe(false)
 })
 test('outs reset after three in practice', () => {
   const { s, rng } = setup()

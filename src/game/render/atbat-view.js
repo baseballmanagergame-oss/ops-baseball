@@ -76,7 +76,7 @@ function batterPose(s, t) {
   const live = s.phase === 'set' || s.phase === 'windup' || s.phase === 'flight'
   if (s.bunting && live) return 'bunt'
   if (!s.swing) return 'stance'
-  const f = s.frame - s.swing.start, c = t.swingContactFrame
+  const f = s.swing.f, c = t.swingContactFrame
   if (f < 2) return 'load'
   if (f < c) return 'swing1'
   if (f < c + 5) return 'swing2'          // bat held level across the plate: the live hitting window

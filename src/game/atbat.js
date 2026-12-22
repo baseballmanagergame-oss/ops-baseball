@@ -36,7 +36,12 @@ export function stepAtBat(s, batIn, pitIn, rng, t) {
     s.bx = clamp(s.bx + dirX(batIn) * t.batterMoveSpeed, -t.batterBoxHalfWidth, t.batterBoxHalfWidth)
     s.by = clamp(s.by + dirY(batIn) * t.batterMoveSpeed, -t.batterBoxHalfDepth, t.batterBoxHalfDepth)
     s.bunting = has(batIn, 'b')
-    if (!s.bunting && s.phase !== 'set' && pressed(batIn, bPrev, 'a')) s.swing = { start: s.frame, done: false }
+    if (!s.bunting && s.phase !== 'set' && pressed(batIn, bPrev, 'a')) s.swing = { f: 0, held: true, done: false }
+  }
+  // The swing only moves while A is held; letting go stops the bat where it is (a check swing, or a bunt-like tap).
+  if (live && s.swing && s.swing.held) {
+    if (has(batIn, 'a')) { if (s.swing.f < t.swingFrames) s.swing.f++ }
+    else s.swing.held = false
   }
 
   if (s.phase === 'set') {
@@ -55,7 +60,7 @@ export function stepAtBat(s, batIn, pitIn, rng, t) {
     const plane = CONTACT_PLANE + s.by
     if (!s.cross && prevY > plane && s.pitch.y <= plane) s.cross = { frame: s.frame, x: s.pitch.x, z: s.pitch.z }
     if (s.cross && !s.hit) tryContact(s, rng, t)
-    if (s.phase === 'flight' && arrived) finishPitch(s)
+    if (s.phase === 'flight' && arrived) finishPitch(s, t)
   } else if (s.phase === 'inplay') {
     stepBall(s.ball, t)
     if (s.ball.homer && !s.ball.cheered) { s.ball.cheered = true; s.events.push({ type: 'homer' }) }
@@ -74,10 +79,17 @@ function tryContact(s, rng, t) {
     return
   }
   if (!s.swing || s.swing.done) return
-  const contactAt = s.swing.start + t.swingContactFrame
-  if (s.frame < contactAt) return
   s.swing.done = true
-  const hit = resolveSwing({ ballX: s.cross.x, ballZ: s.cross.z, timingErr: contactAt - s.cross.frame, side: s.side, bx: s.bx,
+  const f = s.swing.f, c = t.swingContactFrame
+  if (!s.swing.held) {
+    // Stopped swing: the bat held out over the plate can deaden the ball like a bunt.
+    if (f < c - 1 || f > c + 3) return
+    const hit = resolveBunt({ ballX: s.cross.x, ballZ: s.cross.z, side: s.side, bx: s.bx, bunt: s.batter.r.bunt, t, rng })
+    if (hit) startPlay(s, hit, t)
+    return
+  }
+  // Moving swing: timingErr < 0 means the bat got there early (pull), > 0 late (other way).
+  const hit = resolveSwing({ ballX: s.cross.x, ballZ: s.cross.z, timingErr: c - f, side: s.side, bx: s.bx,
     contact: s.batter.r.contact, power: s.batter.r.power, t, rng })
   if (hit) startPlay(s, hit, t)
 }
@@ -89,10 +101,10 @@ function startPlay(s, hit, t) {
   setPhase(s, 'inplay')
 }
 
-function finishPitch(s) {
+function finishPitch(s, t) {
   const c = s.count
   s.events.push({ type: 'catch' })
-  const swung = !!s.swing || s.buntTried
+  const swung = (!!s.swing && s.swing.f >= t.swingContactFrame) || s.buntTried   // a checked swing is not a strike
   if (swung || inZone(s.pitch.x, s.pitch.z)) {
     c.strikes++
     if (c.strikes >= 3) { c.outs++; s.events.push({ type: 'call', text: 'STRIKE' }); return show(s, 'STRIKE OUT', true) }

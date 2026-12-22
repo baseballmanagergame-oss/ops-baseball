@@ -57,37 +57,42 @@ export function uniform(team) {
 
 // Batter seen from high behind the plate (right-handed; mirror for lefties). The shoulder line points at the pitcher,
 // the front leg hides behind the back leg (only its toe shows), hands by the back shoulder, a sliver of cheek visible.
-// The swing: load (bat cocked further back) -> swing1 (bat flat behind) -> swing2 (bat level across the plate: contact)
-// -> swing3 (bat rising past the front shoulder) -> finish (wrapped over the shoulder).
+// Hands start low, by the back shoulder and chest. The swing: load (bat cocked back) -> swing1 (bat flat behind)
+// -> swing2 (bat level across the plate: contact) -> swing3 (bat rising past the front shoulder) -> finish (wrapped).
+// Coordinates are on a design grid; OX shifts the body right to leave room for the long bat behind it.
+const OX = 5
 const POSES = {
-  stance: { hands: [14, 17], end: [10, 2] },
-  load: { hands: [12, 18], end: [4, 6], toe: -1 },
-  swing1: { hands: [16, 22], end: [2, 21], toe: 2, turn: 1 },
-  swing2: { hands: [21, 21], end: [37, 18], front: true, toe: 3, turn: 2 },
-  swing3: { hands: [24, 16], end: [35, 4], front: true, toe: 3, turn: 2 },
-  finish: { hands: [24, 12], end: [12, 3], toe: 3, turn: 2 },
-  bunt: { hands: [20, 18], end: [36, 17], front: true, bunt: true },
+  stance: { hands: [14, 22], end: [7, 3] },
+  load: { hands: [12, 23], end: [1, 8], toe: -1 },
+  swing1: { hands: [16, 25], end: [-4, 23], toe: 2, turn: 1 },
+  swing2: { hands: [21, 25], end: [43, 23], front: true, toe: 3, turn: 2 },
+  swing3: { hands: [24, 21], end: [41, 6], front: true, toe: 3, turn: 2 },
+  finish: { hands: [24, 15], end: [8, 5], toe: 3, turn: 2 },
+  bunt: { hands: [20, 21], end: [41, 19], front: true, bunt: true },
 }
 export const BATTER_POSES = Object.keys(POSES)
 export const BATTER_SCALE = 1.3
-export const BATTER_ANCHOR = { x: 12.5 * BATTER_SCALE, y: 46 * BATTER_SCALE }   // feet, for the right-handed sprite
+export const BATTER_ANCHOR = { x: (12.5 + OX) * BATTER_SCALE, y: 46 * BATTER_SCALE }   // feet, for the right-handed sprite
 
 export function batterSprite(u, pose) {
   const p = POSES[pose]
   const [hx, hy] = p.hands, [ex, ey] = p.end, toe = p.toe ?? 0, turn = p.turn ?? 0
-  return shapeSprite(39, 49, (d) => {
-    if (!p.front) { d.line(hx, hy, ex, ey, 3, BAT); d.ell(hx + 1, hy + 1.5, 1.6, 1.4, BAT_D) }
+  return shapeSprite(50, 49, (d0) => {
+    const d = { ell: (x, y, rx, ry, c) => d0.ell(x + OX, y, rx, ry, c), rect: (x0, y0, x1, y1, c) => d0.rect(x0 + OX, y0, x1 + OX, y1, c),
+      line: (x0, y0, x1, y1, w, c) => d0.line(x0 + OX, y0, x1 + OX, y1, w, c), px: (x, y, c) => d0.px(x + OX, y, c) }
+    const bat = () => { d.line(hx, hy, ex, ey, 4, BAT); d.line(hx, hy, hx + (ex - hx) * 0.18, hy + (ey - hy) * 0.18, 3, BAT_D) }   // long bat, darker handle
+    if (!p.front) bat()
     d.rect(15 + toe, 31, 21 + toe, 38, u.pantsShade); d.ell(21.5 + toe, 39.5, 2.6, 1.6, SHOE)   // front leg: only the toe shows
     d.rect(9, 32, 17, 41, u.pants); d.rect(9, 37, 11, 41, u.pantsShade); d.ell(12.5, 44, 6, 3, SHOE) // back leg and right shoe
     d.ell(16, 31.5, 7.5, 4.5, u.pants); d.ell(11.5, 33, 3, 2.5, u.pantsShade)
     d.rect(10, 27, 22, 28, BELT)
     d.ell(16.5 + turn * 0.5, 20.5, 7, 8.5, u.jersey); d.ell(12 + turn, 22.5, 3.2, 6, u.jerseyShade)   // torso turns open on the swing
     if (turn < 2) { d.rect(14, 19, 17, 19, u.trim); d.rect(17, 20, 17, 21, u.trim); d.rect(16, 22, 16, 23, u.trim); d.rect(15, 24, 15, 25, u.trim) } // number
-    d.ell(21 + turn, 13.5, 3, 2.6, u.jerseyShade); d.line(21 + turn, 14, hx + 1.5, hy + 1.5, 3.5, u.jerseyShade) // front arm
-    d.ell(11 + turn, 16.5, 3.5, 3, u.jersey); d.line(11 + turn, 16.5, hx, hy, 3.5, u.jersey)                 // back arm
-    if (p.front) d.line(hx, hy, ex, ey, 3, BAT)
+    d.ell(20.5 + turn, 14, 2.4, 2.2, u.jerseyShade); d.line(20.5 + turn, 14.5, hx + 1.5, hy + 1, 3, u.jerseyShade) // front arm
+    d.ell(11.5 + turn, 16, 2.6, 2.4, u.jersey); d.line(11.5 + turn, 16.5, hx, hy, 3, u.jersey)                 // back arm
+    if (p.front) bat()
     if (p.bunt) { d.ell(hx, hy, 2.4, 2.1, SKIN); d.ell(hx + 6, hy - 0.5, 2.4, 2.1, SKIN) }
-    else { d.ell(hx, hy - 0.5, 2.5, 2.2, SKIN); d.ell(hx + 1.8, hy + 1.6, 2.5, 2.2, SKIN); d.px(hx - 1, hy, SKIN_D) }
+    else { d.ell(hx, hy - 0.5, 2.4, 2.1, SKIN); d.ell(hx + 1.6, hy + 1.4, 2.4, 2.1, SKIN); d.px(hx - 1, hy, SKIN_D) }
     d.ell(18.5, 8.5, 6.5, 6, u.cap); d.ell(16.5, 6.5, 2.6, 1.8, u.capLight)              // helmet from behind
     d.ell(24, 11.5, 1.6, 2.4, SKIN)                                                       // cheek sliver toward the pitcher
     d.rect(21, 4, 25, 5, u.cap); d.px(26, 4, u.cap)                                       // brim
