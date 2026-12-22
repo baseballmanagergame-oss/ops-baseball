@@ -1,0 +1,93 @@
+{
+  "planPath": "docs/superpowers/plans/2026-12-22-play-ball-m1-atbat.md",
+  "tasks": [
+    {
+      "id": 0,
+      "subject": "Task 1: Deterministic core (random numbers, math, controller, loop)",
+      "status": "pending",
+      "description": "**Goal:** The foundation every simulation module uses: seeded random numbers, deterministic trig, controller bitmasks and a fixed-step loop.\n\nFull steps: see plan file, Task 1: Deterministic core (random numbers, math, controller, loop).\n\n```json:metadata\n{\"files\": [\"src/game/rng.js\", \"src/game/fmath.js\", \"src/game/controller.js\", \"src/game/loop.js\", \"tests/game/rng.test.js\", \"tests/game/fmath.test.js\", \"tests/game/controller.test.js\", \"tests/game/loop.test.js\"], \"verifyCommand\": \"npx vitest run tests/game\", \"acceptanceCriteria\": [\"seeded random numbers repeatable, bell curve mean~0 sd~1\", \"dsin/dcos within 1e-6\", \"forbidden-function scan test\", \"fixed-step loop with capped catch-up\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 1,
+      "subject": "Task 2: Ratings and team data converter (all 3,081 teams)",
+      "status": "pending",
+      "blockedBy": [
+        0
+      ],
+      "description": "**Goal:** Convert BaseballSim's team folders into compact game files with 1–99 ratings adjusted for each era, and generate them all.\n\nFull steps: see plan file, Task 2: Ratings and team data converter (all 3,081 teams).\n\n```json:metadata\n{\"files\": [\"src/game/ratings.js\", \"scripts/build-teams.mjs\", \"src/game/teams.js\", \"package.json\", \"public/teams/index.json\", \"tests/game/ratings.test.js\", \"tests/game/build-teams.test.js\", \"tests/game/teams.test.js\"], \"verifyCommand\": \"npx vitest run tests/game/ratings.test.js tests/game/build-teams.test.js tests/game/teams.test.js && npm run teams\", \"acceptanceCriteria\": [\"ratings 1-99, era-adjusted, small samples regressed\", \"DH rule correct\", \"converter skips unplayable/incomplete teams\", \">2900 team files generated\", \"Babe Ruth power >= 95\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 2,
+      "subject": "Task 3: Tuning values (every feel number in one place)",
+      "status": "pending",
+      "blockedBy": [
+        1
+      ],
+      "description": "**Goal:** One schema holding every number that affects feel, with labels and ranges for the slider panel, and values saved per device.\n\nFull steps: see plan file, Task 3: Tuning values (every feel number in one place).\n\n```json:metadata\n{\"files\": [\"src/game/tuning.js\", \"tests/game/tuning.test.js\"], \"verifyCommand\": \"npx vitest run tests/game/tuning.test.js\", \"acceptanceCriteria\": [\"unique keys, defaults in range\", \"load merges and ignores junk\", \"save/reset round-trip\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 3,
+      "subject": "Task 4: Pitch, swing and batted-ball physics",
+      "status": "pending",
+      "blockedBy": [
+        2
+      ],
+      "description": "**Goal:** The pure physics behind the at-bat: pitch travel and curve, contact quality and direction from timing and position, and the ball's flight with a fence check.\n\nFull steps: see plan file, Task 4: Pitch, swing and batted-ball physics.\n\n```json:metadata\n{\"files\": [\"src/game/pitch.js\", \"src/game/bat.js\", \"src/game/flight.js\", \"tests/game/pitch.test.js\", \"tests/game/bat.test.js\", \"tests/game/flight.test.js\"], \"verifyCommand\": \"npx vitest run tests/game/pitch.test.js tests/game/bat.test.js tests/game/flight.test.js tests/game/fmath.test.js\", \"acceptanceCriteria\": [\"pitch timing by velocity/kind, exact arrival\", \"curve and control behave\", \"contact quality/spray/launch rules\", \"bunts slow, switch hitter side\", \"flight: HR/fly/grounder distances\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 4,
+      "subject": "Task 5: At-bat state machine",
+      "status": "pending",
+      "blockedBy": [
+        3
+      ],
+      "description": "**Goal:** One function, `stepAtBat`, advances the at-bat by a frame:\n\nFull steps: see plan file, Task 5: At-bat state machine.\n\n```json:metadata\n{\"files\": [\"src/game/atbat.js\", \"tests/game/atbat.test.js\"], \"verifyCommand\": \"npx vitest run tests/game/atbat.test.js tests/game/fmath.test.js\", \"acceptanceCriteria\": [\"called strike / fastball\", \"ball, walk, next batter\", \"strikeout adds out\", \"well-timed swing in play\", \"swing-and-miss strike\", \"foul rules incl. 2-strike foul bunt\", \"outs reset after 3\", \"events emitted\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 5,
+      "subject": "Task 6: Prototype computer pitcher and batter, plus the determinism check",
+      "status": "pending",
+      "blockedBy": [
+        4
+      ],
+      "description": "**Goal:** A simple computer opponent, so the owner can bat against the computer or pitch to it. A computer-vs-computer run proves that replays come out identical.\n\nFull steps: see plan file, Task 6: Prototype computer pitcher and batter, plus the determinism check.\n\n```json:metadata\n{\"files\": [\"src/game/ai.js\", \"tests/game/ai.test.js\"], \"verifyCommand\": \"npx vitest run tests/game/ai.test.js tests/game/fmath.test.js\", \"acceptanceCriteria\": [\"CPU pitcher throws/mixes/curves\", \"CPU batter tracks and swings\", \"300 PA sanity ranges\", \"same seed identical log\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 6,
+      "subject": "Task 7: Renderer (framebuffer, Scale2x, font, sprites, at-bat scene)",
+      "status": "pending",
+      "blockedBy": [
+        5
+      ],
+      "description": "**Goal:** Draw the approved look: an original smoothed 8-bit scene seen from high behind the plate, with the batter pose the owner signed off on, team-colored uniforms and rounded HUD boxes.\n\nFull steps: see plan file, Task 7: Renderer (framebuffer, Scale2x, font, sprites, at-bat scene).\n\n```json:metadata\n{\"files\": [\"src/game/render/fb.js\", \"src/game/render/scale2x.js\", \"src/game/render/screen.js\", \"src/game/render/font.js\", \"src/game/render/sprites.js\", \"src/game/render/atbat-view.js\", \"tests/game/render.test.js\"], \"verifyCommand\": \"npx vitest run tests/game/render.test.js\", \"acceptanceCriteria\": [\"rgb packing / bounds\", \"scale2x EPX rule\", \"6px font cells\", \"outlined + mirrored sprites\", \"projection landmarks\", \"every phase draws, ball visible in flight\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 7,
+      "subject": "Task 8: Sound, tuning panel and the \"Play Ball (preview)\" screen",
+      "status": "pending",
+      "blockedBy": [
+        6
+      ],
+      "description": "**Goal:** A playable preview inside O.P.S. Baseball:\n\nFull steps: see plan file, Task 8: Sound, tuning panel and the \"Play Ball (preview)\" screen.\n\n```json:metadata\n{\"files\": [\"src/game/audio.js\", \"src/game/tune-panel.js\", \"src/game/main.js\", \"tests/game/tune-panel.test.js\", \"index.html\", \"src/styles.css\", \"src/app.js\", \"vite.config.js\"], \"verifyCommand\": \"npx vitest run && npm run build\", \"acceptanceCriteria\": [\"tuning sliders update/save/reset\", \"Play Ball button opens #ball with roles + credits\", \"human vs CPU at-bat loop with keyboard and touch\", \"pause menu with resume/swap/exit/tuning\", \"pause on hide\", \"sounds\", \"build passes ROM check\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 8,
+      "subject": "Task 9: Measure R.B.I.'s feel and set the defaults (controller-run)",
+      "status": "pending",
+      "blockedBy": [
+        7
+      ],
+      "description": "**Goal:** Replace the guessed default tuning values with numbers measured from the owner's own copy of R.B.I. Baseball, running locally.\n\nFull steps: see plan file, Task 9: Measure R.B.I.'s feel and set the defaults (controller-run).\n\n```json:metadata\n{\"files\": [\"tools/feel-measure.html\", \"docs/feel-targets.md\", \"src/game/tuning.js\"], \"verifyCommand\": \"npx vitest run\", \"acceptanceCriteria\": [\"feel-targets.md with measured values + method + accuracy\", \"tuning defaults updated to targets\", \"all tests pass\", \"no ROM/screenshot committed\"], \"requiresUserVerification\": false, \"controllerRun\": true}\n```"
+    },
+    {
+      "id": 9,
+      "subject": "Task 10: Publish the preview and Checkpoint 1 (owner plays the at-bat)",
+      "status": "pending",
+      "blockedBy": [
+        8
+      ],
+      "description": "**Goal:** Put the preview on the live site and have the owner confirm on their phone that the at-bat feels like R.B.I. Their slider tweaks feed straight back into the defaults.\n\nFull steps: see plan file, Task 10: Publish the preview and Checkpoint 1 (owner plays the at-bat).\n\n```json:metadata\n{\"files\": [\"src/game/tuning.js\", \"docs/feel-targets.md\"], \"verifyCommand\": \"curl -s -o /dev/null -w \\\"%{http_code}\\\" https://baseballmanagergame-oss.github.io/ops-baseball/teams/1927_NYA.json\", \"acceptanceCriteria\": [\"preview deployed and reachable\", \"team files served\", \"owner confirms at-bat feel on phone\"], \"requiresUserVerification\": true, \"userVerificationPrompt\": \"Checkpoint 1: on your phone, does the at-bat (pitch speed and curve, swing timing, ball off the bat) feel like R.B.I. Baseball?\"}\n```"
+    }
+  ],
+  "lastUpdated": "2026-12-22T19:56:43.136Z"
+}
