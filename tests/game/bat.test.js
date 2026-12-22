@@ -19,8 +19,9 @@ test('timing outside the window or ball out of reach misses', () => {
   expect(resolveSwing(base({ ballZ: 0.5 }))).toBeNull()
 })
 test('worse contact rating means a smaller timing window', () => {
-  expect(resolveSwing(base({ timingErr: 4, contact: 99 }))).not.toBeNull()
-  expect(resolveSwing(base({ timingErr: 4, contact: 1 }))).toBeNull()
+  const err = (t.timingWindowMin + t.timingWindowMax) / 2
+  expect(resolveSwing(base({ timingErr: err, contact: 99 }))).not.toBeNull()
+  expect(resolveSwing(base({ timingErr: err, contact: 1 }))).toBeNull()
 })
 test('early pulls, late goes the other way; lefties mirror', () => {
   expect(resolveSwing(base({ timingErr: -4, rng: createRng(2) })).spray).toBeLessThan(-10)

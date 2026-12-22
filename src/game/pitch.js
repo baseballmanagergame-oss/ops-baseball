@@ -26,7 +26,8 @@ export function createPitch({ releaseX, kind, ratings, rng, tuning: t }) {
 export function stepPitch(p, curveDir, ratings, t) {
   p.frame++
   const prog = p.frame >= p.total ? 1 : p.frame / p.total
-  p.drift = clamp(p.drift + curveDir * t.curveAccel * (ratings.curve / 99), -t.curveMaxSpeed, t.curveMaxSpeed)
+  const top = t.curveMaxSpeed * (0.35 + 0.65 * (ratings.curve / 99))   // steady sideways drift; better curve = faster drift
+  p.drift = clamp(p.drift + curveDir * t.curveAccel, -top, top)
   p.curveX += p.drift
   p.x = lerp(p.startX, p.targetX, prog) + p.curveX
   p.y = prog === 1 ? 0 : lerp(RELEASE_Y, 0, prog)

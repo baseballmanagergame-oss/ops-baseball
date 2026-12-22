@@ -1,23 +1,23 @@
 // Every number that affects how the game feels. Units: feet, frames (60 per second), mph, degrees.
-// [key, slider label, min, max, step, default]. Task 9 replaces defaults with values measured from R.B.I.
+// [key, slider label, min, max, step, default]. Defaults matched to timings measured from R.B.I. (docs/rbi-mechanics-analysis.md).
 export const TUNING_SCHEMA = [
-  ['pitchFramesFastMax', 'Fastball frames to plate (best arm)', 15, 90, 1, 34],
-  ['pitchFramesFastMin', 'Fastball frames to plate (weakest arm)', 15, 120, 1, 46],
-  ['pitchNormalFactor', 'Normal pitch: x fastball time', 1, 1.6, 0.01, 1.15],
-  ['pitchChangeFactor', 'Change-up: x fastball time', 1, 2, 0.01, 1.4],
-  ['windupFrames', 'Windup length (frames)', 6, 90, 1, 36],
-  ['curveAccel', 'Curve push per frame (best curve)', 0, 0.01, 0.0001, 0.0035],
-  ['curveMaxSpeed', 'Max sideways drift (ft/frame)', 0, 0.2, 0.005, 0.06],
+  ['pitchFramesFastMax', 'Fastball frames to plate (best arm)', 15, 90, 1, 20],
+  ['pitchFramesFastMin', 'Fastball frames to plate (weakest arm)', 15, 120, 1, 26],
+  ['pitchNormalFactor', 'Normal pitch: x fastball time', 1, 1.6, 0.01, 1.3],
+  ['pitchChangeFactor', 'Change-up: x fastball time', 1, 2.5, 0.01, 2],
+  ['windupFrames', 'Windup length (frames)', 6, 90, 1, 24],
+  ['curveAccel', 'Curve push per frame (best curve)', 0, 0.03, 0.0005, 0.01],
+  ['curveMaxSpeed', 'Max sideways drift (ft/frame)', 0, 0.2, 0.005, 0.05],
   ['wanderFeet', 'Pitch wander at worst control (ft)', 0, 2, 0.05, 0.7],
   ['pitcherMoveFeet', 'Pitcher side-step range (ft)', 0, 3, 0.1, 1.5],
   ['pitcherMoveSpeed', 'Pitcher side-step speed (ft/frame)', 0, 0.2, 0.01, 0.05],
   ['batterMoveSpeed', 'Batter move speed in box (ft/frame)', 0, 0.2, 0.005, 0.04],
   ['batterBoxHalfWidth', 'Batter move range sideways (ft)', 0, 1.5, 0.05, 0.6],
   ['batterBoxHalfDepth', 'Batter move range up/back (ft)', 0, 2, 0.05, 1],
-  ['swingFrames', 'Swing length (frames)', 4, 40, 1, 14],
-  ['swingContactFrame', 'Swing frame that can hit', 1, 20, 1, 6],
-  ['timingWindowMin', 'Hit window, worst contact (frames each side)', 0, 10, 0.5, 2],
-  ['timingWindowMax', 'Hit window, best contact (frames each side)', 0, 12, 0.5, 5],
+  ['swingFrames', 'Swing length (frames)', 4, 40, 1, 20],
+  ['swingContactFrame', 'Swing frame that can hit', 1, 20, 1, 5],
+  ['timingWindowMin', 'Hit window, worst contact (frames each side)', 0, 10, 0.5, 4],
+  ['timingWindowMax', 'Hit window, best contact (frames each side)', 0, 12, 0.5, 8],
   ['reachHalfWidth', 'Bat reach half-width (ft)', 0.2, 2, 0.05, 0.9],
   ['sweetSpotX', 'Sweet spot distance from batter (ft)', 1, 5, 0.05, 3],
   ['swingPlaneZ', 'Bat swing height (ft)', 1, 4, 0.05, 2.6],
@@ -31,12 +31,12 @@ export const TUNING_SCHEMA = [
   ['buntVeloMax', 'Bunt speed, worst bunter (mph)', 5, 60, 1, 30],
   ['gravity', 'Gravity (ft/s^2)', 10, 60, 0.5, 32.2],
   ['drag', 'Air drag per frame', 0, 0.02, 0.0001, 0.0028],
-  ['resultFrames', 'Pause after a play (frames)', 10, 240, 5, 75],
+  ['resultFrames', 'Pause after a play (frames)', 10, 240, 5, 50],
   ['fenceLine', 'Fence distance down the lines (ft)', 250, 400, 5, 330],
   ['fenceCenter', 'Fence distance to center (ft)', 300, 460, 5, 400],
 ]
 export const DEFAULT_TUNING = Object.freeze(Object.fromEntries(TUNING_SCHEMA.map((r) => [r[0], r[5]])))
-const KEY = 'ops-tuning-v1'
+const KEY = 'ops-tuning-v2'
 
 export function loadTuning(storage = globalThis.localStorage) {
   let saved = {}

@@ -1,17 +1,19 @@
-// The at-bat scene: a raised camera behind home plate looking out at the infield (original layout).
+// The at-bat scene: a close, raised camera behind home plate. Framing and player sizes match the measured R.B.I.
+// at-bat view (plate near the bottom, mound in the top third, batter ~63 px, pitcher ~26 px); the art is original.
 import { W, H, rgb, createFb, px, rect, darken } from './fb.js'
 import { text, textWidth } from './font.js'
-import { batterSprite, pitcherSprite, catcherSprite, uniform, mirror, blitSprite, BATTER_POSES, BATTER_ANCHOR, PITCHER_ANCHOR, CATCHER_ANCHOR } from './sprites.js'
+import { batterSprite, pitcherSprite, catcherSprite, uniform, mirror, blitSprite, BATTER_POSES, PITCHER_POSES, BATTER_ANCHOR, PITCHER_ANCHOR, CATCHER_ANCHOR } from './sprites.js'
+import { RELEASE_Y } from '../pitch.js'
 import { BATTER_DIST } from '../bat.js'
 
-// Depth y (ft from the plate) compresses toward the top of the screen; sideways scale shrinks faster than height.
-const A = 290, B = 118.5, KX0 = 10, BX = 15, KZ0 = 10, HORIZON_TOP = 37
+// Depth y (ft from the plate) compresses toward the top: plate at screen y 202, mound 68, second base 32.
+const PLATE_SY = 202, A = 224.7, B = 40.94, KX0 = 12, BX = 30.25, KZ0 = 10, BZ = 29.8, HORIZON_TOP = 0
 export function project(x, y, z = 0) {
-  const kx = (KX0 * BX) / (y + BX), kz = (KZ0 * B) / (y + B)
-  return { sx: 128 + x * kx, sy: 202 - (A * y) / (y + B) - z * kz }
+  const kx = (KX0 * BX) / (y + BX), kz = (KZ0 * BZ) / (y + BZ)
+  return { sx: 128 + x * kx, sy: PLATE_SY - (A * y) / (y + B) - z * kz }
 }
 function unproject(sx, sy) {
-  const u = 202 - sy
+  const u = PLATE_SY - sy
   if (u >= A) return null
   const y = (B * u) / (A - u)
   return { x: (sx - 128) / ((KX0 * BX) / (y + BX)), y }
@@ -25,25 +27,21 @@ const C = {
 }
 
 function isDirt(x, y) {
-  if (x * x + y * y < 169) return true                                   // home plate circle, 13 ft
+  if (x * x + (y + 2) * (y + 2) < 12 * 12) return true                   // home plate area
   const my = y - 60.5
-  if (x * x + my * my < 81) return true                                  // mound, 9 ft
-  const inGrass = Math.abs(x) + Math.abs(y - 63.64) < 60                 // infield grass diamond
-  return !inGrass && y > 0 && x * x + my * my < 95 * 95                  // infield dirt arc, 95 ft from the rubber
+  if (x * x + my * my < 9 * 9) return true                                // mound
+  return Math.abs(x) + Math.abs(y - 127.28) < 13                          // around second base
 }
 
 function buildBackground() {
   const fb = createFb()
   for (let sy = 0; sy < H; sy++) for (let sx = 0; sx < W; sx++) {
     let c
-    if (sy < 32) c = sy % 3 === 2 ? C.crowdBg : C.crowd[(((sx * 73856093) ^ (sy * 19349663)) >>> 0) % 7]
-    else if (sy < 34) c = C.wall
-    else if (sy < HORIZON_TOP) c = C.pad
-    else {
+    {
       const p = unproject(sx + 0.5, sy + 0.5)
       if (!p) c = C.grass
       else if (isDirt(p.x, p.y)) c = (sx * 7 + sy * 13) % 17 === 0 ? C.dirt2 : C.dirt
-      else c = Math.floor(Math.sqrt(p.x * p.x + p.y * p.y) / 18) % 2 ? C.grass : C.grass2
+      else c = Math.floor(p.y / 12) % 2 ? C.grass : C.grass2
     }
     fb.data[sy * W + sx] = c
   }
@@ -78,17 +76,21 @@ function batterPose(s, t) {
   const live = s.phase === 'set' || s.phase === 'windup' || s.phase === 'flight'
   if (s.bunting && live) return 'bunt'
   if (!s.swing) return 'stance'
-  const f = s.frame - s.swing.start
+  const f = s.frame - s.swing.start, c = t.swingContactFrame
   if (f < 2) return 'load'
-  if (f < t.swingContactFrame) return 'swing1'
-  if (f < t.swingContactFrame + 3) return 'swing2'
-  return 'swing3'
+  if (f < c) return 'swing1'
+  if (f < c + 5) return 'swing2'          // bat held level across the plate: the live hitting window
+  if (f < c + 9) return 'swing3'
+  if (f < t.swingFrames + 10) return 'finish'
+  return 'stance'
 }
 function pitcherPose(s, t) {
-  if (s.phase === 'windup') return s.phaseFrame > t.windupFrames - 6 ? 'release' : 'windup'
-  if (s.phase === 'flight' && s.pitch && s.pitch.frame < 8) return 'release'
+  if (s.phase === 'windup') { const f = s.phaseFrame / t.windupFrames; return f < 0.5 ? 'kick' : f < 0.85 ? 'stride' : 'release' }
+  if (s.phase === 'flight' && s.pitch) return s.pitch.frame < 5 ? 'release' : s.pitch.frame < 18 ? 'follow' : 'set'
   return 'set'
 }
+// Pitch speed readout: shorter flight = faster. Spans roughly 60-98 mph over the tuning range.
+export const pitchMph = (frames) => Math.round(40 + 1150 / frames)
 
 export function createAtBatView({ battingTeam, fieldingTeam }) {
   const bg = buildBackground()
@@ -96,19 +98,35 @@ export function createAtBatView({ battingTeam, fieldingTeam }) {
   const ub = uniform(battingTeam), uf = uniform(fieldingTeam)
   const bat = {}
   for (const pose of BATTER_POSES) { const sp = batterSprite(ub, pose); bat[pose] = { R: sp, L: mirror(sp) } }
-  const pit = { set: pitcherSprite(uf, 'set'), windup: pitcherSprite(uf, 'windup'), release: pitcherSprite(uf, 'release') }
+  const pit = Object.fromEntries(PITCHER_POSES.map((pose) => [pose, pitcherSprite(uf, pose)]))
   const catcher = catcherSprite(uf)
 
+  function disc(cx, cy, r, c, outline) {
+    const R = r + (outline ? 1 : 0)
+    for (let j = -R - 1; j <= R + 1; j++) for (let i = -R - 1; i <= R + 1; i++) {
+      const d = (i + 0.5) * (i + 0.5) + (j + 0.5) * (j + 0.5)
+      if (d <= r * r + 0.5) px(fb, cx + i, cy + j, c)
+      else if (outline && d <= R * R + 1.5) px(fb, cx + i, cy + j, C.black)
+    }
+  }
+  // Batted balls use the field projection.
   function drawBall(b) {
     const g = project(b.x, b.y, 0); darken(fb, g.sx, g.sy, 0.6); darken(fb, g.sx + 1, g.sy, 0.6)
     const p = project(b.x, b.y, b.z)
-    if (p.sy < HORIZON_TOP) return
-    for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) px(fb, p.sx + ox, p.sy + oy, C.black)   // dark halo so the far ball shows on white jerseys
-    px(fb, p.sx, p.sy, C.ball)
-    if (b.y < 40) { px(fb, p.sx + 1, p.sy, C.ball); px(fb, p.sx, p.sy + 1, C.ball); px(fb, p.sx + 1, p.sy + 1, rgb('#bcbcbc')) }
+    disc(Math.round(p.sx), Math.round(p.sy), b.y < 40 ? 1.5 : 1, C.ball, true)
   }
-
-  function hud(s) {
+  // The pitch moves straight down the screen at a steady rate (as measured in R.B.I.), with its ground shadow
+  // below it; it grows from 1 to 2.5 px radius as it comes in.
+  function drawPitch(p, pp) {
+    const prog = 1 - p.y / RELEASE_Y
+    const relX = pp.sx - 5, relY = pp.sy - 1
+    const kx = 4 + 8 * prog
+    const shX = Math.round(relX + (128 - relX) * prog + p.x * kx - p.startX * 4 * (1 - prog)), shY = Math.round(relY + (PLATE_SY + 2 - relY) * prog)
+    for (let i = -1; i <= 1; i++) darken(fb, shX + i, shY, 0.45)
+    if (prog > 0.5) { darken(fb, shX - 2, shY, 0.6); darken(fb, shX + 2, shY, 0.6); darken(fb, shX, shY + 1, 0.6) }
+    const by = Math.round(shY - p.z * (1.5 + 1.7 * prog))
+    disc(shX, by, 1 + 1.5 * prog, C.ball, true)
+  }  function hud(s) {
     box(fb, 4, 40, 44, 32)
     text(fb, battingTeam.abbr ?? 'BAT', 8, 44, C.yellow); text(fb, 'OUT ' + s.count.outs, 8, 53, C.white); text(fb, 'PRAC', 8, 62, C.gray)
     box(fb, 206, 40, 46, 32)
@@ -118,8 +136,10 @@ export function createAtBatView({ battingTeam, fieldingTeam }) {
     box(fb, 180, 196, 74, 24)
     text(fb, s.order + 1 + ' ' + last(s.batter.name), 184, 199, C.white); text(fb, avg3(s.batter.avg ?? 0) + ' ' + (s.batter.hr ?? 0) + ' HR', 184, 209, C.yellow)
     if (s.phase === 'result' && s.result) {
-      const w = textWidth(s.result) + 12
-      box(fb, 128 - (w >> 1), 116, w, 15); text(fb, s.result, 128 - (w >> 1) + 6, 120, C.yellow)
+      const mph = s.pitch ? pitchMph(s.pitch.total) + ' MPH' : ''
+      const w = Math.max(textWidth(s.result), textWidth(mph)) + 12, h = mph ? 24 : 15
+      box(fb, 128 - (w >> 1), 104, w, h); text(fb, s.result, 128 - (textWidth(s.result) >> 1), 108, C.yellow)
+      if (mph) text(fb, mph, 128 - (textWidth(mph) >> 1), 117, C.white)
     }
   }
 
@@ -130,17 +150,19 @@ export function createAtBatView({ battingTeam, fieldingTeam }) {
       const pp = project(s.releaseX, 60.5)
       shadow(fb, pp.sx, pp.sy, 6)
       blitSprite(fb, pit[pitcherPose(s, t)], pp.sx - PITCHER_ANCHOR.x, pp.sy - PITCHER_ANCHOR.y)
-      const ball = s.phase === 'flight' ? s.pitch : s.phase === 'inplay' ? s.ball : null
-      if (ball && ball.y > 2) drawBall(ball)
+      const pitchLive = s.phase === 'flight' && s.pitch
+      const hit = s.phase === 'inplay' ? s.ball : null
+      if (hit && hit.y > 2) drawBall(hit)
       const cp = project(0, -3.2)
-      blitSprite(fb, catcher, cp.sx - CATCHER_ANCHOR.x, cp.sy - CATCHER_ANCHOR.y)
+      blitSprite(fb, catcher, cp.sx - CATCHER_ANCHOR.x, cp.sy + 6 - CATCHER_ANCHOR.y)   // low, so the plate stays visible
       const pose = batterPose(s, t)
       const spr = s.side < 0 ? bat[pose].R : bat[pose].L
       const ax = s.side < 0 ? BATTER_ANCHOR.x : spr.w - BATTER_ANCHOR.x
       const bp = project(s.side * BATTER_DIST + s.bx, s.by)
-      shadow(fb, bp.sx, bp.sy, 12)
+      shadow(fb, bp.sx, bp.sy, 14)
       blitSprite(fb, spr, bp.sx - ax, bp.sy - BATTER_ANCHOR.y)
-      if (ball && ball.y <= 2) drawBall(ball)
+      if (pitchLive) drawPitch(s.pitch, pp)
+      if (hit && hit.y <= 2) drawBall(hit)
       hud(s)
     },
   }

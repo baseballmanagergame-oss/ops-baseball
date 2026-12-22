@@ -36,11 +36,11 @@ test('sprites: outlined, mirrored, transparent blit', () => {
   const u = uniform({ colors: { primary: '#0c2340', secondary: '#ffffff' } })
   for (const pose of BATTER_POSES) expect(batterSprite(u, pose).data.some(Boolean)).toBe(true)
 })
-test('projection landmarks', () => {
+test('projection landmarks (framing measured from R.B.I.)', () => {
   expect(project(0, 0).sy).toBeCloseTo(202, 0)
-  expect(Math.abs(project(0, 60.5).sy - 104)).toBeLessThan(2)
-  expect(Math.abs(project(0, 127.28).sy - 52)).toBeLessThan(2)
-  expect(project(-3, 0).sx).toBeCloseTo(98, 0)
+  expect(Math.abs(project(0, 60.5).sy - 68)).toBeLessThan(2)
+  expect(Math.abs(project(0, 127.28).sy - 32)).toBeLessThan(2)
+  expect(project(-3, 0).sx).toBeCloseTo(92, 0)
 })
 test('at-bat view draws every phase; ball appears in flight', () => {
   const t = { ...DEFAULT_TUNING }
@@ -55,9 +55,9 @@ test('at-bat view draws every phase; ball appears in flight', () => {
   for (let i = 0; i < 400 && seen.size < 4; i++) {
     stepAtBat(s, 0, 0, rng, t); view.draw(s, t); seen.add(s.phase)
     if (s.phase === 'flight' && s.pitch.frame === 10) {
-      const p = project(s.pitch.x, s.pitch.y, s.pitch.z), W = 256
+      // the pitch is drawn travelling straight down the screen between mound and plate
       let found = false
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (view.fb.data[(Math.round(p.sy) + dy) * W + Math.round(p.sx) + dx] === rgb('#ffffff')) found = true
+      for (let y = 72; y < 200; y++) for (let x = 112; x < 150; x++) if (view.fb.data[y * 256 + x] === rgb('#ffffff')) found = true
       expect(found).toBe(true)
     }
   }
