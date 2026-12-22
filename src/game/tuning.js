@@ -30,7 +30,7 @@ export const TUNING_SCHEMA = [
   ['buntVeloMin', 'Bunt speed, best bunter (mph)', 5, 50, 1, 18],
   ['buntVeloMax', 'Bunt speed, worst bunter (mph)', 5, 60, 1, 30],
   ['gravity', 'Gravity (ft/s^2)', 10, 60, 0.5, 32.2],
-  ['drag', 'Air drag per frame', 0, 0.02, 0.0005, 0.004],
+  ['drag', 'Air drag per frame', 0, 0.02, 0.0001, 0.0028],
   ['resultFrames', 'Pause after a play (frames)', 10, 240, 5, 75],
   ['fenceLine', 'Fence distance down the lines (ft)', 250, 400, 5, 330],
   ['fenceCenter', 'Fence distance to center (ft)', 300, 460, 5, 400],

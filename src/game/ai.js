@@ -14,7 +14,8 @@ export function cpuPitcher(s, rng, t, m) {
       m.target = rng.range(-1, 1) * t.pitcherMoveFeet * 0.6
       const k = rng.next(); m.kind = k < 0.45 ? 'fast' : k < 0.8 ? 'normal' : 'change'
       const c = rng.next(); m.curve = c < 0.5 ? 0 : c < 0.75 ? -1 : 1
-      m.curveFrames = rng.int(5, 25)
+      // About 1 pitch in 3 is a waste pitch curved off the plate the whole way, so batters can draw walks.
+      if (rng.chance(0.33)) { m.curve = rng.chance(0.5) ? 1 : -1; m.curveFrames = 999 } else m.curveFrames = rng.int(5, 25)
     }
     if (s.frame >= m.wait) return BTN.a
     if (s.releaseX < m.target - t.pitcherMoveSpeed) return BTN.right
