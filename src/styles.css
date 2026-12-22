@@ -17,44 +17,44 @@ button:disabled { opacity: .4; }
 .rom-play { flex: 1; text-align: left; }
 .rom-resume { background: var(--red); border: 0; }
 
-#play { position: fixed; inset: 0; display: grid; touch-action: none; user-select: none; -webkit-user-select: none; }
-.stage { min-height: 0; min-width: 0; overflow: hidden; background: #000; }
-body:not(.has-touch) #play { grid-template: 100% / 100%; }
+#play { position: fixed; inset: 0; height: 100dvh; touch-action: none; user-select: none; -webkit-user-select: none; background: #000; overflow: hidden; }
+/* --game-h: height of the game picture. Landscape/desktop: the whole screen (RetroArch letterboxes it). */
+#play { --game-h: 100dvh; }
+.stage { position: absolute; left: 0; right: 0; top: 0; height: var(--game-h); overflow: hidden; background: #000; }
 .stage canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
 .overlay { position: absolute; inset: 0; display: grid; place-content: center; gap: 1rem; text-align: center; background: rgb(0 0 0 / .6); }
 body:not(.has-touch) #touch { display: none; }
 .overlay[hidden] { display: none; }
 
-/* Touch controls */
-.touch-controls { display: grid; align-items: center; padding: max(env(safe-area-inset-left), 12px); }
-.tc-dpad { position: relative; width: 150px; height: 150px; border-radius: 50%; background: radial-gradient(circle, #2a2a2a 0 30%, #1b1b1b 31%); touch-action: none; }
-.tc-dpad::before, .tc-dpad::after { content: ''; position: absolute; background: #3a3a3a; border-radius: 8px; }
-.tc-dpad::before { left: 37%; right: 37%; top: 8%; bottom: 8%; }
-.tc-dpad::after { top: 37%; bottom: 37%; left: 8%; right: 8%; }
-.tc-ab { display: flex; gap: 18px; align-items: center; }
-.tc-round { width: 76px; height: 76px; border-radius: 50%; background: var(--red); border: 0; color: #fff; font-size: 1.4rem; font-weight: 800; touch-action: none; }
-.tc-ab .tc-round:first-child { transform: translateY(22px); }
-.tc-round.pressed, .tc-small.pressed { filter: brightness(1.4); }
-.tc-mid { display: flex; gap: 10px; justify-content: center; }
-.tc-small { font-size: .75rem; padding: .4em .9em; border-radius: 999px; background: #333; border: 0; touch-action: none; }
-
-/* Landscape: [dpad][game][ab] */
-@media (orientation: landscape) {
-  body.has-touch #play { grid-template-columns: 1fr auto 1fr; }
-  body.has-touch .stage { grid-column: 2; grid-row: 1; height: 100vh; aspect-ratio: 256 / 224; }
-  body.has-touch #touch { display: contents; }
-  body.has-touch .tc-dpad { grid-column: 1; grid-row: 1; justify-self: center; align-self: end; margin-bottom: 18vh; }
-  body.has-touch .tc-ab { grid-column: 3; grid-row: 1; justify-self: center; align-self: end; margin-bottom: 18vh; }
-  body.has-touch .tc-mid { grid-column: 3; grid-row: 1; align-self: start; margin-top: 4vh; }
-}
-/* Portrait: game on top, controls below */
+/* Portrait on a phone: game across the top, controls in the space below it. */
 @media (orientation: portrait) {
-  body.has-touch #play { grid-template-rows: auto 1fr; }
-  body.has-touch .stage { width: 100vw; aspect-ratio: 256 / 224; }
-  body.has-touch .touch-controls { grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr; }
-  body.has-touch .tc-mid { grid-column: 1 / 3; padding: 12px; }
-  body.has-touch .tc-dpad { justify-self: center; }
-  body.has-touch .tc-ab { justify-self: center; }
+  body.has-touch #play { --game-h: min(100dvh, calc(100vw * 224 / 256)); }
+}
+
+/* Touch controls float over the screen; only the controls themselves catch touches. */
+.touch-controls { position: absolute; inset: 0; pointer-events: none; }
+.touch-controls > * { pointer-events: auto; }
+.tc-zone { position: absolute; left: 0; bottom: 0; width: 50%; top: 56px; touch-action: none; }
+.tc-stick { position: absolute; left: calc(max(env(safe-area-inset-left), 16px) + 64px); top: calc(100% - 92px); width: 128px; height: 128px; margin: -64px 0 0 -64px; border-radius: 50%; background: rgb(255 255 255 / .08); border: 2px solid rgb(255 255 255 / .22); pointer-events: none; transition: opacity .15s; opacity: .7; }
+.tc-stick.active { opacity: 1; }
+.tc-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgb(255 255 255 / .35); border: 2px solid rgb(255 255 255 / .5); }
+.tc-ab { position: absolute; right: max(env(safe-area-inset-right), 16px); bottom: 24px; display: flex; gap: 16px; align-items: center; }
+.tc-round { width: 64px; height: 64px; border-radius: 50%; background: rgb(209 73 91 / .5); border: 2px solid rgb(255 255 255 / .35); color: rgb(255 255 255 / .85); font-size: 1.2rem; font-weight: 800; padding: 0; touch-action: none; }
+.tc-ab .tc-round:first-child { transform: translateY(20px); }
+.tc-round.pressed { background: rgb(209 73 91 / .85); }
+.tc-mid { position: absolute; right: max(env(safe-area-inset-right), 12px); top: 10px; display: flex; gap: 8px; }
+.tc-small { font-size: .7rem; padding: .45em .9em; border-radius: 999px; background: rgb(255 255 255 / .12); border: 1px solid rgb(255 255 255 / .3); color: rgb(255 255 255 / .8); touch-action: none; }
+.tc-small.pressed { background: rgb(255 255 255 / .35); }
+.tc-menu { position: absolute; left: max(env(safe-area-inset-left), 12px); top: 10px; font-size: 1rem; padding: .25em .7em; }
+
+/* Portrait: keep the stick zone, Select/Start below the picture rather than on it. */
+@media (orientation: portrait) {
+  body.has-touch .tc-zone { top: var(--game-h); }
+  body.has-touch .tc-mid { top: calc(var(--game-h) + 12px); left: 50%; right: auto; transform: translateX(-50%); }
+  body.has-touch .tc-menu { top: calc(var(--game-h) + 12px); }
+  body.has-touch .tc-stick { top: calc(100% - 120px); }
+  body.has-touch .tc-ab { bottom: 60px; }
+  body.has-touch .tc-round { width: 76px; height: 76px; }
 }
 
 /* Menu */

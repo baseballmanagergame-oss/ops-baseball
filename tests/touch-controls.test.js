@@ -1,5 +1,5 @@
 import { test, expect, vi } from 'vitest'
-import { dpadDirections, mountTouchControls } from '../src/touch-controls.js'
+import { dpadDirections, stickDirections, mountTouchControls } from '../src/touch-controls.js'
 
 const rect = { left: 0, top: 0, width: 100, height: 100 }
 
@@ -29,18 +29,27 @@ function setup() {
   return { root, sink, controls }
 }
 
-test('dpad slide releases old direction and presses new one', () => {
+test('stick directions from thumb offset', () => {
+  expect(stickDirections(5, -5)).toEqual([])
+  expect(stickDirections(0, -40)).toEqual(['up'])
+  expect(stickDirections(40, 40).sort()).toEqual(['down', 'right'])
+})
+
+test('stick is relative to where the thumb lands', () => {
   const { root, sink } = setup()
-  const pad = root.querySelector('[data-role=dpad]')
-  pad.getBoundingClientRect = () => ({ ...rect, right: 100, bottom: 100 })
-  pad.setPointerCapture = () => {}
-  pointer(pad, 'pointerdown', 50, 5)
+  const zone = root.querySelector('[data-role=stick]')
+  zone.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 300 })
+  pointer(zone, 'pointerdown', 200, 200)
+  expect(sink.down).not.toHaveBeenCalled()
+  pointer(zone, 'pointermove', 200, 150)
   expect(sink.down).toHaveBeenLastCalledWith('up', 1)
-  pointer(pad, 'pointermove', 95, 50)
+  pointer(zone, 'pointermove', 250, 200)
   expect(sink.up).toHaveBeenLastCalledWith('up', 1)
   expect(sink.down).toHaveBeenLastCalledWith('right', 1)
-  pointer(pad, 'pointerup', 95, 50)
+  expect(zone.querySelector('.tc-knob').style.transform).toMatch(/^translate\(44px/)
+  pointer(zone, 'pointerup', 250, 200)
   expect(sink.up).toHaveBeenLastCalledWith('right', 1)
+  expect(zone.querySelector('.tc-knob').style.transform).toBe('')
 })
 
 test('buttons press and release; menu calls sink.menu', () => {
@@ -69,9 +78,10 @@ test('A stays held until the last pointer releases', () => {
 
 test('destroy releases held dpad and buttons and empties root', () => {
   const { root, sink, controls } = setup()
-  const pad = root.querySelector('[data-role=dpad]')
-  pad.getBoundingClientRect = () => ({ ...rect, right: 100, bottom: 100 })
-  pointer(pad, 'pointerdown', 50, 5)
+  const zone = root.querySelector('[data-role=stick]')
+  zone.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 300 })
+  pointer(zone, 'pointerdown', 50, 50)
+  pointer(zone, 'pointermove', 50, 5)
   pointer(root.querySelector('[data-button=b]'), 'pointerdown', 0, 0, 4)
   controls.destroy()
   expect(sink.up).toHaveBeenCalledWith('up', 1)

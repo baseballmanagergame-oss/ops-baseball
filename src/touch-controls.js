@@ -1,23 +1,31 @@
-// On-screen NES controller. sink = { down(button, player), up(button, player), menu() }.
+// On-screen NES controller, drawn over the game. sink = { down(button, player), up(button, player), menu() }.
 
-export function dpadDirections(x, y, rect) {
-  const cx = rect.left + rect.width / 2
-  const cy = rect.top + rect.height / 2
-  const dx = x - cx
-  const dy = y - cy
-  if (Math.hypot(dx, dy) < Math.min(rect.width, rect.height) * 0.18) return []
+const DIRS = [['right'], ['right', 'up'], ['up'], ['up', 'left'], ['left'], ['left', 'down'], ['down'], ['down', 'right']]
+
+// Directions for a thumb offset (dx, dy) from where the thumb first landed. 8 sectors, with a dead zone.
+export function stickDirections(dx, dy, deadZone = 14) {
+  if (Math.hypot(dx, dy) < deadZone) return []
   const deg = (Math.atan2(-dy, dx) * 180) / Math.PI // 0 = right, 90 = up
-  const a = (deg + 360) % 360
-  const sector = Math.round(a / 45) % 8 // 0 right, 1 up-right, 2 up, ... 7 down-right
-  return [['right'], ['right', 'up'], ['up'], ['up', 'left'], ['left'], ['left', 'down'], ['down'], ['down', 'right']][sector]
+  return DIRS[Math.round(((deg + 360) % 360) / 45) % 8]
 }
 
+// Directions for a point inside a fixed pad rectangle (dead zone = 18% of its size).
+export function dpadDirections(x, y, rect) {
+  const dx = x - (rect.left + rect.width / 2)
+  const dy = y - (rect.top + rect.height / 2)
+  return stickDirections(dx, dy, Math.min(rect.width, rect.height) * 0.18)
+}
+
+const STICK_RADIUS = 44 // how far the knob travels from the stick's centre, px
+
 const html = `
-  <div class="tc-dpad" data-role="dpad" aria-label="D-pad"><span></span></div>
+  <div class="tc-zone" data-role="stick">
+    <div class="tc-stick"><div class="tc-knob"></div></div>
+  </div>
+  <button class="tc-small tc-menu" data-role="menu" aria-label="Menu">☰</button>
   <div class="tc-mid">
     <button class="tc-small" data-button="select">SELECT</button>
     <button class="tc-small" data-button="start">START</button>
-    <button class="tc-small tc-menu" data-role="menu" aria-label="Menu">☰</button>
   </div>
   <div class="tc-ab">
     <button class="tc-round" data-button="b">B</button>
@@ -32,27 +40,52 @@ export function mountTouchControls(root, sink, { vibrate = true } = {}) {
   const releasers = []
   const on = (el, type, fn) => { el.addEventListener(type, fn); cleanups.push(() => el.removeEventListener(type, fn)) }
 
-  // D-pad: one pointer, held directions tracked as a Set.
-  const pad = root.querySelector('[data-role=dpad]')
+  // Floating thumbstick: the stick jumps to wherever the thumb lands in the zone, and the knob follows the thumb.
+  const zone = root.querySelector('[data-role=stick]')
+  const stick = zone.querySelector('.tc-stick')
+  const knob = zone.querySelector('.tc-knob')
   let held = new Set()
-  let padPointer = null
+  let stickPointer = null
+  let origin = null
   const setDirs = (dirs) => {
     const next = new Set(dirs)
     for (const d of held) if (!next.has(d)) sink.up(d, 1)
     for (const d of next) if (!held.has(d)) { sink.down(d, 1); buzz() }
     held = next
   }
-  on(pad, 'pointerdown', (e) => {
-    padPointer = e.pointerId
-    pad.setPointerCapture?.(e.pointerId)
-    setDirs(dpadDirections(e.clientX, e.clientY, pad.getBoundingClientRect()))
+  const moveKnob = (dx, dy) => {
+    const dist = Math.hypot(dx, dy)
+    const k = dist > STICK_RADIUS ? STICK_RADIUS / dist : 1
+    knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`
+  }
+  const releaseStick = () => {
+    stickPointer = null
+    origin = null
+    setDirs([])
+    knob.style.transform = ''
+    stick.style.left = stick.style.top = ''
+    stick.classList.remove('active')
+  }
+  on(zone, 'pointerdown', (e) => {
+    if (stickPointer !== null) return
+    stickPointer = e.pointerId
+    zone.setPointerCapture?.(e.pointerId)
+    const r = zone.getBoundingClientRect()
+    origin = { x: e.clientX, y: e.clientY }
+    stick.style.left = `${e.clientX - r.left}px`
+    stick.style.top = `${e.clientY - r.top}px`
+    stick.classList.add('active')
+    moveKnob(0, 0)
   })
-  on(pad, 'pointermove', (e) => {
-    if (e.pointerId !== padPointer) return
-    setDirs(dpadDirections(e.clientX, e.clientY, pad.getBoundingClientRect()))
+  on(zone, 'pointermove', (e) => {
+    if (e.pointerId !== stickPointer) return
+    const dx = e.clientX - origin.x
+    const dy = e.clientY - origin.y
+    moveKnob(dx, dy)
+    setDirs(stickDirections(dx, dy))
   })
   for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    on(pad, t, (e) => { if (e.pointerId === padPointer) { padPointer = null; setDirs([]) } })
+    on(zone, t, (e) => { if (e.pointerId === stickPointer) releaseStick() })
   }
 
   // Buttons: each tracks which pointers hold it.
@@ -84,8 +117,7 @@ export function mountTouchControls(root, sink, { vibrate = true } = {}) {
 
   return {
     destroy() {
-      padPointer = null
-      setDirs([])
+      releaseStick()
       releasers.forEach((f) => f())
       cleanups.forEach((f) => f())
       root.innerHTML = ''

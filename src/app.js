@@ -86,7 +86,13 @@ export async function startApp() {
     const tap = $('#tap-to-start')
     tap.hidden = false
     // A user tap is required before audio can start on phones.
-    tap.querySelector('button').onclick = () => { tap.hidden = true; launch(rom, initialState) }
+    tap.querySelector('button').onclick = () => { tap.hidden = true; goFullscreen(); launch(rom, initialState) }
+  }
+
+  // Hide the browser's address bar on phones. Needs a tap; ignored where the browser doesn't allow it.
+  function goFullscreen() {
+    if (!matchMedia('(pointer: coarse)').matches || document.fullscreenElement) return
+    document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {})
   }
 
   async function launch(rom, initialState) {
@@ -189,9 +195,9 @@ export async function startApp() {
 
   menu.addEventListener('click', async (e) => {
     const action = e.target.closest('[data-action]')?.dataset.action
-    if (action === 'resume') closeMenu()
+    if (action === 'resume') { goFullscreen(); closeMenu() }
     if (action === 'reset') { state.emu.reset(); closeMenu() }
-    if (action === 'home') { menu.close(); await autoSave(); await stopGame(); renderHome() }
+    if (action === 'home') { menu.close(); await autoSave(); await stopGame(); document.fullscreenElement && document.exitFullscreen?.().catch(() => {}); renderHome() }
     if (action === 'guide') { menu.close(); showGuide() }
     if (action === 'export') downloadJson(await store.exportSaves(), 'ops-baseball-saves.json')
   })
