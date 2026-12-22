@@ -53,7 +53,8 @@ export function stepAtBat(s, batIn, pitIn, rng, t) {
   }
   // Letting go of A in the first few frames of a late swing stops it (a check swing). After the commit frame, or for
   // a remembered early press, the swing always finishes.
-  if (live && s.swing && s.swing.held) {
+  // A committed swing keeps going into the follow-through even after the ball is hit.
+  if (s.swing && s.swing.held && (live || s.swing.f >= t.swingCommitFrame)) {
     if (s.swing.auto || has(batIn, 'a') || s.swing.f >= t.swingCommitFrame) { if (s.swing.f < t.swingFrames) s.swing.f++ }
     else s.swing.held = false
   }

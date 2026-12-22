@@ -83,7 +83,9 @@ function batterPose(s, t) {
   if (f < 1) return 'stance'
   if (f <= 3) return 'lag'
   if (f <= 6) return 'through'
-  return 'extend'
+  if (f <= 9) return 'extend'
+  if (f <= 13) return 'follow'               // follow-through: the bat keeps going around past the front shoulder
+  return 'finish'
 }
 function pitcherPose(s, t) {
   if (s.phase === 'windup') { const f = s.phaseFrame / t.windupFrames; return f < 0.5 ? 'kick' : f < 0.85 ? 'stride' : 'release' }

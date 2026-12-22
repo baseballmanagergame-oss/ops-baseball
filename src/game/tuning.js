@@ -11,10 +11,10 @@ export const TUNING_SCHEMA = [
   ['wanderFeet', 'Pitch wander at worst control (ft)', 0, 2, 0.05, 0.7],
   ['pitcherMoveFeet', 'Pitcher side-step range (ft)', 0, 3, 0.1, 1.5],
   ['pitcherMoveSpeed', 'Pitcher side-step speed (ft/frame)', 0, 0.2, 0.01, 0.05],
-  ['batterMoveSpeed', 'Batter move speed in box (ft/frame)', 0, 0.2, 0.005, 0.04],
-  ['batterBoxHalfWidth', 'Batter move range sideways (ft)', 0, 1.5, 0.05, 0.6],
-  ['batterBoxHalfDepth', 'Batter move range up/back (ft)', 0, 2, 0.05, 1],
-  ['swingFrames', 'Swing length (frames)', 4, 40, 1, 12],
+  ['batterMoveSpeed', 'Batter move speed in box (ft/frame)', 0, 0.2, 0.005, 0.06],
+  ['batterBoxHalfWidth', 'Batter move range sideways (ft)', 0, 2, 0.05, 1.2],
+  ['batterBoxHalfDepth', 'Batter move range up/back (ft)', 0, 2.5, 0.05, 1.5],
+  ['swingFrames', 'Swing length incl. follow-through (frames)', 4, 40, 1, 20],
   ['swingQueueEarly', 'Early press: swing starts this many frames before perfect', 0, 6, 1, 1],
   ['swingCommitFrame', 'Swing commits after frame (let go before = check swing)', 1, 10, 1, 3],
   ['swingContactFrame', 'Swing frame that can hit', 1, 20, 1, 7],
@@ -38,7 +38,7 @@ export const TUNING_SCHEMA = [
   ['fenceCenter', 'Fence distance to center (ft)', 300, 460, 5, 400],
 ]
 export const DEFAULT_TUNING = Object.freeze(Object.fromEntries(TUNING_SCHEMA.map((r) => [r[0], r[5]])))
-const KEY = 'ops-tuning-v4'
+const KEY = 'ops-tuning-v5'
 
 export function loadTuning(storage = globalThis.localStorage) {
   let saved = {}

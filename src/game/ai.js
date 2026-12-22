@@ -10,7 +10,7 @@ export const createCpuPitcher = () => ({ wait: null, target: 0, kind: 'normal', 
 export function cpuPitcher(s, rng, t, m) {
   if (s.phase === 'set') {
     if (m.wait === null) {
-      m.wait = s.frame + rng.int(25, 70)
+      m.wait = s.frame + rng.int(45, 100)   // time for the batter to set up in the box
       m.target = rng.range(-1, 1) * t.pitcherMoveFeet * 0.6
       const k = rng.next(); m.kind = k < 0.45 ? 'fast' : k < 0.8 ? 'normal' : 'change'
       const c = rng.next(); m.curve = c < 0.5 ? 0 : c < 0.75 ? -1 : 1

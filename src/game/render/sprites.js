@@ -59,13 +59,15 @@ export function uniform(team) {
 // the front leg hides behind the back leg (only its toe shows), hands by the back shoulder, a sliver of cheek visible.
 // Swing shape measured frame by frame from R.B.I. (the art is ours): the hands drop from the back shoulder to the
 // belt and stay low; the bat lags flat behind them, comes down through toward the catcher, then finishes level
-// out over the plate. No high wrap-around finish.
+// out over the plate, then follows through around past the front shoulder.
 const OX = 5
 const POSES = {
   stance: { hands: [14, 23], end: [7, 4] },
   lag: { hands: [18, 27], end: [-4, 26], front: true, toe: 1, turn: 1 },
   through: { hands: [21, 27], end: [38, 42], front: true, toe: 2, turn: 1 },
   extend: { hands: [22, 26], end: [45, 25], front: true, toe: 2, turn: 2 },
+  follow: { hands: [24, 21], end: [38, 3], front: true, toe: 3, turn: 2 },
+  finish: { hands: [24, 17], end: [5, 9], toe: 3, turn: 2 },
   bunt: { hands: [20, 21], end: [41, 19], front: true, bunt: true },
 }
 export const BATTER_POSES = Object.keys(POSES)
