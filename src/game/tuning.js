@@ -1,0 +1,49 @@
+// Every number that affects how the game feels. Units: feet, frames (60 per second), mph, degrees.
+// [key, slider label, min, max, step, default]. Task 9 replaces defaults with values measured from R.B.I.
+export const TUNING_SCHEMA = [
+  ['pitchFramesFastMax', 'Fastball frames to plate (best arm)', 15, 90, 1, 38],
+  ['pitchFramesFastMin', 'Fastball frames to plate (weakest arm)', 15, 120, 1, 52],
+  ['pitchNormalFactor', 'Normal pitch: x fastball time', 1, 1.6, 0.01, 1.18],
+  ['pitchChangeFactor', 'Change-up: x fastball time', 1, 2, 0.01, 1.45],
+  ['windupFrames', 'Windup length (frames)', 6, 90, 1, 36],
+  ['curveAccel', 'Curve push per frame (best curve)', 0, 0.01, 0.0001, 0.0035],
+  ['curveMaxSpeed', 'Max sideways drift (ft/frame)', 0, 0.2, 0.005, 0.06],
+  ['wanderFeet', 'Pitch wander at worst control (ft)', 0, 2, 0.05, 0.7],
+  ['pitcherMoveFeet', 'Pitcher side-step range (ft)', 0, 3, 0.1, 1.5],
+  ['pitcherMoveSpeed', 'Pitcher side-step speed (ft/frame)', 0, 0.2, 0.01, 0.05],
+  ['batterMoveSpeed', 'Batter move speed in box (ft/frame)', 0, 0.2, 0.005, 0.04],
+  ['batterBoxHalfWidth', 'Batter move range sideways (ft)', 0, 1.5, 0.05, 0.6],
+  ['batterBoxHalfDepth', 'Batter move range up/back (ft)', 0, 2, 0.05, 1],
+  ['swingFrames', 'Swing length (frames)', 4, 40, 1, 14],
+  ['swingContactFrame', 'Swing frame that can hit', 1, 20, 1, 6],
+  ['timingWindowMin', 'Hit window, worst contact (frames each side)', 0, 10, 0.5, 2],
+  ['timingWindowMax', 'Hit window, best contact (frames each side)', 0, 12, 0.5, 5],
+  ['reachHalfWidth', 'Bat reach half-width (ft)', 0.2, 2, 0.05, 0.9],
+  ['sweetSpotX', 'Sweet spot distance from batter (ft)', 1, 5, 0.05, 3],
+  ['swingPlaneZ', 'Bat swing height (ft)', 1, 4, 0.05, 2.6],
+  ['exitVeloMin', 'Exit speed, weakest power (mph)', 40, 120, 1, 78],
+  ['exitVeloMax', 'Exit speed, best power (mph)', 60, 130, 1, 108],
+  ['sprayPerFrame', 'Spray angle per frame early/late (deg)', 0, 15, 0.5, 7],
+  ['launchPerFoot', 'Launch angle per ft above/below bat (deg)', 0, 60, 1, 28],
+  ['launchBase', 'Base launch angle (deg)', -10, 30, 1, 12],
+  ['launchNoise', 'Launch angle randomness (deg)', 0, 20, 0.5, 6],
+  ['buntVeloMin', 'Bunt speed, best bunter (mph)', 5, 50, 1, 18],
+  ['buntVeloMax', 'Bunt speed, worst bunter (mph)', 5, 60, 1, 30],
+  ['gravity', 'Gravity (ft/s^2)', 10, 60, 0.5, 32.2],
+  ['drag', 'Air drag per frame', 0, 0.02, 0.0005, 0.004],
+  ['resultFrames', 'Pause after a play (frames)', 10, 240, 5, 75],
+  ['fenceLine', 'Fence distance down the lines (ft)', 250, 400, 5, 330],
+  ['fenceCenter', 'Fence distance to center (ft)', 300, 460, 5, 400],
+]
+export const DEFAULT_TUNING = Object.freeze(Object.fromEntries(TUNING_SCHEMA.map((r) => [r[0], r[5]])))
+const KEY = 'ops-tuning-v1'
+
+export function loadTuning(storage = globalThis.localStorage) {
+  let saved = {}
+  try { saved = JSON.parse(storage?.getItem(KEY) || '{}') || {} } catch { saved = {} }
+  const t = { ...DEFAULT_TUNING }
+  for (const k of Object.keys(DEFAULT_TUNING)) if (typeof saved[k] === 'number' && Number.isFinite(saved[k])) t[k] = saved[k]
+  return t
+}
+export function saveTuning(t, storage = globalThis.localStorage) { storage?.setItem(KEY, JSON.stringify(t)) }
+export function resetTuning(storage = globalThis.localStorage) { storage?.removeItem(KEY); return { ...DEFAULT_TUNING } }
