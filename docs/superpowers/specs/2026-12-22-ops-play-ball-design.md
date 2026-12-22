@@ -148,8 +148,11 @@ Player ratings never change between levels. Only the computer's skill and smarts
 4. **Full game.**
    - Innings and rules, team picker, time-out menu, computer opponent at all three levels, watch mode, box score.
    - A balance check: thousands of headless computer-vs-computer games per era. League batting average, home runs and strikeouts should land near real era norms.
-5. **Release.** Deploy, then the owner tests on the phone.
-   - **Checkpoint 3 (owner):** "Is a full game fun against each difficulty?"
+5. **Playability test (owner sign-off, required before release).** The owner plays full games on the phone and on the PC, and signs off on two things:
+   - **Game physics:** pitch speed and curve, ball flight off the bat, bounces, fielder and runner speed, throws.
+   - **Fun factor:** pace, difficulty curve, close games, whether they want to play again.
+   - Anything flagged is adjusted in `tuning.js`, or in code if needed, and played again until the owner signs off. Release does not happen without this sign-off.
+6. **Release.** Deploy, then the owner checks the live version on the phone.
 
 ## Error handling
 
@@ -166,7 +169,7 @@ Player ratings never change between levels. Only the computer's skill and smarts
   - AI decisions in fixed situations
 - **Determinism test:** the same seed and inputs produce an identical final state and box score.
 - **Headless simulation:** computer-vs-computer games run without rendering, for the balance check.
-- **Owner checkpoints:** the three checkpoints above. They are the real acceptance tests.
+- **Owner checkpoints:** checkpoints 1 and 2, then the playability sign-off on physics and fun. These are the real acceptance tests.
 
 ## Not in step 1
 
