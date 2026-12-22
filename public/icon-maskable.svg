@@ -5,6 +5,6 @@
     <circle cx="256" cy="230" r="92" fill="#f4efe1"/>
     <path d="M190 166 C215 205 215 255 190 294" fill="none" stroke="#d1495b" stroke-width="9" stroke-dasharray="14 9"/>
     <path d="M322 166 C297 205 297 255 322 294" fill="none" stroke="#d1495b" stroke-width="9" stroke-dasharray="14 9"/>
-    <text x="256" y="398" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="76" fill="#e9c46a" letter-spacing="6">OBS</text>
+    <text x="256" y="398" text-anchor="middle" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="76" fill="#e9c46a" letter-spacing="6">OPS</text>
   </g>
 </svg>

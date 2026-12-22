@@ -6,7 +6,7 @@ let store
 beforeEach(async () => {
   store?.close()
   await new Promise((resolve, reject) => {
-    const r = indexedDB.deleteDatabase('obs-baseball')
+    const r = indexedDB.deleteDatabase('ops-baseball')
     r.onsuccess = () => resolve()
     r.onerror = () => reject(r.error)
   })
@@ -57,7 +57,7 @@ describe('export/import', () => {
     const dump = JSON.parse(JSON.stringify(await store.exportSaves()))
     store.close()
     await new Promise((resolve, reject) => {
-      const r = indexedDB.deleteDatabase('obs-baseball')
+      const r = indexedDB.deleteDatabase('ops-baseball')
       r.onsuccess = () => resolve()
       r.onerror = () => reject(r.error)
     })

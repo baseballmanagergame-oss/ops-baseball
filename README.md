@@ -1,4 +1,4 @@
-# O.B.S. Baseball
+# O.P.S. Baseball
 
 A free web app for playing NES baseball on your phone or PC. Install it from your browser for full-screen,
 offline play.

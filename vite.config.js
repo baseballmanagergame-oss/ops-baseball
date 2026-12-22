@@ -11,8 +11,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg', 'icon-maskable.svg'],
       manifest: {
-        name: 'O.B.S. Baseball',
-        short_name: 'OBS Baseball',
+        name: 'O.P.S. Baseball',
+        short_name: 'OPS Baseball',
         description: 'Play your own NES baseball ROM on phone or PC.',
         start_url: './',
         scope: './',

@@ -1,5 +1,5 @@
 // IndexedDB persistence for ROMs, save states and settings. Nothing leaves the device.
-const DB = 'obs-baseball'
+const DB = 'ops-baseball'
 const VERSION = 1
 
 function req(r) {
@@ -59,7 +59,7 @@ export async function openStore() {
       const slots = await req(tx('slots').getAll())
       const settings = await req(tx('settings').getAll())
       return {
-        format: 'obs-baseball-saves',
+        format: 'ops-baseball-saves',
         version: 1,
         settings,
         slots: await Promise.all(slots.map(async (s) => ({
@@ -70,7 +70,7 @@ export async function openStore() {
       }
     },
     async importSaves(dump) {
-      if (dump?.format !== 'obs-baseball-saves') throw new Error('Not an O.B.S. Baseball save file')
+      if (dump?.format !== 'ops-baseball-saves') throw new Error('Not an O.P.S. Baseball save file')
       for (const s of dump.settings) await req(tx('settings', 'readwrite').put(s))
       for (const s of dump.slots) {
         await req(tx('slots', 'readwrite').put({

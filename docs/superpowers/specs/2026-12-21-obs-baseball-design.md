@@ -1,4 +1,4 @@
-# O.B.S. Baseball: Design
+# O.P.S. Baseball: Design
 
 Date: 2026-12-21
 Status: Draft, awaiting user review
@@ -12,7 +12,7 @@ Later phases will add a roster/stats editor and saved stats or season play. Vers
 
 ## Product rules
 
-- **Name:** O.B.S. Baseball. It has its own logo, colors, and art and does not imitate the original game's title
+- **Name:** O.P.S. Baseball. It has its own logo, colors, and art and does not imitate the original game's title
   screen or trademarks.
 - **ROMs come only from the user.** They are kept in that browser's storage. They are never sent anywhere, never
   committed to git, and never deployed.

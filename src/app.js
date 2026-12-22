@@ -22,7 +22,7 @@ function memoryStore() {
     async deleteSlot(crc, slot) { slots.delete(`${crc}/${slot}`) },
     async getSetting(k, d) { return settings.has(k) ? settings.get(k) : d },
     async setSetting(k, v) { settings.set(k, v) },
-    async exportSaves() { return { format: 'obs-baseball-saves', version: 1, settings: [], slots: [] } },
+    async exportSaves() { return { format: 'ops-baseball-saves', version: 1, settings: [], slots: [] } },
     async importSaves() {},
   }
 }
@@ -193,7 +193,7 @@ export async function startApp() {
     if (action === 'reset') { state.emu.reset(); closeMenu() }
     if (action === 'home') { menu.close(); await autoSave(); await stopGame(); renderHome() }
     if (action === 'guide') { menu.close(); showGuide() }
-    if (action === 'export') downloadJson(await store.exportSaves(), 'obs-baseball-saves.json')
+    if (action === 'export') downloadJson(await store.exportSaves(), 'ops-baseball-saves.json')
   })
 
   menu.addEventListener('change', async (e) => {
@@ -205,7 +205,7 @@ export async function startApp() {
     }
     if (e.target.id === 'import-file' && e.target.files[0]) {
       try { await store.importSaves(JSON.parse(await e.target.files[0].text())); renderMenu() }
-      catch { alertInMenu('That file is not an O.B.S. Baseball save file.') }
+      catch { alertInMenu('That file is not an O.P.S. Baseball save file.') }
       e.target.value = ''
     }
   })
