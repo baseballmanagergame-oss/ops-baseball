@@ -1,0 +1,37 @@
+// Field coordinates in feet: origin at the middle of home plate, +y toward the pitcher, +x toward first base, z up.
+import { clamp, lerp } from './fmath.js'
+
+export const RELEASE_Y = 55
+export const RELEASE_Z = 5.5
+export const ZONE = Object.freeze({ halfWidth: 0.83, bottom: 1.5, top: 3.5 })
+
+export function pitchFrames(velocity, kind, t) {
+  const fast = lerp(t.pitchFramesFastMin, t.pitchFramesFastMax, velocity / 99)
+  const f = kind === 'fast' ? 1 : kind === 'change' ? t.pitchChangeFactor : t.pitchNormalFactor
+  return Math.max(1, Math.round(fast * f))
+}
+
+export function createPitch({ releaseX, kind, ratings, rng, tuning: t }) {
+  const wander = t.wanderFeet * (1 - ratings.control / 99)
+  return {
+    kind, frame: 0, total: pitchFrames(ratings.velocity, kind, t),
+    startX: releaseX,
+    targetX: releaseX * 0.35 + rng.normal() * wander,   // stepping across the rubber shifts the pitch a little
+    targetZ: 2.5 + rng.normal() * wander,
+    x: releaseX, y: RELEASE_Y, z: RELEASE_Z, drift: 0, curveX: 0,
+  }
+}
+
+// One frame of flight. curveDir: -1 (left), 0, +1 (right) from the pitcher's controller. Returns true on arrival.
+export function stepPitch(p, curveDir, ratings, t) {
+  p.frame++
+  const prog = p.frame >= p.total ? 1 : p.frame / p.total
+  p.drift = clamp(p.drift + curveDir * t.curveAccel * (ratings.curve / 99), -t.curveMaxSpeed, t.curveMaxSpeed)
+  p.curveX += p.drift
+  p.x = lerp(p.startX, p.targetX, prog) + p.curveX
+  p.y = prog === 1 ? 0 : lerp(RELEASE_Y, 0, prog)
+  p.z = lerp(RELEASE_Z, p.targetZ, prog) + 2.4 * prog * (1 - prog)
+  return prog === 1
+}
+
+export const inZone = (x, z) => Math.abs(x) <= ZONE.halfWidth && z >= ZONE.bottom && z <= ZONE.top
