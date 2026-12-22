@@ -25,8 +25,8 @@ const setPhase = (s, p) => { s.phase = p; s.phaseFrame = 0 }
 const show = (s, text, batterDone) => { s.result = text; s.batterDone = batterDone; setPhase(s, 'result') }
 // The pitch frame on which a swing must start to meet the ball perfectly.
 export const perfectSwingFrame = (s, t) => Math.ceil(s.pitch.total * (1 - (CONTACT_PLANE + s.by) / RELEASE_Y)) - t.swingContactFrame
-// Like R.B.I. (measured): a press during the windup or early in the pitch is remembered, and the swing starts on
-// its own as the ball gets close. A press after that point swings at once.
+// A press a few frames before the gate is remembered and the swing starts on its own at the gate (a little help with
+// timing). Earlier presses swing at once and are early; later presses swing at once and are late.
 const swingGate = (s, t) => perfectSwingFrame(s, t) - t.swingQueueEarly
 
 const dirX = (m) => (has(m, 'right') ? 1 : 0) - (has(m, 'left') ? 1 : 0)
@@ -44,8 +44,10 @@ export function stepAtBat(s, batIn, pitIn, rng, t) {
     s.bunting = has(batIn, 'b')
     if (s.bunting) s.queued = false
     else if (s.phase !== 'set' && pressed(batIn, bPrev, 'a')) {
-      if (s.phase === 'flight' && s.pitch.frame >= swingGate(s, t)) s.swing = { f: 0, held: true, auto: false, done: false }
-      else s.queued = true
+      // A press just before the gate is held and timed for you; a press well before it is simply an early swing.
+      const close = s.phase === 'flight' && s.pitch.frame >= swingGate(s, t) - t.swingQueueWindow
+      if (close && s.pitch.frame < swingGate(s, t)) s.queued = true
+      else s.swing = { f: 0, held: true, auto: false, done: false }
     }
     if (s.queued && s.phase === 'flight' && s.pitch.frame >= swingGate(s, t)) {
       s.swing = { f: 0, held: true, auto: true, done: false }; s.queued = false

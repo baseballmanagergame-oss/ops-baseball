@@ -2,7 +2,7 @@
 // at-bat view (plate near the bottom, mound in the top third, batter ~63 px, pitcher ~26 px); the art is original.
 import { W, H, rgb, createFb, px, rect, darken } from './fb.js'
 import { text, textWidth } from './font.js'
-import { batterSprite, pitcherSprite, catcherSprite, uniform, mirror, blitSprite, BATTER_POSES, PITCHER_POSES, BATTER_ANCHOR, PITCHER_ANCHOR, CATCHER_ANCHOR } from './sprites.js'
+import { batterSprite, pitcherSprite, catcherSprite, uniform, mirror, blitSprite, faceOf, BATTER_POSES, PITCHER_POSES, BATTER_ANCHOR, PITCHER_ANCHOR, CATCHER_ANCHOR } from './sprites.js'
 import { RELEASE_Y } from '../pitch.js'
 import { BATTER_DIST } from '../bat.js'
 
@@ -84,8 +84,9 @@ function batterPose(s, t) {
   if (f <= 3) return 'lag'
   if (f <= 6) return 'through'
   if (f <= 9) return 'extend'
-  if (f <= 13) return 'follow'               // follow-through: the bat keeps going around past the front shoulder
-  return 'finish'
+  if (f <= 12) return 'follow'               // follow-through: the bat keeps going around...
+  if (f <= 15) return 'finish'
+  return 'wrap'                               // ...and finishes wrapped toward the back shoulder
 }
 function pitcherPose(s, t) {
   if (s.phase === 'windup') { const f = s.phaseFrame / t.windupFrames; return f < 0.5 ? 'kick' : f < 0.85 ? 'stride' : 'release' }
@@ -101,7 +102,11 @@ export function createAtBatView({ battingTeam, fieldingTeam }) {
   const ub = uniform(battingTeam), uf = uniform(fieldingTeam)
   const bat = {}
   for (const pose of BATTER_POSES) { const sp = batterSprite(ub, pose); bat[pose] = { R: sp, L: mirror(sp) } }
-  const pit = Object.fromEntries(PITCHER_POSES.map((pose) => [pose, pitcherSprite(uf, pose)]))
+  const pitCache = new Map()   // each pitcher gets his own face, built once
+  const pitFor = (name) => {
+    if (!pitCache.has(name)) pitCache.set(name, Object.fromEntries(PITCHER_POSES.map((pose) => [pose, pitcherSprite(uf, pose, faceOf(name))])))
+    return pitCache.get(name)
+  }
   const catcher = catcherSprite(uf)
 
   function disc(cx, cy, r, c, outline) {
@@ -152,7 +157,7 @@ export function createAtBatView({ battingTeam, fieldingTeam }) {
       fb.data.set(bg.data)
       const pp = project(s.releaseX, 60.5)
       shadow(fb, pp.sx, pp.sy, 6)
-      blitSprite(fb, pit[pitcherPose(s, t)], pp.sx - PITCHER_ANCHOR.x, pp.sy - PITCHER_ANCHOR.y)
+      blitSprite(fb, pitFor(s.pitcher.name)[pitcherPose(s, t)], pp.sx - PITCHER_ANCHOR.x, pp.sy - PITCHER_ANCHOR.y)
       const pitchLive = s.phase === 'flight' && s.pitch
       const hit = s.phase === 'inplay' ? s.ball : null
       if (hit && hit.y > 2) drawBall(hit)

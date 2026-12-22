@@ -78,17 +78,22 @@ test('a late swing let go before the commit frame is a check swing, not a strike
   expect(s.swing.f).toBeLessThan(t.swingCommitFrame); expect(s.swing.held).toBe(false)
   expect(s.result).toBe('BALL'); expect(s.count.strikes).toBe(0)
 })
-test('an early tap is remembered and the swing starts on its own as the ball gets close', () => {
+test('a tap just before the ball gets close is held and timed; a tap well before is an early swing', () => {
   const { s, rng } = setup()
-  stepAtBat(s, 0, BTN.a, rng, t)                 // windup starts
-  stepAtBat(s, BTN.a, 0, rng, t); stepAtBat(s, 0, 0, rng, t)   // quick tap during the windup
-  expect(s.swing).toBeNull(); expect(s.queued).toBe(true)
-  while (s.phase === 'windup') stepAtBat(s, 0, 0, rng, t)
-  const gate = perfectSwingFrame(s, t) - t.swingQueueEarly
+  stepAtBat(s, 0, BTN.a, rng, t)                                   // windup starts
+  stepAtBat(s, BTN.a, 0, rng, t)                                   // tap during the windup: swings at once
+  expect(s.swing).not.toBeNull(); expect(s.queued).toBe(false)
+  const b = setup(); const s2 = b.s, rng2 = b.rng
+  stepAtBat(s2, 0, BTN.a, rng2, t)
+  while (s2.phase === 'windup') stepAtBat(s2, 0, 0, rng2, t)
+  const gate = perfectSwingFrame(s2, t) - t.swingQueueEarly
+  while (s2.pitch.frame < gate - 2) stepAtBat(s2, 0, 0, rng2, t)
+  stepAtBat(s2, BTN.a, 0, rng2, t)                                 // tap 2 frames before the gate
+  expect(s2.swing).toBeNull(); expect(s2.queued).toBe(true)
   let startedAt = null
-  while (s.phase === 'flight') { const f = s.pitch.frame; stepAtBat(s, 0, 0, rng, t); if (s.swing && startedAt === null) startedAt = f }
+  while (s2.phase === 'flight') { const f = s2.pitch.frame; stepAtBat(s2, 0, 0, rng2, t); if (s2.swing && startedAt === null) startedAt = f }
   expect(startedAt).toBe(gate)
-  expect(s.hit).not.toBeNull()
+  expect(s2.hit).not.toBeNull()
 })
 test('once past the commit frame the swing finishes even if A is let go', () => {
   const { s, rng } = setup()

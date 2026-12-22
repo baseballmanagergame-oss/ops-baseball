@@ -49,17 +49,21 @@ function shade(hex, f) {
   const ch = (v) => Math.max(0, Math.min(255, Math.round(v * f)))
   return '#' + [ch((n >> 16) & 255), ch((n >> 8) & 255), ch(n & 255)].map((v) => v.toString(16).padStart(2, '0')).join('')
 }
-// Team uniform: cap and trim in the primary colour, jersey in the secondary.
+// Team uniform, kept to two readable colours: the uniform itself (jersey and pants, one colour) and the team colour
+// (helmet or cap, sleeves, belt, number). Outlines separate the parts; no extra shading.
 export function uniform(team) {
   const p = team.colors.primary, s = team.colors.secondary
-  return { cap: rgb(p), capLight: rgb(shade(p, 1.6)), trim: rgb(p), jersey: rgb(s), jerseyShade: rgb(shade(s, 0.78)), pants: rgb('#e8e8f0'), pantsShade: rgb('#a8a8c0') }
+  const base = lum(s) > lum(p) ? s : p, accent = base === s ? p : s
+  return { cap: rgb(accent), capLight: rgb(shade(accent, 1.5)), trim: rgb(accent), sleeve: rgb(accent),
+    jersey: rgb(base), jerseyShade: rgb(base), pants: rgb(base), pantsShade: rgb(base) }
 }
+const lum = (hex) => { const n = parseInt(hex.slice(1), 16); return 0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255) }
 
 // Batter seen from high behind the plate (right-handed; mirror for lefties). The shoulder line points at the pitcher,
 // the front leg hides behind the back leg (only its toe shows), hands by the back shoulder, a sliver of cheek visible.
 // Swing shape measured frame by frame from R.B.I. (the art is ours): the hands drop from the back shoulder to the
 // belt and stay low; the bat lags flat behind them, comes down through toward the catcher, then finishes level
-// out over the plate, then follows through around past the front shoulder.
+// out over the plate, then follows through up and around to finish wrapped behind the back shoulder.
 const OX = 5
 const POSES = {
   stance: { hands: [14, 23], end: [7, 4] },
@@ -67,7 +71,8 @@ const POSES = {
   through: { hands: [21, 27], end: [38, 42], front: true, toe: 2, turn: 1 },
   extend: { hands: [22, 26], end: [45, 25], front: true, toe: 2, turn: 2 },
   follow: { hands: [24, 21], end: [38, 3], front: true, toe: 3, turn: 2 },
-  finish: { hands: [24, 17], end: [5, 9], toe: 3, turn: 2 },
+  finish: { hands: [21, 13], end: [6, -1], toe: 3, turn: 2 },
+  wrap: { hands: [15, 13], end: [-3, 25], toe: 3, turn: 2 },
   bunt: { hands: [20, 21], end: [41, 19], front: true, bunt: true },
 }
 export const BATTER_POSES = Object.keys(POSES)
@@ -82,14 +87,14 @@ export function batterSprite(u, pose) {
       line: (x0, y0, x1, y1, w, c) => d0.line(x0 + OX, y0, x1 + OX, y1, w, c), px: (x, y, c) => d0.px(x + OX, y, c) }
     const bat = () => { d.line(hx, hy, ex, ey, 4, BAT); d.line(hx, hy, hx + (ex - hx) * 0.18, hy + (ey - hy) * 0.18, 3, BAT_D) }   // long bat, darker handle
     if (!p.front) bat()
-    d.rect(15 + toe, 31, 21 + toe, 38, u.pantsShade); d.ell(21.5 + toe, 39.5, 2.6, 1.6, SHOE)   // front leg: only the toe shows
-    d.rect(9, 32, 17, 41, u.pants); d.rect(9, 37, 11, 41, u.pantsShade); d.ell(12.5, 44, 6, 3, SHOE) // back leg and right shoe
-    d.ell(16, 31.5, 7.5, 4.5, u.pants); d.ell(11.5, 33, 3, 2.5, u.pantsShade)
-    d.rect(10, 27, 22, 28, BELT)
-    d.ell(16.5 + turn * 0.5, 20.5, 7, 8.5, u.jersey); d.ell(12 + turn, 22.5, 3.2, 6, u.jerseyShade)   // torso turns open on the swing
+    d.rect(15 + toe, 31, 21 + toe, 38, u.pants); d.ell(21.5 + toe, 39.5, 2.6, 1.6, SHOE)   // front leg: only the toe shows
+    d.rect(9, 32, 17, 41, u.pants); d.rect(9, 39, 17, 41, u.sleeve); d.ell(12.5, 44, 6, 3, SHOE) // back leg and right shoe
+    d.ell(16, 31.5, 7.5, 4.5, u.pants)
+    d.rect(10, 27, 22, 28, u.trim)
+    d.ell(16.5 + turn * 0.5, 20.5, 7, 8.5, u.jersey)   // torso turns open on the swing
     if (turn < 2) { d.rect(14, 19, 17, 19, u.trim); d.rect(17, 20, 17, 21, u.trim); d.rect(16, 22, 16, 23, u.trim); d.rect(15, 24, 15, 25, u.trim) } // number
-    d.ell(20.5 + turn, 14, 2.4, 2.2, u.jerseyShade); d.line(20.5 + turn, 14.5, hx + 1.5, hy + 1, 3, u.jerseyShade) // front arm
-    d.ell(11.5 + turn, 16, 2.6, 2.4, u.jersey); d.line(11.5 + turn, 16.5, hx, hy, 3, u.jersey)                 // back arm
+    d.ell(20.5 + turn, 14, 2.4, 2.2, u.sleeve); d.line(20.5 + turn, 14.5, hx + 1.5, hy + 1, 3, u.sleeve) // front arm
+    d.ell(11.5 + turn, 16, 2.6, 2.4, u.sleeve); d.line(11.5 + turn, 16.5, hx, hy, 3, u.sleeve)                 // back arm
     if (p.front) bat()
     if (p.bunt) { d.ell(hx, hy, 2.4, 2.1, SKIN); d.ell(hx + 6, hy - 0.5, 2.4, 2.1, SKIN) }
     else { d.ell(hx, hy - 0.5, 2.4, 2.1, SKIN); d.ell(hx + 1.6, hy + 1.4, 2.4, 2.1, SKIN); d.px(hx - 1, hy, SKIN_D) }
@@ -106,7 +111,13 @@ export function batterSprite(u, pose) {
 export const PITCHER_POSES = ['set', 'kick', 'stride', 'release', 'follow']
 export const PITCHER_SCALE = 0.77
 export const PITCHER_ANCHOR = { x: 13 * PITCHER_SCALE, y: 32 * PITCHER_SCALE }
-export function pitcherSprite(u, pose) {
+// Each pitcher gets a face from his name: brows, eyes, and maybe a moustache or beard. Scowls on the mound.
+export function faceOf(name = '') {
+  let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  return { hair: h % 3, brow: (h >> 2) % 2, tache: (h >> 3) % 3 === 0, beard: (h >> 5) % 5 === 0, dark: (h >> 7) % 4 === 0 }
+}
+const HAIR = [rgb('#3a2414'), rgb('#141414'), rgb('#9a5a20')]
+export function pitcherSprite(u, pose, face = faceOf()) {
   return shapeSprite(27, 34, (d) => {
     const C = 13
     const bend = pose === 'follow' ? 3 : 0
@@ -117,14 +128,21 @@ export function pitcherSprite(u, pose) {
     // body
     d.ell(C, 16 + bend, 6, 7, u.jersey); d.rect(C - 5, 21, C + 5, 22, BELT); d.rect(C - 1, 12 + bend, C, 19, u.trim)
     // arms and hands
-    if (pose === 'set') { d.line(C - 5, 13, C - 1, 15, 3, u.jersey); d.line(C + 5, 13, C + 1, 15, 3, u.jersey); d.ell(C, 15, 2.6, 2.2, GLOVE) }
-    else if (pose === 'kick') { d.line(C - 5, 12, C - 2, 6, 3, u.jersey); d.line(C + 5, 12, C + 2, 6, 3, u.jersey); d.ell(C, 4.5, 3, 2.2, GLOVE) }
-    else if (pose === 'stride') { d.line(C - 5, 12, C - 10, 5, 3, u.jersey); d.ell(C - 10.5, 3.5, 1.8, 1.8, SKIN); d.px(C - 11, 2, rgb('#ffffff')); d.line(C + 5, 12, C + 10, 12, 3, u.jersey); d.ell(C + 11, 12, 2.4, 2, GLOVE) }
-    else if (pose === 'release') { d.line(C - 5, 12, C - 2, 6, 3, u.jersey); d.ell(C - 1.5, 5, 1.8, 1.8, SKIN); d.line(C + 5, 12, C + 8, 18, 3, u.jersey); d.ell(C + 8.5, 19, 2.4, 2, GLOVE) }
-    else { d.line(C - 5, 13 + bend, C + 5, 24, 3, u.jersey); d.ell(C + 6, 25, 1.8, 1.8, SKIN); d.line(C + 5, 12 + bend, C + 9, 17, 3, u.jersey); d.ell(C + 9.5, 18, 2.4, 2, GLOVE) }
+    if (pose === 'set') { d.line(C - 5, 13, C - 1, 15, 3, u.sleeve); d.line(C + 5, 13, C + 1, 15, 3, u.sleeve); d.ell(C, 15, 2.6, 2.2, GLOVE) }
+    else if (pose === 'kick') { d.line(C - 5, 12, C - 2, 6, 3, u.sleeve); d.line(C + 5, 12, C + 2, 6, 3, u.sleeve); d.ell(C, 4.5, 3, 2.2, GLOVE) }
+    else if (pose === 'stride') { d.line(C - 5, 12, C - 10, 5, 3, u.sleeve); d.ell(C - 10.5, 3.5, 1.8, 1.8, SKIN); d.px(C - 11, 2, rgb('#ffffff')); d.line(C + 5, 12, C + 10, 12, 3, u.sleeve); d.ell(C + 11, 12, 2.4, 2, GLOVE) }
+    else if (pose === 'release') { d.line(C - 5, 12, C - 2, 6, 3, u.sleeve); d.ell(C - 1.5, 5, 1.8, 1.8, SKIN); d.line(C + 5, 12, C + 8, 18, 3, u.sleeve); d.ell(C + 8.5, 19, 2.4, 2, GLOVE) }
+    else { d.line(C - 5, 13 + bend, C + 5, 24, 3, u.sleeve); d.ell(C + 6, 25, 1.8, 1.8, SKIN); d.line(C + 5, 12 + bend, C + 9, 17, 3, u.sleeve); d.ell(C + 9.5, 18, 2.4, 2, GLOVE) }
     // head
-    d.ell(C, 7.5 + bend, 4, 4, SKIN); d.ell(C, 5 + bend, 4.4, 2.6, u.cap); d.rect(C - 3, 6 + bend, C + 3, 6 + bend, u.cap)
-    d.px(C - 2, 8 + bend, OUTLINE); d.px(C + 1, 8 + bend, OUTLINE)
+    const skin = face.dark ? SKIN_D : SKIN, y = bend
+    d.ell(C, 8 + y, 4, 4.3, skin); d.ell(C, 5 + y, 4.6, 2.6, u.cap); d.rect(C - 4, 6 + y, C + 4, 6 + y, u.cap)   // head and cap
+    d.px(C - 4, 8 + y, HAIR[face.hair]); d.px(C + 3, 8 + y, HAIR[face.hair])                                        // sideburns
+    d.rect(C - 3, 7 + y, C - 1, 7 + y, HAIR[face.hair]); d.rect(C + 1, 7 + y, C + 2, 7 + y, HAIR[face.hair])          // brows
+    if (face.brow) { d.px(C - 1, 8 + y, HAIR[face.hair]); d.px(C + 1, 8 + y, HAIR[face.hair]) }                       // scowl
+    d.px(C - 2, 8 + y, OUTLINE); d.px(C + 1, 8 + y, OUTLINE)                                                          // eyes
+    if (face.tache) d.rect(C - 2, 10 + y, C + 1, 10 + y, HAIR[face.hair])
+    if (face.beard) { d.rect(C - 3, 10 + y, C + 2, 11 + y, HAIR[face.hair]); d.px(C - 1, 10 + y, skin) }
+    else d.rect(C - 1, 11 + y, C, 11 + y, SKIN_D)                                                                     // mouth
   }, PITCHER_SCALE)
 }
 
