@@ -3,7 +3,7 @@ import { createRng } from '../../src/game/rng.js'
 import { DEFAULT_TUNING } from '../../src/game/tuning.js'
 import { BTN } from '../../src/game/controller.js'
 import { RELEASE_Y } from '../../src/game/pitch.js'
-import { createAtBat, stepAtBat, CONTACT_PLANE } from '../../src/game/atbat.js'
+import { createAtBat, stepAtBat, CONTACT_PLANE, perfectSwingFrame } from '../../src/game/atbat.js'
 
 const t = { ...DEFAULT_TUNING }
 const hitter = (name = 'Hitter', o = {}) => ({ name, bats: 'R', avg: 0.3, hr: 10, r: { contact: 99, power: 99, speed: 50, steal: 50, bunt: 99, arm: 50, range: 50, fielding: 50 }, ...o })
@@ -70,27 +70,34 @@ test('two-strike foul keeps the count; two-strike foul bunt is a strikeout', () 
   stepAtBat(s, 0, 0, rng, t)
   expect(s.result).toBe('STRIKE OUT'); expect(s.count.outs).toBe(1)
 })
-test('a checked swing (A let go before the bat reaches the plate) is not a strike', () => {
+test('a late swing let go before the commit frame is a check swing, not a strike', () => {
   const { s, rng } = setup()
-  const check = (st) => (st.phase === 'flight' && st.pitch.frame < 2 ? BTN.a : 0)
+  let n = 0
+  const check = (st) => (st.phase === 'flight' && st.pitch.frame >= perfectSwingFrame(st, t) && n++ < 2 ? BTN.a : 0)
   pitchOnce(s, rng, { curve: 1, bat: check })
-  expect(s.swing.f).toBeLessThan(t.swingCommitFrame)
+  expect(s.swing.f).toBeLessThan(t.swingCommitFrame); expect(s.swing.held).toBe(false)
   expect(s.result).toBe('BALL'); expect(s.count.strikes).toBe(0)
 })
-test('the swing only advances while A is held', () => {
+test('an early tap is remembered and the swing starts on its own as the ball gets close', () => {
   const { s, rng } = setup()
-  stepAtBat(s, 0, BTN.a, rng, t)                       // pitcher starts the windup
-  stepAtBat(s, BTN.a, 0, rng, t); stepAtBat(s, BTN.a, 0, rng, t)
-  expect(s.swing.f).toBe(2)
-  stepAtBat(s, 0, 0, rng, t); stepAtBat(s, BTN.a, 0, rng, t)
-  expect(s.swing.f).toBe(2); expect(s.swing.held).toBe(false)
+  stepAtBat(s, 0, BTN.a, rng, t)                 // windup starts
+  stepAtBat(s, BTN.a, 0, rng, t); stepAtBat(s, 0, 0, rng, t)   // quick tap during the windup
+  expect(s.swing).toBeNull(); expect(s.queued).toBe(true)
+  while (s.phase === 'windup') stepAtBat(s, 0, 0, rng, t)
+  const gate = perfectSwingFrame(s, t) - t.swingQueueEarly
+  let startedAt = null
+  while (s.phase === 'flight') { const f = s.pitch.frame; stepAtBat(s, 0, 0, rng, t); if (s.swing && startedAt === null) startedAt = f }
+  expect(startedAt).toBe(gate)
+  expect(s.hit).not.toBeNull()
 })
 test('once past the commit frame the swing finishes even if A is let go', () => {
   const { s, rng } = setup()
   stepAtBat(s, 0, BTN.a, rng, t)
+  while (s.phase === 'windup') stepAtBat(s, 0, 0, rng, t)
+  while (s.pitch.frame < perfectSwingFrame(s, t)) stepAtBat(s, 0, 0, rng, t)
   for (let i = 0; i < t.swingCommitFrame; i++) stepAtBat(s, BTN.a, 0, rng, t)
   for (let i = 0; i < 20; i++) stepAtBat(s, 0, 0, rng, t)
-  expect(s.swing.held).toBe(true); expect(s.swing.f).toBe(t.swingFrames)
+  expect(s.swing.held).toBe(true); expect(s.swing.f).toBeGreaterThanOrEqual(t.swingContactFrame)   // the bat came through
 })
 test('outs reset after three in practice', () => {
   const { s, rng } = setup()

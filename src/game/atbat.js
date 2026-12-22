@@ -1,6 +1,6 @@
 // The at-bat state machine. Only controller bitmasks and the seeded random-number generator change it.
 // Phases: set -> windup -> flight -> (inplay) -> result -> set
-import { createPitch, stepPitch, inZone } from './pitch.js'
+import { createPitch, stepPitch, inZone, RELEASE_Y } from './pitch.js'
 import { resolveSwing, resolveBunt, batterSide } from './bat.js'
 import { launchBall, stepBall, placeholderResult } from './flight.js'
 import { has, pressed } from './controller.js'
@@ -13,7 +13,7 @@ export function createAtBat({ lineup, pitcher }) {
     lineup, pitcher, order: 0, batter: lineup[0],
     phase: 'set', frame: 0, phaseFrame: 0,
     side: batterSide(lineup[0].bats, pitcher.throws),
-    bx: 0, by: 0, swing: null, bunting: false, buntTried: false, cross: null,
+    bx: 0, by: 0, swing: null, queued: false, bunting: false, buntTried: false, cross: null,
     releaseX: 0, pitch: null, ball: null, hit: null,
     count: { balls: 0, strikes: 0, outs: 0 },
     result: null, batterDone: false,
@@ -23,6 +23,12 @@ export function createAtBat({ lineup, pitcher }) {
 
 const setPhase = (s, p) => { s.phase = p; s.phaseFrame = 0 }
 const show = (s, text, batterDone) => { s.result = text; s.batterDone = batterDone; setPhase(s, 'result') }
+// The pitch frame on which a swing must start to meet the ball perfectly.
+export const perfectSwingFrame = (s, t) => Math.ceil(s.pitch.total * (1 - (CONTACT_PLANE + s.by) / RELEASE_Y)) - t.swingContactFrame
+// Like R.B.I. (measured): a press during the windup or early in the pitch is remembered, and the swing starts on
+// its own as the ball gets close. A press after that point swings at once.
+const swingGate = (s, t) => perfectSwingFrame(s, t) - t.swingQueueEarly
+
 const dirX = (m) => (has(m, 'right') ? 1 : 0) - (has(m, 'left') ? 1 : 0)
 const dirY = (m) => (has(m, 'up') ? 1 : 0) - (has(m, 'down') ? 1 : 0)
 
@@ -36,12 +42,19 @@ export function stepAtBat(s, batIn, pitIn, rng, t) {
     s.bx = clamp(s.bx + dirX(batIn) * t.batterMoveSpeed, -t.batterBoxHalfWidth, t.batterBoxHalfWidth)
     s.by = clamp(s.by + dirY(batIn) * t.batterMoveSpeed, -t.batterBoxHalfDepth, t.batterBoxHalfDepth)
     s.bunting = has(batIn, 'b')
-    if (!s.bunting && s.phase !== 'set' && pressed(batIn, bPrev, 'a')) s.swing = { f: 0, held: true, done: false }
+    if (s.bunting) s.queued = false
+    else if (s.phase !== 'set' && pressed(batIn, bPrev, 'a')) {
+      if (s.phase === 'flight' && s.pitch.frame >= swingGate(s, t)) s.swing = { f: 0, held: true, auto: false, done: false }
+      else s.queued = true
+    }
+    if (s.queued && s.phase === 'flight' && s.pitch.frame >= swingGate(s, t)) {
+      s.swing = { f: 0, held: true, auto: true, done: false }; s.queued = false
+    }
   }
-  // Letting go of A in the first few frames stops the swing (a check swing). After the commit frame the swing
-  // always finishes, whether or not A is still held.
+  // Letting go of A in the first few frames of a late swing stops it (a check swing). After the commit frame, or for
+  // a remembered early press, the swing always finishes.
   if (live && s.swing && s.swing.held) {
-    if (has(batIn, 'a') || s.swing.f >= t.swingCommitFrame) { if (s.swing.f < t.swingFrames) s.swing.f++ }
+    if (s.swing.auto || has(batIn, 'a') || s.swing.f >= t.swingCommitFrame) { if (s.swing.f < t.swingFrames) s.swing.f++ }
     else s.swing.held = false
   }
 
@@ -133,7 +146,7 @@ function nextPitch(s) {
     if (s.count.outs >= 3) s.count.outs = 0
     s.bx = 0; s.by = 0
   }
-  s.pitch = null; s.ball = null; s.hit = null; s.swing = null; s.cross = null
+  s.pitch = null; s.ball = null; s.hit = null; s.swing = null; s.queued = false; s.cross = null
   s.buntTried = false; s.bunting = false; s.result = null; s.batterDone = false; s.releaseX = 0
   setPhase(s, 'set')
 }

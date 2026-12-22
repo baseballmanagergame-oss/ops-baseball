@@ -36,7 +36,7 @@ export function cpuBatter(s, rng, t, m, skill = { timingSd: 1.8, chase: 0.25, ta
     const p = s.pitch
     const crossAt = Math.ceil(p.total * (1 - (CONTACT_PLANE + s.by) / RELEASE_Y))
     const swing = inZone(p.targetX, p.targetZ) ? !rng.chance(skill.take) : rng.chance(skill.chase)
-    const err = Math.round(rng.normal() * skill.timingSd)
+    const err = Math.abs(Math.round(rng.normal() * skill.timingSd))   // early presses are forgiven, so CPU misses come late
     m.plan = { swing, pressAt: crossAt - t.swingContactFrame + err, wantBx: p.targetX - s.side * (BATTER_DIST - t.sweetSpotX) }
   }
   let mask = 0
