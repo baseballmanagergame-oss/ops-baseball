@@ -89,10 +89,13 @@ function batterPose(s, t) {
   return 'wrap'                               // ...and finishes wrapped toward the back shoulder
 }
 function pitcherPose(s, t) {
-  if (s.phase === 'windup') { const f = s.phaseFrame / t.windupFrames; return f < 0.5 ? 'kick' : f < 0.85 ? 'stride' : 'release' }
-  if (s.phase === 'flight' && s.pitch) return s.pitch.frame < 5 ? 'release' : s.pitch.frame < 18 ? 'follow' : 'set'
+  if (s.phase === 'windup') { const f = s.phaseFrame / t.windupFrames; return f < 0.25 ? 'rock' : f < 0.5 ? 'kick' : f < 0.85 ? 'stride' : 'release' }
+  if (s.phase === 'flight' && s.pitch) return s.pitch.frame < 4 ? 'release' : s.pitch.frame < 22 ? 'follow' : 'ready'
+  if (s.phase === 'inplay' || s.phase === 'result') return 'ready'
   return 'set'
 }
+// The follow-through carries the pitcher a step toward the plate.
+const PITCHER_STEP = { follow: 3, ready: 4 }
 // Pitch speed readout: shorter flight = faster. Spans roughly 60-98 mph over the tuning range.
 export const pitchMph = (frames) => Math.round(40 + 1150 / frames)
 
@@ -157,7 +160,8 @@ export function createAtBatView({ battingTeam, fieldingTeam }) {
       fb.data.set(bg.data)
       const pp = project(s.releaseX, 60.5)
       shadow(fb, pp.sx, pp.sy, 6)
-      blitSprite(fb, pitFor(s.pitcher.name)[pitcherPose(s, t)], pp.sx - PITCHER_ANCHOR.x, pp.sy - PITCHER_ANCHOR.y)
+      const ppose = pitcherPose(s, t)
+      blitSprite(fb, pitFor(s.pitcher.name)[ppose], pp.sx - PITCHER_ANCHOR.x, pp.sy + (PITCHER_STEP[ppose] ?? 0) - PITCHER_ANCHOR.y)
       const pitchLive = s.phase === 'flight' && s.pitch
       const hit = s.phase === 'inplay' ? s.ball : null
       if (hit && hit.y > 2) drawBall(hit)
