@@ -1,10 +1,10 @@
 // Every number that affects how the game feels. Units: feet, frames (60 per second), mph, degrees.
 // [key, slider label, min, max, step, default]. Task 9 replaces defaults with values measured from R.B.I.
 export const TUNING_SCHEMA = [
-  ['pitchFramesFastMax', 'Fastball frames to plate (best arm)', 15, 90, 1, 38],
-  ['pitchFramesFastMin', 'Fastball frames to plate (weakest arm)', 15, 120, 1, 52],
-  ['pitchNormalFactor', 'Normal pitch: x fastball time', 1, 1.6, 0.01, 1.18],
-  ['pitchChangeFactor', 'Change-up: x fastball time', 1, 2, 0.01, 1.45],
+  ['pitchFramesFastMax', 'Fastball frames to plate (best arm)', 15, 90, 1, 34],
+  ['pitchFramesFastMin', 'Fastball frames to plate (weakest arm)', 15, 120, 1, 46],
+  ['pitchNormalFactor', 'Normal pitch: x fastball time', 1, 1.6, 0.01, 1.15],
+  ['pitchChangeFactor', 'Change-up: x fastball time', 1, 2, 0.01, 1.4],
   ['windupFrames', 'Windup length (frames)', 6, 90, 1, 36],
   ['curveAccel', 'Curve push per frame (best curve)', 0, 0.01, 0.0001, 0.0035],
   ['curveMaxSpeed', 'Max sideways drift (ft/frame)', 0, 0.2, 0.005, 0.06],
