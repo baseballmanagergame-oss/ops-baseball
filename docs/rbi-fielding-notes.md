@@ -47,7 +47,7 @@ H-pixel units).
 | `$0440` | Catcher record | Sprite match; velocity slot 2 in `$0199` table |
 | `$0450` | **Ball** record | Ball and shadow sprites (tiles `$88`/`$89`) follow it; shadow-to-ball sprite gap equals Z exactly |
 | `$0460`, `$04F0` | Two other drawn objects, `+1` = 1 or 3. `$0460` jumps to the ball's spot when a fielder catches it | Sprite match; purpose unclear (see open questions) |
-| `$0470` P, `$0480` 1B, `$0490` 2B, `$04A0` SS, `$04B0` 3B, `$04C0` LF, `$04D0` CF, `$04E0` RF | **Fielder records** | Sprite match on every frame; 1B poke moved his sprite; each one's movement matches its slot in the velocity table |
+| `$0470` P, `$0480` 1B, `$0490` 2B, `$04A0` 3B, `$04B0` SS, `$04C0` LF, `$04D0` CF, `$04E0` RF (in our samples; the code works from the position code in `+0`, not the address) | **Fielder records** | Sprite match on every frame; 1B poke moved his sprite; each one's movement matches its slot in the velocity table |
 | record `+2/+3` | U position, 16-bit (lo, hi) | as above |
 | record `+4/+5` | H position, 16-bit (lo, hi) | as above |
 | record `+6` / `+7` | U fraction / H fraction (1/256 px) | Ball: X/Y advance by exactly the velocity in `$013C`/`$013E` each frame when these are included |
@@ -59,7 +59,7 @@ H-pixel units).
 | record `+C` | Animation pose / facing (values 0, 2, 4, 0xA, 0xC, 0xE, 0x10, 0x30, 0x36) | Changes with sprite tiles |
 | record `+D` | Per-fielder role or state (0, 3, 9, 0xB, 0xF seen) | Unknown |
 | record `+0` | A unique 0-15 number per record that gets reshuffled between plays: probably draw order | |
-| `$0199-$01BC` | **Fielder velocity table**: 9 entries of 4 bytes, in scoring order (P, C, 1B, 2B, SS, 3B, LF, CF, RF). Each entry: dU (16-bit signed, 1/256 px/frame), then dH | 1B and 2B entries equal the per-frame displacement on 100% of moving frames; others 87-95%. Order matches position numbers 1-9 |
+| `$0199-$01BC` | **Fielder velocity table**: 9 entries of 4 bytes, in the order P, C, 1B, 2B, **3B, SS**, LF, CF, RF (corrected in Task 7: slot 4 starts at the third-base spot). Each entry: dU (16-bit signed, 1/256 px/frame), then dH | 1B and 2B entries equal the per-frame displacement on 100% of moving frames; others 87-95%. Slot = position code - 5 |
 | `$009B/$009C`, `$009D/$009E` | dU, dH of the object just processed (scratch). Outfielders' movement always matches it | 100% match for LF/CF/RF |
 | `$013C/$013D` | **Ball dU** per frame, signed 8.8 | Equals ball displacement on every frame (785 of 785) |
 | `$013E/$013F` | **Ball dH** per frame, signed 8.8 | same (784 of 784) |
@@ -71,6 +71,10 @@ H-pixel units).
 | `$0005` | Low byte of camera H (horizontal scroll) | Equals `$012E` |
 | `$0007` | 240 - camera U (vertical scroll) | Holds on all frames checked |
 | `$0184` | Set to 5 or 6 when a throw is released, cleared on the catch | Seen on 3 throws; meaning unknown |
+| `$0116` / `$0117` | Team numbers 0-9 of the two teams, in team-select order (Ca, Bo, Dt, Mn, Ho, NY, SL, SF, Am, Na). `$0116` bats in the top half | Ca vs Dt game: 0 and 2 (Task 7) |
+| `$0115` | Batting side: 0 = team `$0116` bats, `$10` = team `$0117` bats. Also the offset into `$0640` of the batting team; the fielding team's offset is `$0115` XOR `$10` | Flipped 0 -> `$10` at the half-inning; substitution code in bank 5 uses it this way |
+| `$0640-$064F` (team `$0116`), `$0650-$065F` (team `$0117`) | **Lineup by roster slot**: one byte per slot 0-15 = batting-order spot 1-9 if in the game, 0 = on the bench, `$FF` = taken out. Starts as slots 0-7 = spots 1-8 and the starting pitcher = 9 | Read at game start (1, 2, ... 8, then 9 on slot 15 / slot 12); bank 5 pinch-hit and pitcher-change code moves the spot number to the new player and writes `$FF` to the old one |
+| `$0064 + 2 x code` | Pointer to the record that holds object code `code` (16-bit) | Written by 7:`F8F8` / 7:`FA7C` when records are handed out |
 
 Not found: a "this fielder is chasing / is controlled" variable (see open questions).
 
@@ -161,8 +165,8 @@ stumble for 48 frames, ball state 14). Otherwise fielder state 4 (has the ball),
 
 ### Fielder movement (bank 6)
 
-- Fielder record `+0` is a **position code**, not draw order: 5 = P, 6 = C, 7 = 1B, 8 = 2B, 9 = SS,
-  10 = 3B, 11 = LF, 12 = CF, 13 = RF (it indexes the velocity table: slot = code - 5).
+- Fielder record `+0` is a **position code**, not draw order: 5 = P, 6 = C, 7 = 1B, 8 = 2B, 9 = 3B,
+  10 = SS, 11 = LF, 12 = CF, 13 = RF (9/10 corrected in Task 7, see below) (it indexes the velocity table: slot = code - 5).
 - Fielder record `+1` is the **fielder state**, dispatched through a 16-entry jump table at 6:`DA9F`
   (6:`DA8C`). States seen in code: 0 reset to the start position (6:`D973`, which also reloads `+9`
   and `+A` from the position table), 2/3 **move with the d-pad**, 4 has the ball, 8/0xA/0xC/0xE cover
@@ -283,7 +287,7 @@ home plate at full speed instead of across. Straight across would have put him o
 (not confirmed): with a lead, the predicted point is well past the infield, so the AI's "nearest fielder"
 becomes an outfielder. The shared pad then steers every chaser, infielders included, along that
 outfielder's line. Side note: the `$04A0` record stood near third base and `$04B0` at the shortstop spot
-on these plays, so the SS/3B labels in the RAM map may be swapped.
+on these plays, so the SS/3B labels in the RAM map may be swapped. (Settled in Task 7: they were swapped; fixed above.)
 
 No computer-too-good cases seen: no setting fielded a ball that baseline would have let through.
 
