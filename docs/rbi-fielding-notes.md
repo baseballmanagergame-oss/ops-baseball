@@ -126,3 +126,154 @@ whole flight, including through bounces.
   fielder are needed.
 - Exact base coordinates (second base and home plate measured only approximately).
 - `$0184` (set to 5/6 during a throw).
+
+## Code
+
+Found with `tools/disasm6502.mjs` (output printed to the terminal only). Bank:address as the CPU sees
+it; bank 1 runs at `$A000` (its xref/dis output prints it as `$8xxx`). PRG file offset =
+16 + bank x 0x2000 + (addr & 0x1FFF). Routine descriptions are ours.
+
+### Throws (bank 6, fixed at `$C000`)
+
+| Where | What it does |
+|---|---|
+| 6:`CE63`-`CEA8` | Picks the target base from the (real or virtual) d-pad, stores it in `$00DC`, and copies that base's (U, H) into `$0144-$0147`. |
+| 6:`CEBB`-`CF0E` | **Throw speed.** Ball state -> 13 (wind-up). Speed = the throwing fielder's record `+A` x 16 (so 0x20 -> 2.0 true px/frame, 0x1E -> 1.875). The fielder is the one holding the ball (pointer `$62/$63`, set at the catch in 6:`DE09`). A "quick release" bonus of up to +0.5 px/frame (and the same number of angle steps taken off) is added when counter `$C8` is below 4 (exact meaning of `$C8` not decoded); `$BA` (some special play) cancels the bonus. |
+| 6:`CF17`-`CF8F` | **Throw arc.** Distance estimate D = 2 x abs(dU) + abs(dH) to the target base. Launch angle = 0x20 + D/32, minus the quick-release bonus (0-4), clamped to 0x21..0x28. The angle unit is 1/32 of a right angle (2.8 degrees), so throws leave at 2.8 to 22.5 degrees. Constants: base 0x20 at file offset `0xCF87`; minimum 0x21 at `0xCF92`/`0xCF9E`; maximum 0x28 at `0xCF96`/`0xCF9A`. |
+| 7:`E6CE` | Turns speed `$0138/9` and angles `$013A` (direction on the ground) / `$013B` (elevation) into ball dU/dH/dZ (`$013C-$0141`) using a sine table. dU is halved because one U unit is two H units. Shared with batted balls. |
+| 6:`C9A8`-`CA7E` | Ball flight each frame: adds velocity to position, gravity 4/256 on dZ. |
+| 6:`CB96`-`CC28` | Bounce: dZ is negated and halved, then clamped; ground speed is not reduced. |
+| 6:`C86E`-`C946` | Batted-ball launch (for comparison): speed reduced by the batter's value from `$062A,X` (per-player copy), plus random jitter on dU/dH. |
+
+So **throw speed depends only on the fielder's position slot** (record `+A`, which is loaded from a
+fixed table, see Data) and the quick-release bonus, and **throw arc only on distance**. Nothing in the
+throw path reads player or team data.
+
+### Catching (bank 6)
+
+6:`DD78`-`DE0F` runs for every fielder each frame. A fielder gets the ball when the ball is 1 to 12 U
+in front of him, within 6 H either side, **and less than 12 px above the ground**. A throw that is
+higher than 12 px when it reaches the receiver flies over him (that is what happened to the fast
+throws in experiment E1). For a **batted ball still in the air** (ball state 3, not a bunt) a random
+byte is compared with a per-team value (see Data): if lower, the fielder drops it (fielder state 0x10,
+stumble for 48 frames, ball state 14). Otherwise fielder state 4 (has the ball), `$0149` = 1 and
+`$62/$63` -> that fielder.
+
+### Fielder movement (bank 6)
+
+- Fielder record `+0` is a **position code**, not draw order: 5 = P, 6 = C, 7 = 1B, 8 = 2B, 9 = SS,
+  10 = 3B, 11 = LF, 12 = CF, 13 = RF (it indexes the velocity table: slot = code - 5).
+- Fielder record `+1` is the **fielder state**, dispatched through a 16-entry jump table at 6:`DA9F`
+  (6:`DA8C`). States seen in code: 0 reset to the start position (6:`D973`, which also reloads `+9`
+  and `+A` from the position table), 2/3 **move with the d-pad**, 4 has the ball, 8/0xA/0xC/0xE cover
+  first/second/third/home (each runs to the base and waits), 9/0xB/0xD/0xF at that base, 0x10/0x11 error
+  stumble.
+- 6:`DAC3`/`DACC` (states 2/3): direction comes from the **defending side's d-pad byte `$0128`**
+  (one of 8 directions from a small table at 6:`DADE`), and 6:`DB8D` turns speed `+9` and that direction
+  into the entry in the velocity table `$0199-$01BC` (via 7:`E619`). Velocity is only recomputed when the
+  direction changes, which is why poking `+9` mid-run did nothing.
+- 7:`EA33` (called at contact from 6:`C997`): **who chases and who covers.** The batted ball's
+  ground direction `$013A` is sorted into 6 zones (boundaries 0x30, 0x39, 0x40, 0x48, 0x51), plus a 7th
+  row for bunts / special plays. Each row of a 7 x 6 table (in the bank mapped at `$8000` at that time,
+  address `$9EE6`) gives the six infield-ish fielders (P, C, 1B, 2B, SS, 3B) a job in `$0092-$0097`:
+  0 = chase (state 2), 1-4 = cover that base, negative = stay. 6:`DA45` applies it. **All three
+  outfielders always get state 2 (chase).**
+- 7:`F99B`: `$0127/$0128` = offence / defence pad. For a computer side the pad is read from a
+  virtual controller: `$068E/$068F` or `$069E/$069F`, i.e. byte `+E/+F` of a 16-byte AI record at
+  `$0680` / `$0690`.
+
+### Computer fielding AI (bank 1 at `$A000`)
+
+- Bank 1 is the computer-player module (jump table of entry points at `$A000`). The fielding brain
+  starts at 1:`A6A9` and keeps its state in the AI record (`$0680`/`$0690`).
+- 1:`A726`: every **8 frames** (frame counter `+1` & 7) it re-plans: 1:`A751` predicts where the ball
+  will be: ball position + ball velocity x lead frames (1:`ACCE` multiplies). The lead is the time
+  left until the ball comes down while it is in the air, and **0 once the ball has landed**
+  (`$017C` set): for a grounder the AI aims at where the ball *is*, not where it will be.
+- 1:`A80F`-`A879` + 1:`A966`: among the fielders currently in "move with the pad" state, picks the
+  one **closest to that point** (distance with U doubled). Exceptions: the pitcher only counts when the
+  ball goes up the middle (`$013A` 0x3E-0x42); an infielder is dropped as soon as the ball is further
+  from home than he is (it has got past him).
+- 1:`A87C`-`A95E`: if that fielder is within 4 px of the point in both axes, the virtual pad is
+  released; otherwise the direction from him to the point is rounded to one of 8 and written to the
+  virtual pad (`+E`).
+
+**Why the computer's fielders "move together":** the game has one d-pad per side, and every fielder
+in the chase state follows it. The AI steers only the one fielder nearest the predicted spot, but the
+same pad presses move all the other chasers (always all three outfielders, plus any infielder the zone
+table told to chase) in the same direction at the same speed. A human player gets exactly the same
+behaviour; it is the game's control scheme, not a bug in the AI.
+
+**Why some routine grounders get no real attempt:** (1) after the ball lands the AI aims at the
+ball's current position with no lead, so a 1-2 px/frame grounder runs away from 0.5 px/frame fielders
+who head to where it was; (2) the plan is redone only every 8 frames; (3) once the ball is past an
+infielder he is no longer a candidate, and only infielders whose zone row says "chase" ever move
+toward the ball, so a ball hit to a zone boundary can have the nearer infielder covering a base
+instead; (4) the 8-way pad means a chaser on a diagonal path zig-zags.
+
+## Data
+
+| Data | Where | Used by | Per player / team? |
+|---|---|---|---|
+| Start positions, run speed (`+9`) and throw strength (`+A`) for each fielding position (12 rows of 6 bytes: U, H, speed, arm; 9 positions + 3 alternate spots used on special plays) | bank 6 `$D9FB-$DA42`, file offset `0xDA0B-0xDA52`. Speed bytes at `0xDA0F + 6k`, arm bytes at `0xDA10 + 6k` (k = 0-11) | 6:`D973` reset; 6:`DB8D` run velocity; 6:`CEC4` throw speed | **Per position only.** All infielders and the catcher: same run speed and same arm; all outfielders: one slightly faster speed and slightly weaker arm. Same for every team and player. |
+| Fly-ball error chance, 10 values (one per team) | bank 6 `$DA82-$DA8B`, file offset `0xDA92-0xDA9B` | 6:`DDEC` (catch of a batted ball still in the air) | **Per team.** Values are small: an error on 4 to 12 in 256 catchable fly balls (about 1.5% to 4.7%). Indexed by `$0116`/`$0117` (the two teams), choosing the fielding side by `$0115`. |
+| Infield job table (chase / cover / stay) by hit direction | `$9EE6` in a swappable bank (7 x 6) | 7:`EA33` | Same for all teams. |
+| Player records (16 bytes x 16 players x 10 teams, from file offset 16) and their RAM copies `$0600-$063D` | | The batted-ball launch reads `$062A,X` (batting). Nothing in the throw, catch, run-speed or AI routines above reads them. | No fielding values found. |
+
+Record `+9` (0x80 / 0x90) is the run speed: it becomes the velocity when a fielder starts moving in a
+new direction (6:`DB8D`), and it is reloaded from the position table each time fielders reset
+(6:`D9DA`), so pokes are lost at the next reset. Changing it means patching the table (or adding
+code that writes a per-player value after the reset). Not tested by experiment in this pass.
+
+## Fix experiments
+
+All in memory only (`?patch=`), WATCH mode, distances in true px (U doubled), "in the air" = caught
+(ball state 8) with no bounce. Baseline (Task 4, unpatched): 7 throws, 1 short throw bounced just
+before the catch, 5 of 6 long throws bounced twice and rolled.
+
+**E1. Stronger arms**: all 12 arm bytes (file `0xDA10 + 6k`) 0x20/0x1E -> 0x28 (2.5 px/frame).
+Speeds measured 2.31-2.70 (as predicted). 4 throws: P -> 3B caught in the air (128 frames, angle
+0x28); 3B -> 1B (angle 0x26) **sailed over the first baseman** and landed 90 px past the bag; CF -> 2B
+(angle 0x27) sailed over second and rolled to behind home plate (257 frames); LF -> 2B play ended
+with the ball 9 px up. Verdict: faster throws with the unchanged arc fly over the 12 px catch window.
+Speed and arc must change together.
+
+**E2. Higher arc, same speed**: base angle 0x20 -> 0x21 (file `0xCF87`), maximum 0x28 -> 0x2A
+(`0xCF96`, `0xCF9A`). 9 throws:
+
+| Throw | Angle | Frames | Result |
+|---|---|---|---|
+| 3B -> 2B | 0x23 | 30 | in the air, 8 px up |
+| 2B -> 1B | 0x23 | 38 | in the air, 7 px up |
+| 3B -> 1B | 0x28 | 95 | in the air, 9 px up |
+| 1B -> home | 0x27 | 78 | in the air, 11 px up |
+| RF -> 2B | 0x28 | 101 | one bounce on the last frame (one-hop) |
+| RF -> 2B | 0x2A | 135 | one bounce on the last frame (one-hop) |
+| CF -> 3B | 0x2A | 270 | 2 bounces |
+| CF -> 2B | 0x2A | 80+ | play ended with the ball 42 px up |
+| LF -> 2B | 0x28 | 80+ | play ended with the ball 14 px up |
+
+All 4 infield throws arrived in the air (baseline: the one infield throw bounced). Outfield throws
+became one-hops instead of two bounces and a roll; the longest still bounce twice. The two
+"play ended" throws may have been going high; a 0x2A maximum may be one step too much.
+
+**E3. Lead the grounder**: AI lead after landing 0 -> 32 frames (file `0x2767`, 0x00 -> 0x20).
+Game ran normally for about 2 minutes (5 batted balls), but none was an infield grounder, so no
+result. Open.
+
+## Fixability
+
+| Problem | Cause | What a fix would change | Effort | Risk |
+|---|---|---|---|---|
+| Throws rarely arrive in the air | Arc = distance/32 steps, capped at 22.5 degrees, minus a quick-release penalty; catch window only 12 px high; speed 2.0 px/frame | 3 bytes (E2: base angle +1, cap 0x2A) makes infield throws arrive in the air. Better: also scale the angle with distance more steeply, or compute it from speed and distance; optionally raise speed and lower angle together | Small (E2 bytes) to medium (new arc formula in free space) | Low for E2 (throw timing unchanged: bounces never slowed the ball). Raising speed alone (E1) causes throws over the receiver's head |
+| No defensive ratings | Run speed and arm come from a per-position table; only fly-ball error rate is per team; player records hold nothing for fielding | Add per-player values: after the reset (6:`D973`) overwrite `+9` / `+A` from a new per-player table or from unused bits in the player records; per-team error values already exist and can simply be edited | Medium (new code in free ROM space + data for 160 players); small for team error rates | Medium: changes balance; must find free space in the fixed bank or bank-switch |
+| Odd computer fielding: move together | One d-pad per side moves every chasing fielder; all 3 outfielders always chase | Give the AI a per-fielder path: e.g. put non-selected chasers into a "go to own spot" state, or set only the chosen fielder to state 2 | Large (new AI and fielder-state code) | High: shared with human play; touches the core fielding loop |
+| Odd computer fielding: no attempt on routine grounders | No lead after the ball lands, re-plan every 8 frames, infielders dropped once passed, zone table decides who chases | Lead after landing (1 byte, E3, untested); re-plan more often (`AND #$07` at file `0x273B`, 1 byte); intercept-point maths instead of fixed lead | Small (bytes) to medium (intercept code) | Low-medium: may make the computer much better at defence than a human with the same pad |
+
+## Open questions (Task 5)
+
+- E3 (grounder lead) needs a sample with infield grounders; also try the 8 -> 2 frame re-plan.
+- Which `$DA82` entry is which team (order of `$0116/$0117` values).
+- What `$BA`, `$BB`, `$B3`, `$011A` are (they select bunt / special rows and the alternate positions).
+- Exact catch window for a fielder waiting at a base vs. one running.
+- Whether the throws that "end the play" in mid-air (state 0) are outs decided before the catch.
