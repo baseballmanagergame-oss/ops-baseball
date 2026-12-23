@@ -19,7 +19,7 @@ function unproject(sx, sy) {
   return { x: (sx - 128) / ((KX0 * BX) / (y + BX)), y }
 }
 
-const C = {
+const C = { seam: rgb('#d83030'),
   grass: rgb('#00a844'), grass2: rgb('#00c058'), dirt: rgb('#d86c20'), dirt2: rgb('#b04c08'), line: rgb('#fcfcfc'),
   crowdBg: rgb('#202070'), crowd: [rgb('#fc9838'), rgb('#f8f8f8'), rgb('#a4e4fc'), rgb('#fcbc8c'), rgb('#404090'), rgb('#404090'), rgb('#404090')],
   wall: rgb('#fcd878'), pad: rgb('#006830'), black: rgb('#000000'), white: rgb('#fcfcfc'), yellow: rgb('#fcd878'), gray: rgb('#7c7c7c'),
@@ -136,7 +136,9 @@ export function createAtBatView({ battingTeam, fieldingTeam }) {
     for (let i = -1; i <= 1; i++) darken(fb, shX + i, shY, 0.45)
     if (prog > 0.5) { darken(fb, shX - 2, shY, 0.6); darken(fb, shX + 2, shY, 0.6); darken(fb, shX, shY + 1, 0.6) }
     const by = Math.round(shY - p.z * (1.5 + 1.7 * prog))
-    disc(shX, by, 1 + 1.5 * prog, C.ball, true)
+    const r = 1 + 1.5 * prog
+    disc(shX, by, r, C.ball, true)
+    if (r >= 1.8) { px(fb, shX - 1, by - 1, C.seam); px(fb, shX - 1, by, C.seam); px(fb, shX + 1, by, C.seam); px(fb, shX + 1, by + 1, C.seam) }   // a hint of the seams
   }  function hud(s) {
     box(fb, 4, 40, 44, 32)
     text(fb, battingTeam.abbr ?? 'BAT', 8, 44, C.yellow); text(fb, 'OUT ' + s.count.outs, 8, 53, C.white); text(fb, 'PRAC', 8, 62, C.gray)

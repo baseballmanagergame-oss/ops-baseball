@@ -2,6 +2,7 @@
 import { rgb } from './fb.js'
 
 const OUTLINE = rgb('#000000')
+const STIRRUP = rgb('#f4f4f4')
 const SKIN = rgb('#fcbc8c'), SKIN_D = rgb('#d88c58'), SHOE = rgb('#202020'), BELT = rgb('#202020')
 const BAT = rgb('#e0a850'), BAT_D = rgb('#a06820'), GLOVE = rgb('#6a4420'), GEAR = rgb('#9a9aa8')
 
@@ -87,11 +88,15 @@ export function batterSprite(u, pose) {
       line: (x0, y0, x1, y1, w, c) => d0.line(x0 + OX, y0, x1 + OX, y1, w, c), px: (x, y, c) => d0.px(x + OX, y, c) }
     const bat = () => { d.line(hx, hy, ex, ey, 4, BAT); d.line(hx, hy, hx + (ex - hx) * 0.18, hy + (ey - hy) * 0.18, 3, BAT_D) }   // long bat, darker handle
     if (!p.front) bat()
-    d.rect(15 + toe, 31, 21 + toe, 38, u.pants); d.ell(21.5 + toe, 39.5, 2.6, 1.6, SHOE)   // front leg: only the toe shows
-    d.rect(9, 32, 17, 41, u.pants); d.rect(9, 39, 17, 41, u.sleeve); d.ell(12.5, 44, 6, 3, SHOE) // back leg and right shoe
-    d.ell(16, 31.5, 7.5, 4.5, u.pants)
-    d.rect(10, 27, 22, 28, u.trim)
-    d.ell(16.5 + turn * 0.5, 20.5, 7, 8.5, u.jersey)   // torso turns open on the swing
+    // Front leg: only its lower part and toe show past the back leg. Knickers to mid-calf, then team stirrups.
+    d.rect(15 + toe, 31, 21 + toe, 35, u.pants); d.rect(16 + toe, 36, 20 + toe, 38, u.sleeve); d.ell(21.5 + toe, 39.5, 2.6, 1.6, u.cap)
+    d.line(15 + toe, 31, 15 + toe, 38, 1, OUTLINE)                                          // edge where the legs overlap
+    // Back leg: knickers, stirrup sock with its white cut-out, shoe in the helmet colour.
+    d.rect(9, 32, 17, 37, u.pants); d.rect(9, 38, 17, 41, u.sleeve); d.rect(12, 40, 14, 41, STIRRUP); d.ell(12.5, 44, 6, 3, u.cap)
+    d.ell(16, 31.5, 7.5, 4.5, u.pants)                                                       // seat
+    d.ell(16.5 + turn * 0.5, 20.5, 7, 7.5, u.jersey)                                         // torso turns open on the swing
+    d.rect(9, 27, 23, 28, u.trim); d.rect(15, 27, 16, 28, BELT)                              // belt, fully visible, with buckle
+    d.line(17, 30, 17, 37, 1, OUTLINE)                                                      // crease between the legs
     if (turn < 2) { d.rect(14, 19, 17, 19, u.trim); d.rect(17, 20, 17, 21, u.trim); d.rect(16, 22, 16, 23, u.trim); d.rect(15, 24, 15, 25, u.trim) } // number
     d.ell(20.5 + turn, 14, 2.4, 2.2, u.sleeve); d.line(20.5 + turn, 14.5, hx + 1.5, hy + 1, 3, u.sleeve) // front arm
     d.ell(11.5 + turn, 16, 2.6, 2.4, u.sleeve); d.line(11.5 + turn, 16.5, hx, hy, 3, u.sleeve)                 // back arm
@@ -111,7 +116,7 @@ export function batterSprite(u, pose) {
 // a high leg kick, a long low stride with the ball shown behind him, a tall over-the-top release, then a deep
 // follow-through that ends in a fielding crouch a step in front of the rubber.
 export const PITCHER_POSES = ['set', 'rock', 'kick', 'stride', 'release', 'follow', 'ready']
-export const PITCHER_SCALE = 0.74
+export const PITCHER_SCALE = 0.9
 export const PITCHER_ANCHOR = { x: 18 * PITCHER_SCALE, y: 40 * PITCHER_SCALE }
 // Each pitcher gets a face from his name: brows, eyes, and maybe a moustache or beard. Scowls on the mound.
 export function faceOf(name = '') {
@@ -126,7 +131,7 @@ export function pitcherSprite(u, pose, face = faceOf()) {
     const d = { ell: (x, y, rx, ry, c) => d0.ell(x, y + OY, rx, ry, c), rect: (x0, y0, x1, y1, c) => d0.rect(x0, y0 + OY, x1, y1 + OY, c),
       line: (x0, y0, x1, y1, w, c) => d0.line(x0, y0 + OY, x1, y1 + OY, w, c), px: (x, y, c) => d0.px(x, y + OY, c) }
     const C = 18
-    const leg = (hx, hy, fx, fy) => { d.line(hx, hy, fx, fy - 1, 3.4, u.pants); d.rect(fx - 1, fy - 3, fx + 1, fy - 2, u.sleeve); d.ell(fx + 0.5, fy, 2.6, 1.5, SHOE) }
+    const leg = (hx, hy, fx, fy) => { d.line(hx, hy, fx, fy - 1, 3.4, u.pants); d.rect(fx - 1, fy - 4, fx + 1, fy - 2, u.sleeve); d.px(fx, fy - 3, STIRRUP); d.ell(fx + 0.5, fy, 2.6, 1.5, u.cap) }
     const arm = (sx, sy, hx, hy) => { d.line(sx, sy, hx, hy, 3, u.sleeve); d.ell(hx, hy, 1.8, 1.8, SKIN) }
     const glove = (sx, sy, hx, hy) => { d.line(sx, sy, hx, hy, 3, u.sleeve); d.ell(hx, hy, 2.8, 2.4, GLOVE) }
     const body = (cx, cy, rx = 6, ry = 7) => { d.ell(cx, cy, rx, ry, u.jersey); d.rect(cx - rx + 1, cy + ry - 2, cx + rx - 1, cy + ry - 1, u.trim); d.rect(cx - 1, cy - ry + 2, cx, cy + ry - 3, u.trim) }
@@ -138,13 +143,13 @@ export function pitcherSprite(u, pose, face = faceOf()) {
       leg(C - 2, 23, C - 3, 35); leg(C + 2, 23, C + 3, 35); body(C, 17)
       arm(C - 5, 12, C - 2, 2); glove(C + 5, 12, C + 1, 2); hy = 8
     } else if (pose === 'kick') {                    // body turned, glove-side knee up high
-      leg(C - 1, 23, C - 2, 35); d.line(C + 2, 22, C + 9, 17, 3.4, u.pants); d.line(C + 9, 17, C + 10, 24, 3.4, u.pants); d.ell(C + 10.5, 25.5, 2.4, 1.4, SHOE)
+      leg(C - 1, 23, C - 2, 35); d.line(C + 2, 22, C + 9, 17, 3.4, u.pants); d.line(C + 9, 17, C + 10, 24, 3.4, u.pants); d.ell(C + 10.5, 25.5, 2.4, 1.4, u.cap)
       body(C - 1, 17, 5, 7); arm(C - 5, 13, C, 15); glove(C + 3, 13, C + 1, 14); hx = C - 1
     } else if (pose === 'stride') {                  // long, low stride; ball held back behind him
       leg(C - 2, 26, C - 12, 35); leg(C + 2, 26, C + 11, 35); body(C, 21, 6.5, 6.5)
       arm(C - 5, 17, C - 14, 12); d.ell(C - 15, 10.5, 1.6, 1.6, BALL_W); glove(C + 5, 17, C + 11, 18); hy = 12
     } else if (pose === 'release') {                 // tall, over the top
-      leg(C + 2, 24, C + 8, 35); d.line(C - 2, 24, C - 8, 30, 3.4, u.pants); d.ell(C - 9, 31, 2.4, 1.4, SHOE)
+      leg(C + 2, 24, C + 8, 35); d.line(C - 2, 24, C - 8, 30, 3.4, u.pants); d.ell(C - 9, 31, 2.4, 1.4, u.cap)
       body(C + 1, 17); arm(C - 3, 12, C - 1, 1); d.ell(C - 1, -0.5, 1.6, 1.6, BALL_W); glove(C + 6, 13, C + 9, 21); hx = C + 1
     } else if (pose === 'follow') {                  // bent way over toward the plate
       leg(C - 3, 27, C - 8, 35); leg(C + 3, 27, C + 8, 35); body(C, 23, 6.5, 6)
@@ -172,6 +177,6 @@ export function catcherSprite(u) {
   return shapeSprite(25, 17, (d) => {
     d.ell(12, 10, 9, 5, GEAR); d.ell(12, 10, 7.5, 4, u.jersey)
     d.ell(12, 4.5, 5.5, 4, u.cap)
-    d.ell(4, 14, 3, 2, SHOE); d.ell(20, 14, 3, 2, SHOE)
+    d.ell(4, 14, 3, 2, u.cap); d.ell(20, 14, 3, 2, u.cap)
   }, CATCHER_SCALE)
 }
