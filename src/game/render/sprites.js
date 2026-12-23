@@ -21,6 +21,15 @@ export function shapeSprite(w, h, draw, scale = 1) {
     rect(x0, y0, x1, y1, c) { for (let y = Math.floor(y0 * k); y < Math.floor((y1 + 1) * k); y++) for (let x = Math.floor(x0 * k); x < Math.floor((x1 + 1) * k); x++) set(x, y, c) },
     line(x0, y0, x1, y1, thick, c) { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) * 2 * k || 1; for (let i = 0; i <= n; i++) { const t = i / n; ellRaw((x0 + (x1 - x0) * t) * k, (y0 + (y1 - y0) * t) * k, (thick * k) / 2, (thick * k) / 2, c) } },
     px(x, y, c) { d.rect(Math.floor(x), Math.floor(y), Math.floor(x), Math.floor(y), c) },
+    // Thin oval outline (a ring one pixel wide) with its long axis along (ux, uy).
+    ring(cx, cy, a, b, ux, uy, c) {
+      cx *= k; cy *= k; a *= k; b *= k
+      const R = Math.ceil(Math.max(a, b)) + 1
+      for (let y = Math.floor(cy - R); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
+        const dx = x + 0.5 - cx, dy = y + 0.5 - cy, u = (dx * ux + dy * uy) / a, v = (-dx * uy + dy * ux) / b, r = u * u + v * v
+        if (r <= 1.15 && r >= 0.35) set(x, y, c)
+      }
+    },
   }
   draw(d)
   const out = new Uint32Array(g)
@@ -91,7 +100,8 @@ export function batterSprite(u, pose) {
   const [hx, hy] = p.hands, [ex, ey] = p.end, toe = p.toe ?? 0, turn = p.turn ?? 0
   return shapeSprite(50, 49, (d0) => {
     const d = { ell: (x, y, rx, ry, c) => d0.ell(x + OX, y, rx, ry, c), rect: (x0, y0, x1, y1, c) => d0.rect(x0 + OX, y0, x1 + OX, y1, c),
-      line: (x0, y0, x1, y1, w, c) => d0.line(x0 + OX, y0, x1 + OX, y1, w, c), px: (x, y, c) => d0.px(x + OX, y, c) }
+      line: (x0, y0, x1, y1, w, c) => d0.line(x0 + OX, y0, x1 + OX, y1, w, c), px: (x, y, c) => d0.px(x + OX, y, c),
+      ring: (cx, cy, a, b, ux, uy, c) => d0.ring(cx + OX, cy, a, b, ux, uy, c) }
     // One-piece bat: thin handle with a knob, wider barrel, and an oval maker's label on the barrel.
     const at = (k) => [hx + (ex - hx) * k, hy + (ey - hy) * k]
     const bat = () => {
@@ -99,7 +109,7 @@ export function batterSprite(u, pose) {
       d.ell(hx - ux * 1.5, hy - uy * 1.5, 1.6, 1.6, BAT)                 // knob
       d.line(hx - ux * 1.5, hy - uy * 1.5, ...at(0.5), 2.6, BAT)          // handle
       d.line(...at(0.4), ...at(0.97), 4.4, BAT)                            // barrel
-      d.ell(...at(0.68), 1.4, 1.0, LABEL)                                  // label
+      d.ring(...at(0.68), 2.4, 1.1, ux, uy, LABEL)                          // thin oval maker's label
     }
     if (!p.front && !p.batLast) bat()
     // Front leg: only its lower part and toe show past the back leg. Knickers to mid-calf, then team stirrups.
