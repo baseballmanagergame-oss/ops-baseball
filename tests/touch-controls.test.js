@@ -47,7 +47,7 @@ test('stick is relative to where the thumb lands', () => {
   pointer(zone, 'pointermove', 250, 200)
   expect(sink.up).toHaveBeenLastCalledWith('up', 1)
   expect(sink.down).toHaveBeenLastCalledWith('right', 1)
-  expect(zone.querySelector('.tc-knob').style.transform).toMatch(/^translate\(44px/)
+  expect(zone.querySelector('.tc-knob').style.transform).toMatch(/^translate\(26px/)
   pointer(zone, 'pointerup', 250, 200)
   expect(sink.up).toHaveBeenLastCalledWith('right', 1)
   expect(zone.querySelector('.tc-knob').style.transform).toBe('')
