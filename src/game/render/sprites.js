@@ -80,6 +80,12 @@ export const BATTER_POSES = Object.keys(POSES)
 export const BATTER_SCALE = 1.3
 export const BATTER_ANCHOR = { x: (12.5 + OX) * BATTER_SCALE, y: 46 * BATTER_SCALE }   // feet, for the right-handed sprite
 
+function armTwoTone(d, sx, sy, hx, hy, u, edged) {
+  const ex = sx + (hx - sx) * 0.5, ey = sy + (hy - sy) * 0.5
+  if (edged) d.line(sx, sy, hx, hy, 4.6, OUTLINE)
+  d.ell(sx, sy, 2.5, 2.3, u.jersey); d.line(sx, sy, ex, ey, 3, u.jersey); d.line(ex, ey, hx, hy, 3, u.sleeve)
+}
+
 export function batterSprite(u, pose) {
   const p = POSES[pose]
   const [hx, hy] = p.hands, [ex, ey] = p.end, toe = p.toe ?? 0, turn = p.turn ?? 0
@@ -93,13 +99,15 @@ export function batterSprite(u, pose) {
     d.line(15 + toe, 31, 15 + toe, 38, 1, OUTLINE)                                          // edge where the legs overlap
     // Back leg: knickers, stirrup sock with its white cut-out, shoe in the helmet colour.
     d.rect(9, 32, 17, 37, u.pants); d.rect(9, 38, 17, 41, u.sleeve); d.rect(12, 40, 14, 41, STIRRUP); d.ell(12.5, 44, 6, 3, u.cap)
-    d.ell(16, 31.5, 7.5, 4.5, u.pants)                                                       // seat
+    d.ell(16, 31.5, 6.5, 4.5, u.pants)                                                       // seat
     d.ell(16.5 + turn * 0.5, 20.5, 7, 7.5, u.jersey)                                         // torso turns open on the swing
-    d.rect(9, 27, 23, 28, u.trim); d.rect(15, 27, 16, 28, BELT)                              // belt, fully visible, with buckle
+    d.rect(11, 27, 21, 28, u.trim); d.rect(15, 27, 16, 28, BELT)                             // belt across a narrow waist, with buckle
     d.line(17, 30, 17, 37, 1, OUTLINE)                                                      // crease between the legs
     if (turn < 2) { d.rect(14, 19, 17, 19, u.trim); d.rect(17, 20, 17, 21, u.trim); d.rect(16, 22, 16, 23, u.trim); d.rect(15, 24, 15, 25, u.trim) } // number
-    d.ell(20.5 + turn, 14, 2.4, 2.2, u.sleeve); d.line(20.5 + turn, 14.5, hx + 1.5, hy + 1, 3, u.sleeve) // front arm
-    d.ell(11.5 + turn, 16, 2.6, 2.4, u.sleeve); d.line(11.5 + turn, 16.5, hx, hy, 3, u.sleeve)                 // back arm
+    // Arms: jersey sleeve on the upper arm, team-colour undershirt on the forearm. The back arm is nearest the
+    // camera, so it is drawn last with a dark edge to keep the two arms apart.
+    armTwoTone(d, 20.5 + turn, 14.5, hx + 1.5, hy + 1, u, false)   // front arm
+    armTwoTone(d, 11.5 + turn, 16.5, hx, hy, u, true)              // back arm
     if (p.front) bat()
     if (p.bunt) { d.ell(hx, hy, 2.4, 2.1, SKIN); d.ell(hx + 6, hy - 0.5, 2.4, 2.1, SKIN) }
     else { d.ell(hx, hy - 0.5, 2.4, 2.1, SKIN); d.ell(hx + 1.6, hy + 1.4, 2.4, 2.1, SKIN); d.px(hx - 1, hy, SKIN_D) }
@@ -132,8 +140,8 @@ export function pitcherSprite(u, pose, face = faceOf()) {
       line: (x0, y0, x1, y1, w, c) => d0.line(x0, y0 + OY, x1, y1 + OY, w, c), px: (x, y, c) => d0.px(x, y + OY, c) }
     const C = 18
     const leg = (hx, hy, fx, fy) => { d.line(hx, hy, fx, fy - 1, 3.4, u.pants); d.rect(fx - 1, fy - 4, fx + 1, fy - 2, u.sleeve); d.px(fx, fy - 3, STIRRUP); d.ell(fx + 0.5, fy, 2.6, 1.5, u.cap) }
-    const arm = (sx, sy, hx, hy) => { d.line(sx, sy, hx, hy, 3, u.sleeve); d.ell(hx, hy, 1.8, 1.8, SKIN) }
-    const glove = (sx, sy, hx, hy) => { d.line(sx, sy, hx, hy, 3, u.sleeve); d.ell(hx, hy, 2.8, 2.4, GLOVE) }
+    const arm = (sx, sy, hx, hy) => { armTwoTone(d, sx, sy, hx, hy, u, false); d.ell(hx, hy, 1.8, 1.8, SKIN) }
+    const glove = (sx, sy, hx, hy) => { armTwoTone(d, sx, sy, hx, hy, u, false); d.ell(hx, hy, 2.8, 2.4, GLOVE) }
     const body = (cx, cy, rx = 6, ry = 7) => { d.ell(cx, cy, rx, ry, u.jersey); d.rect(cx - rx + 1, cy + ry - 2, cx + rx - 1, cy + ry - 1, u.trim); d.rect(cx - 1, cy - ry + 2, cx, cy + ry - 3, u.trim) }
     let hx = C, hy = 8
     if (pose === 'set') {
