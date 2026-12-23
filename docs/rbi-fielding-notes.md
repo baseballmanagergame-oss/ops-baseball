@@ -277,3 +277,11 @@ result. Open.
 - What `$BA`, `$BB`, `$B3`, `$011A` are (they select bunt / special rows and the alternate positions).
 - Exact catch window for a fielder waiting at a base vs. one running.
 - Whether the throws that "end the play" in mid-air (state 0) are outs decided before the catch.
+
+## Owner decisions (checkpoint, 2026-12-23)
+
+- Build: (1) throws carry (arc fix), (2) computer grounder tweaks, (3) defensive ratings (per-player run speed and arm,
+  team error rates).
+- Instead of fully independent fielders: an assisted control like modern games. The game picks the fielder who should
+  play the ball, the human controls only that fielder, and the others move on their own to their positions or bases.
+  Planned last, after its own short investigation.

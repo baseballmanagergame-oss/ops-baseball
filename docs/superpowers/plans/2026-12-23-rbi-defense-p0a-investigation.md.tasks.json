@@ -55,7 +55,7 @@
     {
       "id": 6,
       "subject": "Task 6: Owner checkpoint",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         5
       ],
@@ -71,5 +71,5 @@
       "description": "**Goal:** Turn the owner's chosen fixes into an implementation plan, using the addresses and experiments from the notes.\n\n**Files:**\n- Create: `docs/superpowers/plans/2026-12-<dd>-rbi-defense-p0b-fixes.md` (date of writing) and its `.tasks.json`\n\n**Acceptance Criteria:**\n- [ ] Invoke `superpowers-extended-cc:writing-plans` with the notes and the owner's choices.\n- [ ] Each fix is its own switchable patch built by our code (`src/patches/…`), applied through `applyPatches` only when `identifyRom` recognises the ROM (CRC `3C5C81D4`; other versions play unpatched).\n- [ ] Each fix has unit tests (bytes written only where intended) and its own owner phone-playtest verification task.\n\n**Verify:** the 0b plan file exists and contains a `requiresUserVerification: true` task per fix.\n\n```json:metadata\n{\"files\": [\"docs/superpowers/plans/\"], \"verifyCommand\": \"\", \"acceptanceCriteria\": [\"0b plan written via writing-plans\", \"each fix is a switchable patch gated on a known ROM CRC\", \"unit tests and a phone sign-off task per fix\"], \"requiresUserVerification\": false}\n```"
     }
   ],
-  "lastUpdated": "2026-12-23T13:53:10.175Z"
+  "lastUpdated": "2026-12-23T14:46:35.294Z"
 }
