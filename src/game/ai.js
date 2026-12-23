@@ -16,6 +16,9 @@ export function cpuPitcher(s, rng, t, m) {
       const c = rng.next(); m.curve = c < 0.5 ? 0 : c < 0.75 ? -1 : 1
       // About 1 pitch in 3 is a waste pitch curved off the plate the whole way, so batters can draw walks.
       if (rng.chance(0.33)) { m.curve = rng.chance(0.5) ? 1 : -1; m.curveFrames = 999 } else m.curveFrames = rng.int(5, 25)
+      // Sinkerballers sometimes bury one in the dirt, mostly with two strikes, hoping for a chase.
+      const sinker = (s.pitcher.r.sink ?? 50) >= t.dropMinSink
+      m.drop = sinker && rng.chance(s.count.strikes === 2 ? 0.35 : 0.1)
     }
     if (s.frame >= m.wait) return BTN.a
     if (s.releaseX < m.target - t.pitcherMoveSpeed) return BTN.right
@@ -23,7 +26,12 @@ export function cpuPitcher(s, rng, t, m) {
     return 0
   }
   if (s.phase === 'windup') return m.kind === 'fast' ? BTN.up : m.kind === 'change' ? BTN.down : 0
-  if (s.phase === 'flight') { m.wait = null; return m.curve && s.pitch.frame < m.curveFrames ? (m.curve > 0 ? BTN.right : BTN.left) : 0 }
+  if (s.phase === 'flight') {
+    m.wait = null
+    let mask = m.curve && s.pitch.frame < m.curveFrames ? (m.curve > 0 ? BTN.right : BTN.left) : 0
+    if (m.drop && s.pitch.frame > s.pitch.total * 0.3) mask |= BTN.up
+    return mask
+  }
   m.wait = null
   return 0
 }

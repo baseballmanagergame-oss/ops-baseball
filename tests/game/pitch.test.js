@@ -30,3 +30,16 @@ test('perfect control hits the target; poor control wanders', () => {
 test('strike zone', () => {
   expect(inZone(0, 2.5)).toBe(true); expect(inZone(0.9, 2.5)).toBe(false); expect(inZone(0, 1.2)).toBe(false); expect(inZone(0, 3.7)).toBe(false)
 })
+
+test('drop pitch: a sinkerballer holding up buries it in the dirt; a non-sinkerballer barely drops it', () => {
+  const run = (sink, drop) => {
+    const r = { ...ace, sink }, p = createPitch({ releaseX: 0, kind: 'normal', ratings: r, rng: createRng(3), tuning: t })
+    while (!stepPitch(p, 0, r, t, drop));
+    return p
+  }
+  const flat = run(90, false), sinker = run(90, true), weak = run(30, true)
+  expect(sinker.inDirt).toBe(true)
+  expect(inZone(sinker.x, sinker.z)).toBe(false)
+  expect(flat.z - weak.z).toBeLessThan(1)        // a pitcher without sink can't do much with it
+  expect(flat.z - sinker.z).toBeGreaterThan(1.5)
+})

@@ -18,12 +18,16 @@ export function createPitch({ releaseX, kind, ratings, rng, tuning: t }) {
     startX: releaseX,
     targetX: releaseX * 0.35 + rng.normal() * wander,   // stepping across the rubber shifts the pitch a little
     targetZ: 2.5 + rng.normal() * wander,
-    x: releaseX, y: RELEASE_Y, z: RELEASE_Z, drift: 0, curveX: 0,
+    x: releaseX, y: RELEASE_Y, z: RELEASE_Z, drift: 0, curveX: 0, sinkV: 0, sinkZ: 0, inDirt: false,
   }
 }
 
-// One frame of flight. curveDir: -1 (left), 0, +1 (right) from the pitcher's controller. Returns true on arrival.
-export function stepPitch(p, curveDir, ratings, t) {
+// How strongly this pitcher can drop the ball (0..1). Only real sinkerballers get much.
+export const dropPower = (ratings, t) => clamp(((ratings.sink ?? 50) - t.dropMinSink) / (99 - t.dropMinSink), 0, 1) * 0.85 + ((ratings.sink ?? 50) >= t.dropMinSink ? 0.15 : 0.05)
+
+// One frame of flight. curveDir: -1 (left), 0, +1 (right) from the pitcher's controller; drop: up held, the ball
+// sinks (into the dirt for the best sinkerballers). Returns true on arrival.
+export function stepPitch(p, curveDir, ratings, t, drop = false) {
   p.frame++
   const prog = p.frame >= p.total ? 1 : p.frame / p.total
   const top = t.curveMaxSpeed * (0.35 + 0.65 * (ratings.curve / 99))   // steady sideways drift; better curve = faster drift
@@ -31,7 +35,10 @@ export function stepPitch(p, curveDir, ratings, t) {
   p.curveX += p.drift
   p.x = lerp(p.startX, p.targetX, prog) + p.curveX
   p.y = prog === 1 ? 0 : lerp(RELEASE_Y, 0, prog)
-  p.z = lerp(RELEASE_Z, p.targetZ, prog) + 2.4 * prog * (1 - prog)
+  if (drop) p.sinkV += t.dropAccel * dropPower(ratings, t)
+  p.sinkZ += p.sinkV
+  p.z = lerp(RELEASE_Z, p.targetZ, prog) + 2.4 * prog * (1 - prog) - p.sinkZ
+  if (p.z < 0.15) { p.z = 0.15; p.inDirt = true }                         // in the dirt: bounces along to the catcher
   return prog === 1
 }
 

@@ -11,12 +11,12 @@ export function leagueAverages(hitters, pitchers) {
     ab += num(r.AB); h += num(r.H); pa += num(r.PA); so += num(r.SO); hr += num(r.HR)
     xbh += num(r['2B']) + num(r['3B']) + num(r.HR)
   }
-  let ip = 0, k = 0, bb = 0, hra = 0
+  let ip = 0, k = 0, bb = 0, hra = 0, gb = 0
   for (const r of pitchers) {
-    const i = num(r.IP); ip += i
+    const i = num(r.IP); ip += i; gb += num(r['GB%'], 0.44) * i
     k += (num(r['K/9']) * i) / 9; bb += (num(r['BB/9']) * i) / 9; hra += (num(r['HR/9']) * i) / 9
   }
-  return { ba: ratio(h, ab), soRate: ratio(so, pa), hrRate: ratio(hr, ab), xbhRate: ratio(xbh, ab), k9: ratio(k * 9, ip), bb9: ratio(bb * 9, ip), hr9: ratio(hra * 9, ip) }
+  return { ba: ratio(h, ab), soRate: ratio(so, pa), hrRate: ratio(hr, ab), xbhRate: ratio(xbh, ab), k9: ratio(k * 9, ip), bb9: ratio(bb * 9, ip), hr9: ratio(hra * 9, ip), gb: ip > 0 ? gb / ip : 0.44 }
 }
 
 // Pull small samples toward `toward` in proportion to how far short of `full` they are.
@@ -61,7 +61,10 @@ export function pitcherRatings(r, lg) {
   const keepsInPark = 50 - 25 * Math.log2(Math.max(lg.hr9 > 0 ? num(r['HR/9']) / lg.hr9 : 1, 0.25))
   const curve = 0.5 * velocity + 0.5 * keepsInPark
   const stamina = 15 + (ip / g - 1) * 10.5
-  return { velocity: regress(velocity, ip, 40), control: regress(control, ip, 40), curve: regress(curve, ip, 40), stamina: clamp99(stamina) }
+  // Sink: ground-ball pitchers (high GB%) and those who keep the ball in the park can make the pitch drop.
+  const gbScore = 50 + (num(r['GB%'], lg.gb ?? 0.44) - (lg.gb ?? 0.44)) * 300
+  const sink = 0.6 * gbScore + 0.4 * keepsInPark
+  return { velocity: regress(velocity, ip, 40), control: regress(control, ip, 40), curve: regress(curve, ip, 40), sink: regress(sink, ip, 40), stamina: clamp99(stamina) }
 }
 
 export function toHitter(r, lg) {

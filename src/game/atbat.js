@@ -73,7 +73,7 @@ export function stepAtBat(s, batIn, pitIn, rng, t) {
     }
   } else if (s.phase === 'flight') {
     const prevY = s.pitch.y
-    const arrived = stepPitch(s.pitch, dirX(pitIn), s.pitcher.r, t)
+    const arrived = stepPitch(s.pitch, dirX(pitIn), s.pitcher.r, t, has(pitIn, 'up'))
     const plane = CONTACT_PLANE + s.by
     if (!s.cross && prevY > plane && s.pitch.y <= plane) s.cross = { frame: s.frame, x: s.pitch.x, z: s.pitch.z }
     if (s.cross && !s.hit) tryContact(s, rng, t)

@@ -7,6 +7,8 @@ export const TUNING_SCHEMA = [
   ['pitchChangeFactor', 'Change-up: x fastball time', 1, 2.5, 0.01, 2],
   ['windupFrames', 'Windup length (frames)', 6, 90, 1, 40],
   ['curveAccel', 'Curve push per frame (best curve)', 0, 0.03, 0.0005, 0.01],
+  ['dropAccel', 'Drop pitch (hold up in flight): downward push per frame, best sinker', 0, 0.05, 0.001, 0.012],
+  ['dropMinSink', 'Drop pitch: pitchers below this sink rating barely drop it', 1, 99, 1, 58],
   ['curveMaxSpeed', 'Max sideways drift (ft/frame)', 0, 0.2, 0.005, 0.05],
   ['wanderFeet', 'Pitch wander at worst control (ft)', 0, 2, 0.05, 0.7],
   ['pitcherMoveFeet', 'Pitcher side-step range (ft)', 0, 3, 0.1, 1.5],

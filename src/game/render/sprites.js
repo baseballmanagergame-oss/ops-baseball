@@ -158,15 +158,15 @@ export function pitcherSprite(u, pose, face = faceOf()) {
     const d = { ell: (x, y, rx, ry, c) => d0.ell(x, y + OY, rx, ry, c), rect: (x0, y0, x1, y1, c) => d0.rect(x0, y0 + OY, x1, y1 + OY, c),
       line: (x0, y0, x1, y1, w, c) => d0.line(x0, y0 + OY, x1, y1 + OY, w, c), px: (x, y, c) => d0.px(x, y + OY, c) }
     const C = 18
-    // Same rules as the batter: every limb has a dark edge so it reads against the body, knickers over
-    // team stirrups, shoes in the cap colour, a narrow visible belt, a glove with its own outline.
+    // No black edges on the pitcher: limbs read by colour (white sleeve, team undershirt, skin, brown glove),
+    // knickers over team stirrups, shoes in the cap colour, a narrow visible belt.
     const leg = (hx, hy, fx, fy) => {
-      d.line(hx, hy, fx, fy - 1, 5.6, OUTLINE); d.line(hx, hy, fx, fy - 1, 3.2, u.pants)
+      d.line(hx, hy, fx, fy - 1, 3.4, u.pants)
       const kx = hx + (fx - hx) * 0.7, ky = hy + (fy - hy) * 0.7
       d.line(kx, ky, fx, fy - 2, 3.2, u.sleeve); d.px(fx, fy - 3, STIRRUP); d.ell(fx + 0.5, fy, 2.6, 1.5, u.cap)
     }
-    const arm = (sx, sy, hx, hy) => { armTwoTone(d, sx, sy, hx, hy, u, true, 5.6); d.ell(hx, hy, 2.4, 2.4, OUTLINE); d.ell(hx, hy, 1.6, 1.6, SKIN) }
-    const glove = (sx, sy, hx, hy) => { armTwoTone(d, sx, sy, hx, hy, u, true, 5.6); d.ell(hx, hy, 3.6, 3.2, OUTLINE); d.ell(hx, hy, 2.7, 2.3, GLOVE) }
+    const arm = (sx, sy, hx, hy) => { armTwoTone(d, sx, sy, hx, hy, u, false); d.ell(hx, hy, 1.7, 1.7, SKIN) }
+    const glove = (sx, sy, hx, hy) => { armTwoTone(d, sx, sy, hx, hy, u, false); d.ell(hx, hy, 2.8, 2.4, GLOVE) }
     const body = (cx, cy, rx = 6, ry = 7) => { d.ell(cx, cy, rx, ry, u.jersey); d.rect(cx - 1, cy - ry + 2, cx - 1, cy + ry - 3, u.trim); d.rect(cx - rx + 2, cy + ry - 2, cx + rx - 2, cy + ry - 2, u.trim); d.px(cx - 1, cy + ry - 2, BELT) }
     let hx = C, hy = 8
     if (pose === 'set') {
