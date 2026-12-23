@@ -43,3 +43,13 @@ picks speed; left/right while the ball is in the air steers it; the batter moves
 - Windup: a steady, readable delivery (set, kick, stride, release) of ~45–50 frames.
 - Camera: close, with the batter ~60 px and the mound in the top third; info moved to the edges so the field stays clear.
 - Pace: shorter pauses, and a quick cut once the field view exists (plan 2).
+
+## Pitching session 2 (Clemens, 1986 BOS, user pitching on controller 1)
+
+- Normal pitch: the ball leaves the hand about 85 frames after A is pressed (CPU batter waiting), then takes
+  about 23 frames to reach the plate, moving about 4 screen px per frame. Ball sprite about 5 px tall.
+- Down held from before the press: about 18 frames to the plate (a bit faster).
+- Up held from before the press: one pitch took about 40 frames, a repeat took 27. Not settled.
+- Up held only after release: no visible drop for Clemens; the path matched a normal pitch frame for frame.
+  The owner remembers certain pitchers dropping the ball into the dirt with up; not yet seen with a sinkerballer.
+- Not yet measured: moving on the rubber before the pitch; a sinkerballer's drop.
