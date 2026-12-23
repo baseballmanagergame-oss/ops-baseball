@@ -296,11 +296,111 @@ baseline (5 of 22 grounders vs. 9 of 11), so the grounder bytes are **not shippe
 grounder placement varied a lot between runs. A real fix needs the AI to pick the infielder by intercept
 (who can reach the ball's path first) rather than by distance to a single point.
 
+**E5 throws retune (owner feedback)**: "Third base can't throw in the air to first, catcher can't throw in the
+air from home to second, first can't throw in the air to third."
+
+*Model.* A throw-only simulator (throwaway script, not in the repo):
+- Speed = arm (record `+A`) x 16 + quick-release bonus b x 32, where b = 0-4.
+- Old angle = base + (2|dU| + |dH|)/32 - b, clamped. The routine 7:`E6CE` turns it into dZ = speed x sin and
+  ground speed = speed x cos, using the game's 33-entry sine table (bank 4 `$9F10`, about 256 x sin(k x 2.8 deg)).
+- Each frame Z += dZ, then dZ -= 4/256. Release at 6.5 px. A bounce flips dZ and halves it.
+- The catch needs Z < 12, with the ball within 12 px of the receiver.
+- Coordinates used: the base table at 6:`CEAB` (U, H): 1B (158,496), 2B (214,384), 3B (158,272), home (102,384).
+  Fielder start spots come from the position table.
+
+*Validation against measured throws (E2, all speed 2.0).*
+
+| Throw | Predicted height | Measured height |
+|---|---|---|
+| 3B -> 2B | 8.4 | 8 |
+| 2B -> 1B | 6.5 | 7 |
+| 3B -> 1B | 9.5 | 9 |
+| 1B -> home | 12.0 | 11 |
+| RF -> 2B | one-hop on the last frame | one-hop on the last frame |
+| Task 4 LF -> home | peak 23 px, lands about frame 100 | the same |
+
+*Why throws still bounced.*
+1. **Quick release.** `$C8` counts frames since a new d-pad press (reset at 6:`CE57` from `$012A`, the newly
+   pressed buttons). Pressing A within 4 frames of the direction you aim with gives up to +0.5 px/frame of speed
+   and takes up to 4 angle steps off, so human throws come out flat.
+2. **Coarse angle steps.** One angle step moves the arrival height by about distance x 0.049: about 10 px on a
+   3B -> 1B throw, 13 px on C -> 2B. The catchable band is only about 11 px.
+3. **Distance estimate.** 2|dU| + |dH| overestimates diagonal throws by up to 41%.
+
+With the previous throw-arc bytes (base 0x21, maximum 0x29), the model predicts:
+- No bonus: 3B -> 1B and C -> 2B bounce once. 70% of a 135-case grid of infield throws (each fielder's spot
+  +-16 U / +-24 H, to each plausible base) arrive in the air.
+- Full bonus: 3B -> 1B, 1B -> 3B and C -> 2B all bounce. 47% arrive in the air.
+
+These are exactly the owner's three throws. The best combination of bytes alone (base, minimum, maximum, the
+distance shift, arm speed, quick release) reached 83%, so the angle code was replaced (owner approved).
+
+*New arc routine* (our own 6502 code, 126 bytes over the old angle code at 6:`CF17`-`CF94`, file
+`0xCF27`-`0xCFA4`; nothing outside it branches in; see `src/patches/throw-arc.js`):
+1. Elevation is set flat and 7:`E6CE` sets the ground velocity.
+2. Distance d = max(|dU|, |dH|/2) + min/4, in 2 px units.
+3. The routine counts how many times the actual speed (`$0138/9`) fits in d. Each count is 2 frames of flight.
+4. dZ = (count - 2) x 4/256, capped at 0x3F counts.
+
+Gravity x frames / 2 brings the ball back to about release height at the base, whatever the speed. The
+"- 2" aims slightly short, because a receiver facing a throw coming down the field takes it up to 12 U early.
+The quick-release bonus stays: it now only makes the throw faster, and the arc follows. Arms changed in
+the position table: infield and catcher 0x20 -> 0x30 (3.0 px/frame), outfield 0x1E -> 0x2C (2.75).
+
+Predicted with the new routine (no bonus / full bonus):
+- All 175 infield grid cases arrive in the air, at 1.9-7.9 px. The model ignores the early catch, so real
+  heights come out about 1 px higher.
+- Average peak is 13 px, against 18-22 before.
+- 3B -> 1B 8.1 / 7.9 px, C -> 2B 8.6 / 8.3 px, 1B -> 3B 8.1 / 7.9 px (version without the -2).
+- Outfield: no throw over the receiver. Most arrive in the air or on one hop. Only very deep CF (U about 380 or
+  more) to home bounces twice.
+- The peak is at most about 38 px.
+
+*Emulator verification* (WATCH mode, `?patch=` with the module's bytes, about 15 minutes of play over two
+runs). The first run used the routine without the "- 2".
+- **First run:** 6 throws. CF -> 2B was caught at 11.7 px (early catch), which prompted the "- 2". The other
+  5 were caught at 6.4-8.5 px, or one-hopped from deep CF (U 362) to third.
+- **Final version:** 42 throws (17 infield, 23 outfield, 2 test set-ups). The table shows the infield throws (some rows cover two):
+
+| Throw (from U/H) | Speed | dZ predicted = measured | Arrival predicted | Arrival measured |
+|---|---|---|---|---|
+| 3B -> 1B (151/301), bonus 3 | 3.375 | 0.438 | 6.5 | 7.3, in the air |
+| 3B -> 1B (150/302) | 3.0 | 0.500 | 7.0 | 7.4, in the air |
+| 3B -> 1B (149/309) | 3.0 | 0.469 | 6.5 | 6.6, in the air |
+| SS -> 1B (199/341) | 3.125 | 0.406 | 5.6 | 5.7, in the air |
+| SS -> 1B (194/342) | 3.0 | 0.422 | 6.5 | 6.9, in the air |
+| SS -> 1B (207/327) | 3.0 | 0.484 | 6.0 | 6.6, in the air |
+| SS -> 1B (210/382) | 3.0 | 0.344 | 4.5 | 7.9, in the air |
+| 1B -> 3B (154/493), twice | 3.0 | 0.563 | 7.1 | 6.9, in the air |
+| 1B -> 2B (142/479) | 3.0 | 0.406 | 5.2 | 5.1, in the air |
+| P -> 1B (131/384), (132/386) | 3.0, 3.25 | 0.297, 0.266 | 6.2 | 6.6, 6.8 |
+| 2B -> 1B (197/432) | 3.125 | 0.203 | 5.5 | 7.2 |
+| SS -> 3B (198/333) | 3.125 | 0.203 | 5.5 | 6.3 |
+| 2B -> home (227/416) | 3.25 | 0.594 | 6.5 | 7.5 |
+| SS -> home (210/382) | 3.0 | 0.531 | 5.4 | 6.4 |
+| Catcher spot -> 2B (84/384), slower outfield arm | 2.75 | 0.719 | 6.5 | 5.5, in the air (peak 23) |
+
+The last row is a test set-up: an outfielder holding the ball was moved to the catcher's spot, and the
+catcher was moved out of the way.
+
+- **Infield:** all 17 infield throws were caught in the air, at 5.1-7.9 px, peaks 8-18 px.
+  The launch dZ matched the model exactly every time.
+- **Outfield:**
+  - 16 caught in the air (1.7-11.5 px; the high ones were cutoff men taking a descending ball early).
+  - 3 one-hops from deep (RF 308/561 -> 3B, RF 303/616 -> 2B, CF 359/300 -> 3B).
+  - 1 throw from CF 384/356 -> home, the deepest case, bounced twice, as predicted.
+  - 2 plays ended with the ball still in the air (state 0, as in the baseline and E2).
+  - 1 LF -> 3B throw (240/255, low, peak 13) rolled past third. Nobody took it at the bag; not explained.
+- **Quick-release bonus:** zeroing `$C8` from the page did not force the bonus reliably (the game counts it up
+  between our pokes), but the computer got bonus throws on its own. All 7 infield bonus throws (3.125-3.375 px/frame)
+  were caught in the air.
+- No throw flew over its receiver, and the game played on normally into the 9th inning.
+
 ## Fixability
 
 | Problem | Cause | What a fix would change | Effort | Risk |
 |---|---|---|---|---|
-| Throws rarely arrive in the air | Arc = distance/32 steps, capped at 22.5 degrees, minus a quick-release penalty; catch window only 12 px high; speed 2.0 px/frame | 3 bytes (E2: base angle +1, cap 0x2A) makes infield throws arrive in the air. Better: also scale the angle with distance more steeply, or compute it from speed and distance; optionally raise speed and lower angle together | Small (E2 bytes) to medium (new arc formula in free space) | Low for E2 (throw timing unchanged: bounces never slowed the ball). Raising speed alone (E1) causes throws over the receiver's head |
+| Throws rarely arrive in the air (fixed in E5) | Arc = distance/32 steps, capped at 22.5 degrees, minus a quick-release penalty; catch window only 12 px high; speed 2.0 px/frame | 3 bytes (E2: base angle +1, cap 0x2A) makes infield throws arrive in the air. Better: also scale the angle with distance more steeply, or compute it from speed and distance; optionally raise speed and lower angle together | Small (E2 bytes) to medium (new arc formula in free space) | Low for E2 (throw timing unchanged: bounces never slowed the ball). Raising speed alone (E1) causes throws over the receiver's head |
 | No defensive ratings | Run speed and arm come from a per-position table; only fly-ball error rate is per team; player records hold nothing for fielding | Add per-player values: after the reset (6:`D973`) overwrite `+9` / `+A` from a new per-player table or from unused bits in the player records; per-team error values already exist and can simply be edited | Medium (new code in free ROM space + data for 160 players); small for team error rates | Medium: changes balance; must find free space in the fixed bank or bank-switch |
 | Odd computer fielding: move together | One d-pad per side moves every chasing fielder; all 3 outfielders always chase | Give the AI a per-fielder path: e.g. put non-selected chasers into a "go to own spot" state, or set only the chosen fielder to state 2 | Large (new AI and fielder-state code) | High: shared with human play; touches the core fielding loop |
 | Odd computer fielding: no attempt on routine grounders | No lead after the ball lands, re-plan every 8 frames, infielders dropped once passed, zone table decides who chases | Lead after landing (1 byte, E3, untested); re-plan more often (`AND #$07` at file `0x273B`, 1 byte); intercept-point maths instead of fixed lead | Small (bytes) to medium (intercept code) | Low-medium: may make the computer much better at defence than a human with the same pad |
