@@ -6,14 +6,53 @@
 <canvas id="c" width="512" height="480" style="image-rendering:pixelated"></canvas>
 <script type="module">
 import { Nostalgist } from 'nostalgist'
-const name = new URLSearchParams(location.search).get('rom') || 'MattsHomegrownRom.nes'
-const rom = await (await fetch('/roms/' + name)).blob()
+import { applyPatches } from '/src/rom-patcher.js'
+import { findRamInState, findSequence, parsePatchArg, unrzip } from '/tools/ram-tools.js'
+const params = new URLSearchParams(location.search)
+const name = params.get('rom') || 'MattsHomegrownRom.nes'
+const romBytes = applyPatches(new Uint8Array(await (await fetch('/roms/' + name)).arrayBuffer()), parsePatchArg(params.get('patch')))
+const rom = new Blob([romBytes])
 const emu = await Nostalgist.launch({
   element: document.getElementById('c'), core: 'fceumm', rom: new File([rom], 'game.nes'),
   resolveCoreJs: () => '/cores/fceumm_libretro.js', resolveCoreWasm: () => '/cores/fceumm_libretro.wasm',
   respondToGlobalEvents: false, retroarchConfig: { menu_driver: 'null' },
 })
 window.emu = emu
+// NES RAM ($0000-$07FF) lives in the core's WebAssembly heap. Find it once by matching the RAM section of a
+// save state, then read it directly every frame. Research only.
+const heap = () => emu.getEmscriptenModule().HEAPU8
+let ramBase = -1
+window.ram = {
+  async locate() {
+    emu.pause()
+    try {
+      const { state } = await emu.saveState()
+      const data = findRamInState(await unrzip(new Uint8Array(await state.arrayBuffer())))
+      if (!data) throw new Error('RAM section not found in save state')
+      const h = heap()
+      const found = []
+      for (let i = findSequence(h, data); i >= 0; i = findSequence(h, data, i + 1)) found.push(i)
+      if (!found.length) throw new Error('RAM not found in heap')
+      // Copies of the save state also sit in the heap; the live RAM is the copy that changes once the game runs.
+      emu.resume()
+      await new Promise((r) => setTimeout(r, 300))
+      const live = found.filter((i) => findSequence(heap().subarray(i, i + 0x800), data) !== 0)
+      if (live.length !== 1) throw new Error(`expected 1 live RAM copy, found ${live.length} of ${found.length}`)
+      ramBase = live[0]
+      return ramBase
+    } finally {
+      emu.resume()
+    }
+  },
+  read: (a) => heap()[ramBase + a],
+  dump: () => heap().slice(ramBase, ramBase + 0x800),
+  poke: (a, v) => { heap()[ramBase + a] = v & 0xff },
+  record: (n) => new Promise((resolve) => {
+    const out = []
+    const tick = () => { out.push(window.ram.dump()); if (out.length < n) requestAnimationFrame(tick); else resolve(out) }
+    requestAnimationFrame(tick)
+  }),
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 // Advance exactly n frames while paused (RetroArch FRAMEADVANCE).
 window.advance = async (n = 1) => { for (let i = 0; i < n; i++) { emu.sendCommand('FRAMEADVANCE'); await sleep(25) } }
@@ -31,5 +70,5 @@ window.track = async (region, max = 200, stop = () => false) => {
   for (let f = 0; f < max; f++) { await advance(1); const r = await find(region); out.push({ f, ...r }); if (stop(r, out)) break }
   return out
 }
-document.body.insertAdjacentHTML('beforeend', '<p>Ready: use emu.pause(), emu.pressDown("a"), advance(n), track(region) in the console.</p>')
+document.body.insertAdjacentHTML('beforeend', '<p>Ready: use emu.pause(), emu.pressDown("a"), advance(n), track(region), await ram.locate(), ram.read(addr), ram.record(frames), ram.poke(addr, v); URL option ?patch=OFF:HEX (in memory only).</p>')
 </script>

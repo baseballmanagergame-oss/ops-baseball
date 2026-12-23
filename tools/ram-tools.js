@@ -50,3 +50,26 @@ export function parsePatchArg(arg) {
     return { offset: parseInt(m[1], 16), bytes: m[2].match(/../g).map((b) => parseInt(b, 16)) }
   })
 }
+
+// RetroArch compresses save states as RZIP: "#RZIPv" + version + "#", a 32-bit chunk size, a 64-bit total size,
+// then chunks of [32-bit compressed length][zlib data]. Uncompressed states are returned unchanged.
+const RZIP = [0x23, 0x52, 0x5a, 0x49, 0x50, 0x76]
+export async function unrzip(bytes) {
+  if (findSequence(bytes.subarray(0, 6), RZIP) !== 0) return bytes
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const total = Number(dv.getBigUint64(12, true))
+  const out = new Uint8Array(total)
+  let pos = 20
+  let at = 0
+  while (pos + 4 <= bytes.length && at < total) {
+    const len = dv.getUint32(pos, true)
+    pos += 4
+    const chunk = bytes.subarray(pos, pos + len)
+    pos += len
+    const stream = new Blob([chunk]).stream().pipeThrough(new DecompressionStream('deflate'))
+    const part = new Uint8Array(await new Response(stream).arrayBuffer())
+    out.set(part, at)
+    at += part.length
+  }
+  return out
+}
