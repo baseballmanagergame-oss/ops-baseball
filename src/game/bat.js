@@ -17,7 +17,8 @@ export function resolveSwing({ ballX, ballZ, timingErr, side, bx, contact, power
   const off = Math.abs(ballX - sweetSpotX(side, bx, t))
   if (off > t.reachHalfWidth || ballZ < 0.8 || ballZ > 4.3) return null
   const q = clamp((1 - off / t.reachHalfWidth) * (1 - (0.5 * Math.abs(timingErr)) / Math.max(win, 0.5)), 0, 1)
-  const ev = lerp(t.exitVeloMin, t.exitVeloMax, power / 99) * (0.55 + 0.45 * q)
+  // Squared-up contact varies a little from swing to swing, so average hitters sometimes run into one.
+  const ev = lerp(t.exitVeloMin, t.exitVeloMax, power / 99) * (0.55 + 0.45 * q) * (1 + rng.normal() * t.exitVeloNoise * q)
   const spray = clamp(-side * timingErr * t.sprayPerFrame + rng.normal() * 4, -85, 85)   // degrees; negative = left field
   const launch = t.launchBase + (ballZ - t.swingPlaneZ) * t.launchPerFoot + rng.normal() * t.launchNoise * (2 - q)
   return { ev, launch, spray, quality: q, foul: Math.abs(spray) > 45 || q < 0.12, bunt: false }

@@ -66,7 +66,7 @@ export function stepAtBat(s, batIn, pitIn, rng, t) {
     if (pressed(pitIn, pPrev, 'a')) setPhase(s, 'windup')
   } else if (s.phase === 'windup') {
     if (s.phaseFrame >= t.windupFrames) {
-      const kind = has(pitIn, 'up') ? 'fast' : has(pitIn, 'down') ? 'change' : 'normal'
+      const kind = has(pitIn, 'down') ? 'fast' : has(pitIn, 'up') ? 'change' : 'normal'   // as in R.B.I.: down = faster, up = slower
       s.pitch = createPitch({ releaseX: s.releaseX, kind, ratings: s.pitcher.r, rng, tuning: t })
       s.events.push({ type: 'release', kind })
       setPhase(s, 'flight')

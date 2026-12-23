@@ -13,7 +13,7 @@ const events = []
 
 function pitchOnce(s, rng, { kind = 'normal', curve = 0, bat = () => 0 } = {}) {
   stepAtBat(s, bat(s), BTN.a, rng, t); events.push(...s.events)
-  const hold = kind === 'fast' ? BTN.up : kind === 'change' ? BTN.down : 0
+  const hold = kind === 'fast' ? BTN.down : kind === 'change' ? BTN.up : 0
   while (s.phase === 'windup') { stepAtBat(s, bat(s), hold, rng, t); events.push(...s.events) }
   const dir = curve > 0 ? BTN.right : curve < 0 ? BTN.left : 0
   while (s.phase === 'flight') { stepAtBat(s, bat(s), dir, rng, t); events.push(...s.events) }

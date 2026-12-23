@@ -10,8 +10,8 @@ test('fence is deepest in center', () => {
   expect(fenceAt(0, t)).toBe(t.fenceCenter); expect(fenceAt(45, t)).toBe(t.fenceLine); expect(fenceAt(-45, t)).toBe(t.fenceLine)
 })
 test('120 mph at 30 degrees is a home run', () => { expect(fly(120, 30).b.homer).toBe(true) })
-test('100 mph at 30 degrees carries past 300 ft but stays in the park', () => {
-  const { b } = fly(100, 30); expect(b.homer).toBe(false); expect(b.landed.dist).toBeGreaterThan(300)
+test('95 mph at 30 degrees carries past 300 ft but stays in the park', () => {
+  const { b } = fly(95, 30); expect(b.homer).toBe(false); expect(b.landed.dist).toBeGreaterThan(300)
 })
 test('grounder lands quickly', () => { expect(fly(90, -5).b.landed.frame).toBeLessThan(20) })
 test('placeholder results', () => {

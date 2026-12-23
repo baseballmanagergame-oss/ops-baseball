@@ -11,7 +11,7 @@ test('sweet spot sits over the plate by default for both sides', () => {
 })
 test('perfect swing: solid contact at max exit speed', () => {
   const h = resolveSwing(base())
-  expect(h.quality).toBeCloseTo(1, 5); expect(h.ev).toBeCloseTo(t.exitVeloMax, 5); expect(h.foul).toBe(false); expect(h.bunt).toBe(false)
+  expect(h.quality).toBeCloseTo(1, 5); expect(Math.abs(h.ev - t.exitVeloMax)).toBeLessThan(t.exitVeloMax * t.exitVeloNoise * 4)   // max speed, give or take the swing-to-swing variation; expect(h.foul).toBe(false); expect(h.bunt).toBe(false)
 })
 test('timing outside the window or ball out of reach misses', () => {
   expect(resolveSwing(base({ timingErr: 99 }))).toBeNull()

@@ -11,10 +11,10 @@ test('schema keys unique and defaults in range', () => {
 test('load merges saved values, ignores junk and unknown keys', () => {
   const s = mem()
   expect(loadTuning(s)).toEqual(DEFAULT_TUNING)
-  s.setItem('ops-tuning-v7', JSON.stringify({ windupFrames: 50, bogus: 1 }))
+  s.setItem('ops-tuning-v8', JSON.stringify({ windupFrames: 50, bogus: 1 }))
   const t = loadTuning(s)
   expect(t.windupFrames).toBe(50); expect(t.bogus).toBeUndefined()
-  s.setItem('ops-tuning-v7', '{nope'); expect(loadTuning(s)).toEqual(DEFAULT_TUNING)
+  s.setItem('ops-tuning-v8', '{nope'); expect(loadTuning(s)).toEqual(DEFAULT_TUNING)
 })
 test('save and reset round-trip', () => {
   const s = mem(); const t = loadTuning(s); t.swingFrames = 20; saveTuning(t, s)

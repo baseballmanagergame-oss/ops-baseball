@@ -25,7 +25,7 @@ export function cpuPitcher(s, rng, t, m) {
     if (s.releaseX > m.target + t.pitcherMoveSpeed) return BTN.left
     return 0
   }
-  if (s.phase === 'windup') return m.kind === 'fast' ? BTN.up : m.kind === 'change' ? BTN.down : 0
+  if (s.phase === 'windup') return m.kind === 'fast' ? BTN.down : m.kind === 'change' ? BTN.up : 0
   if (s.phase === 'flight') {
     m.wait = null
     let mask = m.curve && s.pitch.frame < m.curveFrames ? (m.curve > 0 ? BTN.right : BTN.left) : 0
