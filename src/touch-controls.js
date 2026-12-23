@@ -3,7 +3,7 @@
 const DIRS = [['right'], ['right', 'up'], ['up'], ['up', 'left'], ['left'], ['left', 'down'], ['down'], ['down', 'right']]
 
 // Directions for a thumb offset (dx, dy) from where the thumb first landed. 8 sectors, with a dead zone.
-export function stickDirections(dx, dy, deadZone = 14) {
+export function stickDirections(dx, dy, deadZone = 7) {
   if (Math.hypot(dx, dy) < deadZone) return []
   const deg = (Math.atan2(-dy, dx) * 180) / Math.PI // 0 = right, 90 = up
   return DIRS[Math.round(((deg + 360) % 360) / 45) % 8]
@@ -16,7 +16,7 @@ export function dpadDirections(x, y, rect) {
   return stickDirections(dx, dy, Math.min(rect.width, rect.height) * 0.18)
 }
 
-const STICK_RADIUS = 44 // how far the knob travels from the stick's centre, px
+const STICK_RADIUS = 26 // how far the knob travels from the stick's centre, px (small = quick, sensitive steering)
 
 const html = `
   <div class="tc-zone" data-role="stick">

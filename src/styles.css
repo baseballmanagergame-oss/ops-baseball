@@ -35,9 +35,9 @@ body:not(.has-touch) #touch { display: none; }
 .touch-controls { position: absolute; inset: 0; pointer-events: none; }
 .touch-controls > * { pointer-events: auto; }
 .tc-zone { position: absolute; left: 0; bottom: 0; width: 50%; top: 56px; touch-action: none; }
-.tc-stick { position: absolute; left: calc(max(env(safe-area-inset-left), 16px) + 64px); top: calc(100% - 92px); width: 128px; height: 128px; margin: -64px 0 0 -64px; border-radius: 50%; background: rgb(255 255 255 / .08); border: 2px solid rgb(255 255 255 / .22); pointer-events: none; transition: opacity .15s; opacity: .7; }
+.tc-stick { position: absolute; left: calc(max(env(safe-area-inset-left), 16px) + 64px); top: calc(100% - 92px); width: 84px; height: 84px; margin: -42px 0 0 -42px; border-radius: 50%; background: rgb(255 255 255 / .08); border: 2px solid rgb(255 255 255 / .22); pointer-events: none; transition: opacity .15s; opacity: .7; }
 .tc-stick.active { opacity: 1; }
-.tc-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgb(255 255 255 / .35); border: 2px solid rgb(255 255 255 / .5); }
+.tc-knob { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: rgb(255 255 255 / .35); border: 2px solid rgb(255 255 255 / .5); }
 .tc-ab { position: absolute; right: max(env(safe-area-inset-right), 16px); bottom: 24px; display: flex; gap: 16px; align-items: center; }
 .tc-round { width: 64px; height: 64px; border-radius: 50%; background: rgb(209 73 91 / .5); border: 2px solid rgb(255 255 255 / .35); color: rgb(255 255 255 / .85); font-size: 1.2rem; font-weight: 800; padding: 0; touch-action: none; }
 .tc-ab .tc-round:first-child { transform: translateY(20px); }

@@ -30,7 +30,8 @@ function setup() {
 }
 
 test('stick directions from thumb offset', () => {
-  expect(stickDirections(5, -5)).toEqual([])
+  expect(stickDirections(4, -4)).toEqual([])
+  expect(stickDirections(0, -9)).toEqual(['up']) // a small thumb movement is enough
   expect(stickDirections(0, -40)).toEqual(['up'])
   expect(stickDirections(40, 40).sort()).toEqual(['down', 'right'])
 })
