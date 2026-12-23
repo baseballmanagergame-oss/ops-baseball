@@ -1,6 +1,7 @@
 import { openStore } from './rom-store.js'
 import { parseHeader, identifyRom, KNOWN_ROMS } from './rom-id.js'
 import { applyPatches } from './rom-patcher.js'
+import { FIXES, buildPatches } from './patches/index.js'
 import { createEmulator } from './emulator.js'
 import { DEFAULT_KEYMAP, BUTTONS, remap, attachKeyboard } from './input.js'
 import { mountTouchControls } from './touch-controls.js'
@@ -110,7 +111,9 @@ export async function startApp() {
     const errBox = $('#launch-error')
     errBox.hidden = true
     try {
-      const romBytes = applyPatches(rom.bytes, [])
+      const enabled = {}
+      for (const f of FIXES) enabled[f.id] = await store.getSetting(`fix-${f.id}`, true)
+      const romBytes = applyPatches(rom.bytes, buildPatches(rom.crc, enabled))
       state.emu = await createEmulator({ canvas: gameCanvas, romBytes, romName: rom.name, state: initialState })
       state.muted = false // a fresh emulator starts unmuted
       await store.touchRom(rom.crc)
@@ -196,6 +199,15 @@ export async function startApp() {
       div.querySelector('[data-save]').onclick = async () => { await store.putSlot(state.crc, n, await state.emu.saveState()); renderMenu() }
       div.querySelector('[data-load]').onclick = async () => { await state.emu.loadState(s.state); closeMenu() }
       box.append(div)
+    }
+    const fixBox = $('#fixes')
+    if (!fixBox.querySelector('input')) {
+      for (const f of FIXES) {
+        const label = document.createElement('label')
+        label.innerHTML = `<input type="checkbox" data-setting="fix-${f.id}" /> `
+        label.append(f.label)
+        fixBox.append(label)
+      }
     }
     for (const input of menu.querySelectorAll('[data-setting]')) {
       const key = input.dataset.setting
