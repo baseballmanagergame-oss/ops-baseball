@@ -261,6 +261,37 @@ became one-hops instead of two bounces and a roll; the longest still bounce twic
 Game ran normally for about 2 minutes (5 batted balls), but none was an infield grounder, so no
 result. Open.
 
+**E4 grounder tweaks (with throw-arc)**: every run has the throw-arc bytes (`CF87:21,CF96:29,CF9A:29`)
+plus the setting below. Lead = file `0x2767`, re-plan mask = file `0x273B`. A watcher read RAM every
+browser frame (about 1 game frame). "Infield grounder" = fair ball on the ground (height 0-1 px on two
+samples 4 frames apart, within the first 80 frames) at U 108-215. Most grounders **roll in ball state 3**
+with height 0 (states 4/5 are only seen after a real bounce); `$017C` (the AI's "has landed" flag) is set
+after the first touch, so the post-landing lead does apply to them. "Attempt" = an infielder came within
+12 true px of the ball while it was low, or fielded it. "Outs" = fielded by an infielder (then thrown to
+first, or 1B stepped on the bag); everything else went through to an outfielder (a hit).
+
+| Setting | Infield grounders | Real attempts | Outs | Notes |
+|---|---|---|---|---|
+| Baseline (lead 0, every 8 frames), 2 runs | 11 | 9 | 7 | Misses: one through the SS-3B hole (nearest 30 px), one past 1B (18 px). Two balls went through even though 3B got within 6 and 10 px |
+| Lead 32, every 4 (`2767:20,273B:03`) | 7 | 2 | 2 | Five through the left side, nearest infielder 14-28 px |
+| Lead 32, every 2 (`2767:20,273B:01`) | 3 | 0 | 0 | Nearest 18-27 px |
+| Lead 16, every 4 (`2767:10,273B:03`) | 5 | 0 | 0 | Nearest 18-36 px |
+| Lead 0, every 4 (`273B:03`) | 7 | 3 | 3 | Nearest on the misses 13-26 px |
+
+Traced one lead-32 miss frame by frame: the infielder nearest the ball's path moved diagonally toward
+home plate at full speed instead of across. Straight across would have put him on the ball. Likely cause
+(not confirmed): with a lead, the predicted point is well past the infield, so the AI's "nearest fielder"
+becomes an outfielder. The shared pad then steers every chaser, infielders included, along that
+outfielder's line. Side note: the `$04A0` record stood near third base and `$04B0` at the shortstop spot
+on these plays, so the SS/3B labels in the RAM map may be swapped.
+
+No computer-too-good cases seen: no setting fielded a ball that baseline would have let through.
+
+Conclusion: no tested lead or re-plan setting helped. Every patched setting made fewer attempts than
+baseline (5 of 22 grounders vs. 9 of 11), so the grounder bytes are **not shipped**. Small samples, and
+grounder placement varied a lot between runs. A real fix needs the AI to pick the infielder by intercept
+(who can reach the ball's path first) rather than by distance to a single point.
+
 ## Fixability
 
 | Problem | Cause | What a fix would change | Effort | Risk |
