@@ -38,11 +38,12 @@
     {
       "id": 4,
       "subject": "Task 5: Owner sign-off — throws carry",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         3
       ],
-      "description": "**Goal:** The owner confirms throws now reach bases in the air and feel right.\n\n**Files:** none\n\n**Acceptance Criteria:**\n- [ ] The owner has played at least a few innings with \"Throws carry to the base\" on, and compared with it off if they wish.\n\n**User Verification Required:**\nBefore marking this task complete, you MUST call AskUserQuestion:\n```yaml\nAskUserQuestion:\n  question: \"On your phone, with 'Throws carry to the base' on: do throws now reach the base in the air and feel right (not too high or floaty)?\"\n  header: \"Verification\"\n  options:\n    - label: \"Throws feel right\"\n      description: \"Sign off on the throws fix\"\n    - label: \"Needs tuning\"\n      description: \"Tell me what's off (too high, too low, outfield throws, speed) and I'll adjust and republish\"\n```\n\n**If \"Needs tuning\":** adjust the three values in `src/patches/throw-arc.js` (and its test) per the feedback, re-measure in the local tool, republish (Task 4 steps), and ask again.\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"\", \"acceptanceCriteria\": [\"owner signs off on throws fix\"], \"requiresUserVerification\": true, \"userVerificationPrompt\": \"On your phone, with 'Throws carry to the base' on: do throws now reach the base in the air and feel right (not too high or floaty)?\"}\n```"
+      "description": "**Goal:** The owner confirms throws now reach bases in the air and feel right.\n\n**Files:** none\n\n**Acceptance Criteria:**\n- [ ] The owner has played at least a few innings with \"Throws carry to the base\" on, and compared with it off if they wish.\n\n**User Verification Required:**\nBefore marking this task complete, you MUST call AskUserQuestion:\n```yaml\nAskUserQuestion:\n  question: \"On your phone, with 'Throws carry to the base' on: do throws now reach the base in the air and feel right (not too high or floaty)?\"\n  header: \"Verification\"\n  options:\n    - label: \"Throws feel right\"\n      description: \"Sign off on the throws fix\"\n    - label: \"Needs tuning\"\n      description: \"Tell me what's off (too high, too low, outfield throws, speed) and I'll adjust and republish\"\n```\n\n**If \"Needs tuning\":** adjust the three values in `src/patches/throw-arc.js` (and its test) per the feedback, re-measure in the local tool, republish (Task 4 steps), and ask again.\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"\", \"acceptanceCriteria\": [\"owner signs off on throws fix\"], \"requiresUserVerification\": true, \"userVerificationPrompt\": \"On your phone, with 'Throws carry to the base' on: do throws now reach the base in the air and feel right (not too high or floaty)?\"}\n```",
+      "note": "Owner: throws look great (after E5 retune: our arc routine + faster arms)."
     },
     {
       "id": 5,
@@ -82,5 +83,5 @@
       "description": "**Goal:** Turn Tasks 7–8 into the implementation plan for defensive ratings and assisted control.\n\n**Files:**\n- Create: `docs/superpowers/plans/2026-12-<dd>-rbi-defense-p0b2-ratings-assist.md` and its `.tasks.json`\n\n**Acceptance Criteria:**\n- [ ] Written with `superpowers-extended-cc:writing-plans` from the two new note sections.\n- [ ] Ratings and assisted control are each a switchable fix in `src/patches/` (registered in `FIXES`, gated by the CRC), with unit tests and their own owner phone sign-off task.\n- [ ] Ratings source for R.B.I.'s own rosters stated (e.g. BaseballSim ratings matched by player and season, or neutral defaults), ready to carry into the team patch later.\n\n**Verify:** the plan file exists with a `requiresUserVerification: true` task per fix.\n\n```json:metadata\n{\"files\": [\"docs/superpowers/plans/\"], \"verifyCommand\": \"\", \"acceptanceCriteria\": [\"plan written via writing-plans\", \"each fix switchable, CRC-gated, unit-tested\", \"owner sign-off task per fix\", \"ratings source stated\"], \"requiresUserVerification\": false}\n```"
     }
   ],
-  "lastUpdated": "2026-12-23T15:31:09.885Z"
+  "lastUpdated": "2026-12-23T23:38:41.323Z"
 }
