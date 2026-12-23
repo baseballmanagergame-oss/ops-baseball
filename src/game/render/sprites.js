@@ -4,7 +4,7 @@ import { rgb } from './fb.js'
 const OUTLINE = rgb('#000000')
 const STIRRUP = rgb('#f4f4f4')
 const SKIN = rgb('#fcbc8c'), SKIN_D = rgb('#d88c58'), SHOE = rgb('#202020'), BELT = rgb('#202020')
-const BAT = rgb('#e0a850'), BAT_D = rgb('#a06820'), GLOVE = rgb('#6a4420'), GEAR = rgb('#9a9aa8')
+const BAT = rgb('#e0a850'), BAT_D = rgb('#a06820'), LABEL = rgb('#3a2008'), GLOVE = rgb('#6a4420'), GEAR = rgb('#9a9aa8')
 
 // Shapes are drawn on a w x h design grid; `scale` enlarges the result (outline stays 1 pixel).
 export function shapeSprite(w, h, draw, scale = 1) {
@@ -67,7 +67,7 @@ const lum = (hex) => { const n = parseInt(hex.slice(1), 16); return 0.3 * (n >> 
 // out over the plate, then follows through up and around to finish wrapped behind the back shoulder.
 const OX = 5
 const POSES = {
-  stance: { hands: [14, 23], end: [7, 4] },
+  stance: { hands: [14, 23], end: [7, 4], batLast: true },
   lag: { hands: [18, 27], end: [-4, 26], front: true, toe: 1, turn: 1 },
   through: { hands: [21, 27], end: [38, 42], front: true, toe: 2, turn: 1 },
   extend: { hands: [22, 26], end: [45, 25], front: true, toe: 2, turn: 2 },
@@ -92,8 +92,16 @@ export function batterSprite(u, pose) {
   return shapeSprite(50, 49, (d0) => {
     const d = { ell: (x, y, rx, ry, c) => d0.ell(x + OX, y, rx, ry, c), rect: (x0, y0, x1, y1, c) => d0.rect(x0 + OX, y0, x1 + OX, y1, c),
       line: (x0, y0, x1, y1, w, c) => d0.line(x0 + OX, y0, x1 + OX, y1, w, c), px: (x, y, c) => d0.px(x + OX, y, c) }
-    const bat = () => { d.line(hx, hy, ex, ey, 4, BAT); d.line(hx, hy, hx + (ex - hx) * 0.18, hy + (ey - hy) * 0.18, 3, BAT_D) }   // long bat, darker handle
-    if (!p.front) bat()
+    // One-piece bat: thin handle with a knob, wider barrel, and an oval maker's label on the barrel.
+    const at = (k) => [hx + (ex - hx) * k, hy + (ey - hy) * k]
+    const bat = () => {
+      const len = Math.hypot(ex - hx, ey - hy) || 1, ux = (ex - hx) / len, uy = (ey - hy) / len
+      d.ell(hx - ux * 1.5, hy - uy * 1.5, 1.6, 1.6, BAT)                 // knob
+      d.line(hx - ux * 1.5, hy - uy * 1.5, ...at(0.5), 2.6, BAT)          // handle
+      d.line(...at(0.4), ...at(0.97), 4.4, BAT)                            // barrel
+      d.ell(...at(0.68), 1.4, 1.0, LABEL)                                  // label
+    }
+    if (!p.front && !p.batLast) bat()
     // Front leg: only its lower part and toe show past the back leg. Knickers to mid-calf, then team stirrups.
     d.rect(15 + toe, 31, 21 + toe, 35, u.pants); d.rect(16 + toe, 36, 20 + toe, 38, u.sleeve); d.ell(21.5 + toe, 39.5, 2.6, 1.6, u.cap)
     d.line(15 + toe, 31, 15 + toe, 38, 1, OUTLINE)                                          // edge where the legs overlap
@@ -116,6 +124,7 @@ export function batterSprite(u, pose) {
     d.rect(21, 4, 25, 5, u.cap); d.px(26, 4, u.cap)                                       // brim
     d.ell(22, 11, 2, 2.4, u.cap)                                                          // ear flap
     d.rect(16, 14, 20, 14, SKIN_D)
+    if (p.batLast) { bat(); d.ell(hx, hy - 0.5, 2.4, 2.1, SKIN); d.ell(hx + 1.6, hy + 1.4, 2.4, 2.1, SKIN) }   // stance: bat over everything but the gripping hands
   }, BATTER_SCALE)
 }
 
