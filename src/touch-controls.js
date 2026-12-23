@@ -2,11 +2,16 @@
 
 const DIRS = [['right'], ['right', 'up'], ['up'], ['up', 'left'], ['left'], ['left', 'down'], ['down'], ['down', 'right']]
 
-// Directions for a thumb offset (dx, dy) from where the thumb first landed. 8 sectors, with a dead zone.
+// Diagonals get wider slices than straight directions (60 vs 30 degrees), so they're easy to find with a thumb.
+const DIAGONAL_HALF_WIDTH = 30
+
+// Directions for a thumb offset (dx, dy) from where the thumb first landed. 8 directions, with a dead zone.
 export function stickDirections(dx, dy, deadZone = 7) {
   if (Math.hypot(dx, dy) < deadZone) return []
-  const deg = (Math.atan2(-dy, dx) * 180) / Math.PI // 0 = right, 90 = up
-  return DIRS[Math.round(((deg + 360) % 360) / 45) % 8]
+  const deg = (((Math.atan2(-dy, dx) * 180) / Math.PI) + 360) % 360 // 0 = right, 90 = up
+  const nearestDiagonal = Math.floor(deg / 90) * 90 + 45
+  if (Math.abs(deg - nearestDiagonal) <= DIAGONAL_HALF_WIDTH) return DIRS[(nearestDiagonal / 45) % 8]
+  return DIRS[(Math.round(deg / 90) * 2) % 8]
 }
 
 // Directions for a point inside a fixed pad rectangle (dead zone = 18% of its size).
