@@ -55,3 +55,87 @@ test('throw-arc touches only its routine and the 12 arm bytes', () => {
   const routine = Array.from({ length: ARC_ROUTINE_END - ARC_ROUTINE_OFFSET + 1 }, (_, i) => ARC_ROUTINE_OFFSET + i)
   expect(changed).toEqual([...routine, ...ARM_OFFSETS])
 })
+
+const RUNNER_HELPER = [
+  0x8a, 0x48, 0xa0, 0x09, 0xb1, 0x36, 0x4a, 0x4a, 0x4a, 0x48, 0x4a, 0xba, 0x18, 0x7d, 0x01, 0x01, 0x18, 0x71,
+  0x36, 0x90, 0x02, 0xa9, 0xff, 0xa8, 0x68, 0x68, 0xaa, 0x98, 0x60,
+]
+
+test('faster-runners hooks both runner-movement routines to our speed helper in free bank 7 space', () => {
+  expect(byId('faster-runners').label).toBe('Faster runners')
+  expect(byId('faster-runners').patches).toEqual([
+    { offset: 0xd156, bytes: [0x20, 0xc4, 0xee, 0xea] }, // bank 6 $D146: JSR $EEC4; NOP
+    { offset: 0xd16a, bytes: [0x20, 0xc4, 0xee, 0x49, 0xff, 0xa0, 0x07, 0x38, 0x71, 0x36, 0xea] }, // bank 6 $D15A
+    { offset: 0xeed4, bytes: RUNNER_HELPER }, // bank 7 $EEC4
+  ])
+})
+
+test('faster-runners comes after throw-arc and touches only its own bytes', () => {
+  const ids = FIXES.map((f) => f.id)
+  expect(ids.indexOf('faster-runners')).toBe(ids.indexOf('throw-arc') + 1)
+  const rom = new Uint8Array(0x18010).fill(0x5a)
+  const out = applyPatches(rom, byId('faster-runners').patches)
+  const changed = [...out.keys()].filter((i) => out[i] !== rom[i])
+  const span = (from, n) => Array.from({ length: n }, (_, i) => from + i)
+  expect(changed).toEqual([...span(0xd156, 4), ...span(0xd16a, 11), ...span(0xeed4, RUNNER_HELPER.length)])
+})
+
+// Run the helper on a tiny 6502 subset to check the arithmetic: speed x 19/16 (s + s/8 + s/16), 0xFF when it
+// would reach 0x100, X preserved.
+function runHelper(speed, x = 0x37) {
+  const mem = new Uint8Array(0x10000)
+  mem.set(RUNNER_HELPER, 0xeec4)
+  mem[0x36] = 0x00; mem[0x37] = 0x04; mem[0x0409] = speed
+  let a = 0, y = 0, sp = 0xfd, c = 0, pc = 0xeec4
+  const push = (v) => { mem[0x100 + sp] = v; sp-- }
+  const pull = () => { sp++; return mem[0x100 + sp] }
+  const ind = () => mem[(mem[mem[pc + 1]] | (mem[mem[pc + 1] + 1] << 8)) + y]
+  const adc = (v) => { const r = a + v + c; c = r > 255 ? 1 : 0; a = r & 255 }
+  for (let n = 0; n < 100; n++) {
+    const op = mem[pc]
+    if (op === 0x60) return { a, x }
+    switch (op) {
+      case 0x8a: a = x; pc += 1; break
+      case 0x48: push(a); pc += 1; break
+      case 0xa0: y = mem[pc + 1]; pc += 2; break
+      case 0xb1: a = ind(); pc += 2; break
+      case 0x4a: c = a & 1; a >>= 1; pc += 1; break
+      case 0xba: x = sp; pc += 1; break
+      case 0x18: c = 0; pc += 1; break
+      case 0x7d: adc(mem[(mem[pc + 1] | (mem[pc + 2] << 8)) + x]); pc += 3; break
+      case 0x71: adc(ind()); pc += 2; break
+      case 0x90: pc += 2 + (c ? 0 : mem[pc + 1]); break
+      case 0xa9: a = mem[pc + 1]; pc += 2; break
+      case 0xa8: y = a; pc += 1; break
+      case 0x68: a = pull(); pc += 1; break
+      case 0xaa: x = a; pc += 1; break
+      case 0x98: a = y; pc += 1; break
+      default: throw new Error('unexpected opcode ' + op.toString(16))
+    }
+  }
+  throw new Error('no RTS')
+}
+
+test('the runner speed helper returns speed x 1.1875, capped at 0xFF, and keeps X', () => {
+  for (const s of [0x76, 0x7a, 0x80, 0x8c, 0x94]) {
+    const { a, x } = runHelper(s)
+    expect(a).toBe(s + (s >> 3) + (s >> 4))
+    expect(x).toBe(0x37)
+  }
+  expect(runHelper(0x80).a).toBe(0x98)
+  expect(runHelper(0xff).a).toBe(0xff)
+  expect(runHelper(0xd8).a).toBe(0xff)
+})
+
+test('no two fixes patch the same byte', () => {
+  const seen = new Map()
+  for (const f of FIXES) {
+    for (const p of f.patches) {
+      for (let i = 0; i < p.bytes.length; i++) {
+        const at = p.offset + i
+        expect(seen.get(at), `0x${at.toString(16)} patched by ${seen.get(at)} and ${f.id}`).toBeUndefined()
+        seen.set(at, f.id)
+      }
+    }
+  }
+})

@@ -396,6 +396,84 @@ catcher was moved out of the way.
   were caught in the air.
 - No throw flew over its receiver, and the game played on normally into the 9th inning.
 
+**E6 faster runners (owner feedback)**: "We might need to increase runner speed to account for stronger throws,
+without changing baserunning decision logic significantly."
+
+*Where runner speed comes from.*
+- **Per player.** Byte 13 of each hitter's player record is a run-speed rating (0x76-0x94 for hitters). The batter's
+  record is copied to `$0620+` / `$0630+` (batting side by `$0115`); `$062D` held the leadoff hitter's byte 13 live.
+- **Batter:** 6:`D0FF` copies `$062D,X` into the batter record `+9`.
+- **Runners:** 5:`8BDF` copies `$062D` into `$B6` as the batter reaches base, and the next bytes `$B7`/`$B8` follow
+  the runners along. 6:`D8CB` reloads each runner's `+9` from `$B6,X` before every pitch.
+- **Movement:** 6:`D146` (forward) and 6:`D15A` (back to a base) add or subtract `+9` / 256 to H every frame. The
+  base paths are in H (U is worked out from H). Home -> first is 112 H.
+- **Lead-off:** 6:`D8D7` sets it from the rating (3/16 of it). The "stop at the lead spot" checks compare H with fixed
+  values, so a runner must never step more than 1 px a frame (speed below 0x100).
+- **Special case:** some runners (home-run trot / leaving the field) get `+9` = 0xFF (written from bank 1, 1:`8A10`).
+
+*Decision logic.*
+- Computer runners (bank 1 `$85F9`-`$8678`) go or hold from runner state, ball state, who has the ball, the throw
+  target `$0184`, outs `$011E` and fixed H positions. Nothing compares runner speed with throw time.
+- The computer's choice of base to throw to (1:`8A58`-`8C9A`) uses only which bases are occupied.
+- The only decision that reads a speed: the computer steals (50%) with a runner on first only when his rating `$B6`
+  is 0x90 or more (1:`8113`).
+- So scaling the rating where it is loaded would turn every hitter into a base stealer and lengthen lead-offs.
+  Scaling only inside the two movement routines leaves every decision input unchanged.
+
+*Measurements (throw-arc on, WATCH mode, about 12 minutes).*
+- **Margin** = frames the runner still needed when the ball was caught at the base (positive = out).
+- **Old throws** = flight x 1.5 (2.0 -> 3.0 px/frame).
+- **k needed** = the runner speed-up that gives back the margin of the old throws with the old speed. Runner speed is
+  constant, so time scales as 1/k.
+
+| Play | Rating | Flight | Old throws | New throws | x1.1875 | x1.25 | k needed |
+|---|---|---|---|---|---|---|---|
+| Outfield -> home, runner from 3B | 0x78 | 135 | -62 (safe) | +5 (out) | -31 | -41 | 1.41 |
+| Throw to 2B, runner from 1B | 0x7A | 62 | -30 (safe) | +1 (out) | -29 | -37 | 1.20 |
+| Throw home, runner from 3B | 0x78 | 106 | 59 | 112 | 76 | 66 | 1.30 |
+| Short infield throws -> 1B (4 plays) | 0x78-0x8C | 29-40 | 80-104 | 94-123 | 62-88 | 53-79 | 1.08-1.12 |
+| SS/3B -> 1B (2 plays, run with x1.25 poked into RAM) | 0x7A-0x7C | 61-63 | 76-82 | about 107 | | 61-66 | 1.15-1.16 |
+
+- Grounders at first are not close plays even with the old throws: outs by 1.5 s or more.
+- The plays the faster throws really changed are long throws (outfield, steals). The model puts a catcher -> 2B steal
+  at k about 1.31: the throw saves about 43 frames on a run of about 180 from the lead.
+- No single factor fits every play. x1.1875 (+3/16) was chosen (owner approved): infield outs stay comfortable, long
+  throws and steals get back about half to two-thirds of what they lost.
+
+*Fix* (`src/patches/faster-runners.js`, our own code):
+- A 29-byte helper at bank 7 `$EEC4` (file `0xEED4`) returns the runner's speed (`+9`) x 19/16
+  (speed + speed/8 + speed/16), or 0xFF if that would reach 0x100. So 0xFF stays 0xFF, and the step is never more
+  than 1 px. It keeps X.
+- 6:`D146` now begins with `JSR $EEC4; NOP` (file `0xD156`).
+- 6:`D15A`-`D164` became `JSR $EEC4; EOR #$FF; LDY #7; SEC; ADC ($36),Y; NOP` (file `0xD16A`): fraction minus
+  scaled speed, with the borrow in carry for the game's own high-byte subtract after it.
+- Ratings, lead-offs, the steal check and all decision code are untouched.
+- **Free space check:**
+  - Bank 7 is the last 8 KB PRG bank, which MMC3 always maps at `$E000`, so the JSR is safe from bank 6.
+  - `$EEC4`-`$EFDB` is 280 bytes of 0xFF between a routine's RTS and the reset code.
+  - A scan of every bank found no branch, jump or absolute reference into it that is real code (the hits were data
+    or misaligned bytes).
+  - In-memory test: the rest of the region (`$EEE1`-`$EFDB`) was filled with 00 (BRK) during the verification run
+    below; nothing broke.
+
+*Emulator verification* (throw-arc + faster-runners + BRK fill, WATCH mode, about 5 minutes, into the 2nd inning,
+both teams scoring):
+- **Measured runner speed = the formula on every run:** 0x76 -> 140, 0x78 -> 142, 0x7A -> 144, 0x7C -> 146,
+  0x7E -> 148, 0x80 -> 152, 0x82 -> 154, 0x8A -> 163, 0x8C -> 165 (1/256 H per frame). Thousands of 10-frame
+  windows, on all four base paths.
+- **Runners going back** (2B -> 1B, 3B -> 2B, home -> 3B) moved at the same scaled speeds.
+- **0xFF runners** (home-run trot) still move at exactly 1 px/frame.
+- **No stuck runners.** The only pauses in a running state were runners holding at the lead spot during fly balls,
+  and runners frozen when the third out ended the inning, as the game does anyway.
+- **Margins** at the base with the fix, against old throws with old speed:
+
+| Play | Now | Old throws, old speed |
+|---|---|---|
+| SS/3B -> 1B | 51, 69 | 49, 71 |
+| Infield -> 1B | 2 | 18 |
+| Throws home | 69, 31 | 80, 34 |
+| Long outfield throw home (flight 137) | 9 (out) | -28 (safe) |
+
 ## Fixability
 
 | Problem | Cause | What a fix would change | Effort | Risk |
