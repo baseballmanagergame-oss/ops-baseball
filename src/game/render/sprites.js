@@ -145,12 +145,12 @@ export function batterSprite(u, pose) {
 export const PITCHER_POSES = ['set', 'rock', 'kick', 'stride', 'release', 'follow', 'ready']
 export const PITCHER_SCALE = 0.9
 export const PITCHER_ANCHOR = { x: 18 * PITCHER_SCALE, y: 40 * PITCHER_SCALE }
-// Each pitcher gets a face from his name: brows, eyes, and maybe a moustache or beard. Scowls on the mound.
+// Each pitcher gets a face from his name: brows, eyes, and maybe a moustache or beard.
 export function faceOf(name = '') {
   let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0
   return { hair: h % 3, brow: (h >> 2) % 2, tache: (h >> 3) % 3 === 0, beard: (h >> 5) % 5 === 0, dark: (h >> 7) % 4 === 0 }
 }
-const HAIR = [rgb('#3a2414'), rgb('#141414'), rgb('#9a5a20')]
+const HAIR = [rgb('#6a4424'), rgb('#4a3020'), rgb('#a8682c')]   // browns, never black: black features ran together into a ring
 const BALL_W = rgb('#ffffff')
 export function pitcherSprite(u, pose, face = faceOf()) {
   return shapeSprite(37, 42, (d0) => {
@@ -193,11 +193,9 @@ export function pitcherSprite(u, pose, face = faceOf()) {
     }
     const skin = face.dark ? SKIN_D : SKIN, y = hy - 8, X = hx
     d.ell(X, 8 + y, 4, 4.3, skin); d.ell(X, 5 + y, 4.6, 2.6, u.cap); d.rect(X - 4, 6 + y, X + 4, 6 + y, u.cap)   // head and cap
-    d.px(X - 4, 8 + y, HAIR[face.hair]); d.px(X + 3, 8 + y, HAIR[face.hair])                                        // sideburns
-    d.rect(X - 3, 7 + y, X - 1, 7 + y, HAIR[face.hair]); d.rect(X + 1, 7 + y, X + 2, 7 + y, HAIR[face.hair])          // brows
-    if (face.brow) { d.px(X - 1, 8 + y, HAIR[face.hair]); d.px(X + 1, 8 + y, HAIR[face.hair]) }                       // scowl
+    d.rect(X - 3, 7 + y, X - 2, 7 + y, HAIR[face.hair]); d.rect(X + 1, 7 + y, X + 2, 7 + y, HAIR[face.hair])          // brows, with a gap
     d.px(X - 2, 8 + y, OUTLINE); d.px(X + 1, 8 + y, OUTLINE)                                                          // eyes
-    if (face.tache) d.rect(X - 2, 10 + y, X + 1, 10 + y, HAIR[face.hair])
+    if (face.tache) d.rect(X - 1, 10 + y, X, 10 + y, HAIR[face.hair])
     if (face.beard) { d.rect(X - 3, 10 + y, X + 2, 11 + y, HAIR[face.hair]); d.px(X - 1, 10 + y, skin) }
     else d.rect(X - 1, 11 + y, X, 11 + y, SKIN_D)                                                                     // mouth
   }, PITCHER_SCALE)
