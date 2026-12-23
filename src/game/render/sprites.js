@@ -7,7 +7,7 @@ const SKIN = rgb('#fcbc8c'), SKIN_D = rgb('#d88c58'), SHOE = rgb('#202020'), BEL
 const BAT = rgb('#e0a850'), BAT_D = rgb('#a06820'), LABEL = rgb('#c08638'), GLOVE = rgb('#6a4420'), GEAR = rgb('#9a9aa8')
 
 // Shapes are drawn on a w x h design grid; `scale` enlarges the result (outline stays 1 pixel).
-export function shapeSprite(w, h, draw, scale = 1) {
+export function shapeSprite(w, h, draw, scale = 1, outline = true) {
   const W = Math.ceil(w * scale), H = Math.ceil(h * scale), k = scale
   const g = new Uint32Array(W * H)
   const set = (x, y, c) => { x = Math.floor(x); y = Math.floor(y); if (x >= 0 && y >= 0 && x < W && y < H) g[y * W + x] = c }
@@ -33,7 +33,7 @@ export function shapeSprite(w, h, draw, scale = 1) {
   }
   draw(d)
   const out = new Uint32Array(g)
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  if (outline) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     if (g[y * W + x]) continue
     if ((x > 0 && g[y * W + x - 1]) || (x < W - 1 && g[y * W + x + 1]) || (y > 0 && g[(y - 1) * W + x]) || (y < H - 1 && g[(y + 1) * W + x])) out[y * W + x] = OUTLINE
   }
@@ -135,7 +135,7 @@ export function batterSprite(u, pose) {
     d.ell(22, 11, 2, 2.4, u.cap)                                                          // ear flap
     d.rect(16, 14, 20, 14, SKIN_D)
     if (p.batLast) { bat(); d.ell(hx, hy - 0.5, 2.4, 2.1, SKIN); d.ell(hx + 1.6, hy + 1.4, 2.4, 2.1, SKIN) }   // stance: bat over everything but the gripping hands
-  }, BATTER_SCALE)
+  }, BATTER_SCALE, false)   // no outline around the player
 }
 
 // Pitcher facing the camera (right-handed: throwing arm on the screen's left).
@@ -198,7 +198,7 @@ export function pitcherSprite(u, pose, face = faceOf()) {
     if (face.tache) d.rect(X - 1, 10 + y, X, 10 + y, HAIR[face.hair])
     if (face.beard) { d.rect(X - 3, 10 + y, X + 2, 11 + y, HAIR[face.hair]); d.px(X - 1, 10 + y, skin) }
     else d.rect(X - 1, 11 + y, X, 11 + y, SKIN_D)                                                                     // mouth
-  }, PITCHER_SCALE)
+  }, PITCHER_SCALE, false)
 }
 
 // Catcher crouched, seen from behind (mostly below the bottom edge: only the helmet and back show).
@@ -209,5 +209,5 @@ export function catcherSprite(u) {
     d.ell(12, 10, 9, 5, GEAR); d.ell(12, 10, 7.5, 4, u.jersey)
     d.ell(12, 4.5, 5.5, 4, u.cap)
     d.ell(4, 14, 3, 2, u.cap); d.ell(20, 14, 3, 2, u.cap)
-  }, CATCHER_SCALE)
+  }, CATCHER_SCALE, false)
 }

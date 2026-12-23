@@ -32,6 +32,7 @@ test('sprites: outlined, mirrored, transparent blit', () => {
   const s = shapeSprite(9, 9, (d) => d.ell(4.5, 4.5, 2.5, 2.5, red))
   expect(s.data[4 * 9 + 4]).toBe(red); expect(s.data[4 * 9 + 1]).toBe(black); expect(s.data[0]).toBe(0)
   const half = shapeSprite(4, 1, (d) => d.px(0, 0, red)); expect(mirror(half).data[3]).toBe(red)
+  expect(shapeSprite(9, 9, (d) => d.ell(4.5, 4.5, 2.5, 2.5, red), 1, false).data[4 * 9 + 1]).toBe(0)   // players are drawn without an outline
   const fb = createFb(9, 9); fb.data.fill(5); blitSprite(fb, s, 0, 0); expect(fb.data[0]).toBe(5); expect(fb.data[4 * 9 + 4]).toBe(red)
   const u = uniform({ colors: { primary: '#0c2340', secondary: '#ffffff' } })
   for (const pose of BATTER_POSES) expect(batterSprite(u, pose).data.some(Boolean)).toBe(true)
