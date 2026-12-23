@@ -28,7 +28,7 @@ test('parseCsv handles quoted fields with commas and doubled quotes, and CRLF', 
   expect(rows).toEqual([{ a: '1', b: '{"x": 1, "y": 2}', c: '3' }])
 })
 test('builds index and team files; skips unplayable and incomplete teams', () => {
-  const index = buildTeams(src, out, { log: () => {} })
+  const index = buildTeams(src, out, { log: () => {}, gbFile: null })
   expect(index.map((t) => t.id)).toEqual(['1927_TSA', '1927_TSB'])
   expect(existsSync(join(out, '1927_OFF.json'))).toBe(false)
   expect(existsSync(join(out, '1927_BAD.json'))).toBe(false)

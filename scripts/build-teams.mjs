@@ -27,7 +27,8 @@ export function parseCsv(text) {
 
 const isPitcherRow = (r) => r.Pos === 'SP' || r.Pos === 'RP' || r.Pos === 'CL'
 
-export function buildTeams(src, out, { log = console.log } = {}) {
+export function buildTeams(src, out, { log = console.log, gbFile = 'data/groundball.json' } = {}) {
+  const gb = gbFile && existsSync(gbFile) ? JSON.parse(readFileSync(gbFile, 'utf8')) : null
   const teams = []
   for (const id of readdirSync(src)) {
     const dir = join(src, id)
@@ -53,7 +54,14 @@ export function buildTeams(src, out, { log = console.log } = {}) {
     const m = t.meta, lg = lgAvg.get(`${m.year}|${m.league}`)
     const hitterRows = t.bat.filter((r) => !isPitcherRow(r))
     const hitters = hitterRows.map((r) => toHitter(r, lg))
-    const pitchers = t.pit.map((r) => toPitcher(r, lg))
+    // Real ground-ball share from Retrosheet play-by-play (scripts/build-groundball.py) replaces the CSV's GB%,
+    // which BaseballSim estimates from K/9. Too few balls in play, or no play-by-play: neutral (league share).
+    const gbYear = gb?.[m.year]
+    const plg = gbYear ? { ...lg, gb: gbYear.lg } : lg
+    const pitchers = t.pit.map((r) => {
+      const c = gbYear?.p[r.BrID], n = c ? c[0] + c[1] : 0
+      return toPitcher({ ...r, 'GB%': n >= 40 ? c[0] / n : gbYear ? gbYear.lg : r['GB%'] }, plg)
+    })
     // Real files can list several players per order_slot (platoons); the first row seen for a slot is the regular.
     const bySlot = new Map()
     for (const r of t.bat) {

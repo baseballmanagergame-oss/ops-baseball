@@ -8,7 +8,7 @@ export const TUNING_SCHEMA = [
   ['windupFrames', 'Windup length (frames)', 6, 120, 1, 70],
   ['curveAccel', 'Curve push per frame (best curve)', 0, 0.03, 0.0005, 0.01],
   ['dropAccel', 'Drop pitch (hold up in flight): downward push per frame, best sinker', 0, 0.05, 0.001, 0.012],
-  ['dropMinSink', 'Drop pitch: pitchers below this sink rating barely drop it', 1, 99, 1, 58],
+  ['dropMinSink', 'Drop pitch: pitchers below this sink rating barely drop it', 1, 99, 1, 70],
   ['curveMaxSpeed', 'Max sideways drift (ft/frame)', 0, 0.2, 0.005, 0.05],
   ['wanderFeet', 'Pitch wander at worst control (ft)', 0, 2, 0.05, 0.7],
   ['pitcherMoveFeet', 'Pitcher side-step range (ft)', 0, 3, 0.1, 1.5],
@@ -42,7 +42,7 @@ export const TUNING_SCHEMA = [
   ['fenceCenter', 'Fence distance to center (ft)', 300, 460, 5, 400],
 ]
 export const DEFAULT_TUNING = Object.freeze(Object.fromEntries(TUNING_SCHEMA.map((r) => [r[0], r[5]])))
-const KEY = 'ops-tuning-v8'
+const KEY = 'ops-tuning-v9'
 
 export function loadTuning(storage = globalThis.localStorage) {
   let saved = {}
