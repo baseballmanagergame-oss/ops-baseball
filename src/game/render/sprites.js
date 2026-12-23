@@ -4,7 +4,7 @@ import { rgb } from './fb.js'
 const OUTLINE = rgb('#000000')
 const STIRRUP = rgb('#f4f4f4')
 const SKIN = rgb('#fcbc8c'), SKIN_D = rgb('#d88c58'), SHOE = rgb('#202020'), BELT = rgb('#202020')
-const BAT = rgb('#e0a850'), BAT_D = rgb('#a06820'), LABEL = rgb('#3a2008'), GLOVE = rgb('#6a4420'), GEAR = rgb('#9a9aa8')
+const BAT = rgb('#e0a850'), BAT_D = rgb('#a06820'), LABEL = rgb('#c08638'), GLOVE = rgb('#6a4420'), GEAR = rgb('#9a9aa8')
 
 // Shapes are drawn on a w x h design grid; `scale` enlarges the result (outline stays 1 pixel).
 export function shapeSprite(w, h, draw, scale = 1) {
@@ -89,9 +89,9 @@ export const BATTER_POSES = Object.keys(POSES)
 export const BATTER_SCALE = 1.3
 export const BATTER_ANCHOR = { x: (12.5 + OX) * BATTER_SCALE, y: 46 * BATTER_SCALE }   // feet, for the right-handed sprite
 
-function armTwoTone(d, sx, sy, hx, hy, u, edged) {
+function armTwoTone(d, sx, sy, hx, hy, u, edged, edge = 4.6) {
   const ex = sx + (hx - sx) * 0.5, ey = sy + (hy - sy) * 0.5
-  if (edged) d.line(sx, sy, hx, hy, 4.6, OUTLINE)
+  if (edged) { d.line(sx, sy, hx, hy, edge, OUTLINE); d.ell(sx, sy, edge / 2 + 0.6, edge / 2 + 0.4, OUTLINE) }
   d.ell(sx, sy, 2.5, 2.3, u.jersey); d.line(sx, sy, ex, ey, 3, u.jersey); d.line(ex, ey, hx, hy, 3, u.sleeve)
 }
 
@@ -158,17 +158,23 @@ export function pitcherSprite(u, pose, face = faceOf()) {
     const d = { ell: (x, y, rx, ry, c) => d0.ell(x, y + OY, rx, ry, c), rect: (x0, y0, x1, y1, c) => d0.rect(x0, y0 + OY, x1, y1 + OY, c),
       line: (x0, y0, x1, y1, w, c) => d0.line(x0, y0 + OY, x1, y1 + OY, w, c), px: (x, y, c) => d0.px(x, y + OY, c) }
     const C = 18
-    const leg = (hx, hy, fx, fy) => { d.line(hx, hy, fx, fy - 1, 3.4, u.pants); d.rect(fx - 1, fy - 4, fx + 1, fy - 2, u.sleeve); d.px(fx, fy - 3, STIRRUP); d.ell(fx + 0.5, fy, 2.6, 1.5, u.cap) }
-    const arm = (sx, sy, hx, hy) => { armTwoTone(d, sx, sy, hx, hy, u, false); d.ell(hx, hy, 1.8, 1.8, SKIN) }
-    const glove = (sx, sy, hx, hy) => { armTwoTone(d, sx, sy, hx, hy, u, false); d.ell(hx, hy, 2.8, 2.4, GLOVE) }
-    const body = (cx, cy, rx = 6, ry = 7) => { d.ell(cx, cy, rx, ry, u.jersey); d.rect(cx - rx + 1, cy + ry - 2, cx + rx - 1, cy + ry - 1, u.trim); d.rect(cx - 1, cy - ry + 2, cx, cy + ry - 3, u.trim) }
+    // Same rules as the batter: every limb has a dark edge so it reads against the body, knickers over
+    // team stirrups, shoes in the cap colour, a narrow visible belt, a glove with its own outline.
+    const leg = (hx, hy, fx, fy) => {
+      d.line(hx, hy, fx, fy - 1, 5.6, OUTLINE); d.line(hx, hy, fx, fy - 1, 3.2, u.pants)
+      const kx = hx + (fx - hx) * 0.7, ky = hy + (fy - hy) * 0.7
+      d.line(kx, ky, fx, fy - 2, 3.2, u.sleeve); d.px(fx, fy - 3, STIRRUP); d.ell(fx + 0.5, fy, 2.6, 1.5, u.cap)
+    }
+    const arm = (sx, sy, hx, hy) => { armTwoTone(d, sx, sy, hx, hy, u, true, 5.6); d.ell(hx, hy, 2.4, 2.4, OUTLINE); d.ell(hx, hy, 1.6, 1.6, SKIN) }
+    const glove = (sx, sy, hx, hy) => { armTwoTone(d, sx, sy, hx, hy, u, true, 5.6); d.ell(hx, hy, 3.6, 3.2, OUTLINE); d.ell(hx, hy, 2.7, 2.3, GLOVE) }
+    const body = (cx, cy, rx = 6, ry = 7) => { d.ell(cx, cy, rx, ry, u.jersey); d.rect(cx - 1, cy - ry + 2, cx - 1, cy + ry - 3, u.trim); d.rect(cx - rx + 2, cy + ry - 2, cx + rx - 2, cy + ry - 2, u.trim); d.px(cx - 1, cy + ry - 2, BELT) }
     let hx = C, hy = 8
     if (pose === 'set') {
-      leg(C - 2, 23, C - 3, 35); leg(C + 2, 23, C + 3, 35); body(C, 17)
-      arm(C - 5, 13, C - 1, 17); glove(C + 5, 13, C + 1, 16)
+      leg(C - 3, 23, C - 4, 35); leg(C + 3, 23, C + 4, 35); body(C, 17)
+      arm(C - 6, 12, C - 2, 18); glove(C + 6, 12, C + 2, 17)
     } else if (pose === 'rock') {                    // hands up over the head
-      leg(C - 2, 23, C - 3, 35); leg(C + 2, 23, C + 3, 35); body(C, 17)
-      arm(C - 5, 12, C - 2, 2); glove(C + 5, 12, C + 1, 2); hy = 8
+      leg(C - 3, 23, C - 4, 35); leg(C + 3, 23, C + 4, 35); body(C, 17)
+      arm(C - 6, 12, C - 3, 1); glove(C + 6, 12, C + 2, 1); hy = 8
     } else if (pose === 'kick') {                    // body turned, glove-side knee up high
       leg(C - 1, 23, C - 2, 35); d.line(C + 2, 22, C + 9, 17, 3.4, u.pants); d.line(C + 9, 17, C + 10, 24, 3.4, u.pants); d.ell(C + 10.5, 25.5, 2.4, 1.4, u.cap)
       body(C - 1, 17, 5, 7); arm(C - 5, 13, C, 15); glove(C + 3, 13, C + 1, 14); hx = C - 1
