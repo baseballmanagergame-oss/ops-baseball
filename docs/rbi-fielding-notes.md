@@ -498,3 +498,201 @@ both teams scoring):
 - Instead of fully independent fielders: an assisted control like modern games. The game picks the fielder who should
   play the ball, the human controls only that fielder, and the others move on their own to their positions or bases.
   Planned last, after its own short investigation.
+
+## Ratings fix design (Task 7)
+
+Goal (owner): every fielder plays with his own run speed, arm and error tendency instead of one value per
+position. First data: R.B.I.'s own rosters, rated from BaseballSim's real fielding numbers for those player-seasons.
+Later the same ROM tables are filled from the team patch (any team-season). Design only; no fix code yet.
+
+Evidence below comes from the disassembler (terminal only) and one WATCH-mode session with the current throw-arc and
+faster-runners bytes plus a BRK fill of the proposed free space (about 9 minutes of play, see 5). Port 5191 was
+already taken by another server, so this session ran its own Vite on 5194.
+
+### 1. Where +9 / +A are set, and the hook point
+
+- **Only writer for fielders:** 6:`D973` (fielder state 0, "reset to start spot"). It picks the position-table row
+  (row = code - 5; P with `$BA`, 1B with `$B3`, 2B with `$BA` use the alternate rows 9-11), writes U/H, clears the
+  fractions, then `+9` from `$D9FF,X` (6:`D9D8`-`D9DD`) and `+A` from `$DA00,X` (6:`D9DF`-`D9E4`), with X = row x 6. It
+  ends with `JMP $DA43`, which hands out the job for this play (chase / cover / stay) in the same frame. A byte-pattern
+  scan of every bank found no other store to a fielder's `+9`; the other `+A` stores (6:`D069`-`D96E`) are all in the
+  runner routines (records `$0400`-`$0430`), where `+A` means something else.
+- **When it runs (live):** fielder records are made once and then sent back to state 0 for every play: at contact
+  for the seven fielders (the first frame of a batted ball already shows them in states 2/8/0xA/...) and before every
+  pitch for the catcher. Watched over 20+ plays: each new play started with the table values again even after we had
+  poked other values into the previous play. `$0115` (batting side) does not change during a play, so the reset always
+  sees the right fielding team.
+- **Readers:** `+9` is read when a chaser starts or changes direction (6:`DAC9` -> 6:`DB8D`, 6:`DBBD` -> 6:`DB8F`) and by
+  the cover-a-base states (6:`DC10`, `DC5E`, `DC7E`, `DCBE`). `+A` is read only by the throw (6:`CEC4`, from the fielder
+  holding the ball, `$62/$63`). So values written at reset reach every later use.
+- **Override test (live, RAM pokes):** on the first frame of each batted ball we set every fielder's `+9` = 0xA0 and
+  `+A` = 0x38. The velocity table then held magnitude 160 (= 0xA0) on all 600 samples taken after the first play (128 /
+  144 before), and every throw left at 0x380 (3.5 px/frame) and was caught in the air at 5-9 px. So writing per-player
+  values right after the reset works for both speed and arm.
+- **Hook:** replace the 14 bytes at 6:`D9D8`-`D9E5` (file `0xD9E8`-`0xD9F5`) with `JSR RATE` + 11 NOPs (or
+  `JSR RATE; JMP $D9E6` + filler). RATE first does exactly what the replaced bytes did (table values into `+9`/`+A`,
+  X still = row x 6), then looks up the player and adds his deltas. Nothing after 6:`D9E6` uses X; `$23` is already
+  scratch here (6:`D9AD`).
+
+**Which roster slot plays each position.** The game has no position data at all: the 16-byte player records hold
+name, hand, batting values and run speed only, no ROM table maps batting order to positions (a scan for
+permutation tables found none), and the fielders on screen are anonymous. What the game does have is `$0640`/`$0650`
+(batting-order spot 1-9 per roster slot, moved to the new player on a pinch hitter or pitching change). So the design
+supplies the missing piece as our own data: per team, **which batting spot plays C, 1B, 2B, 3B, SS, LF, CF, RF**
+(8 bytes). The pitcher is always spot 9 (R.B.I. has no DH; a pinch hitter for the pitcher is followed by a new pitcher
+who takes spot 9). A pinch hitter inherits the spot, and so the position, of the man he replaced, which matches how
+the game already treats him. Lookup for a fielder record:
+
+1. p = code - 5 (0 = P ... 8 = RF; codes 5-13 only).
+2. Fielding team = `$0117` if `$0115` = 0, else `$0116` (as the error code at 6:`DDDE` does). Lineup base =
+   `$0640 + ($0115 XOR $10)`.
+3. Spot = 9 for p = 0, else POSMAP[team x 8 + p - 1].
+4. Scan the 16 lineup bytes for that spot -> roster slot s. Not found (should not happen) -> keep the table values.
+5. Index i = team x 16 + s (0-159) into the rating tables.
+
+Live check: the Ca vs Dt game showed `$0640` = spots 1-8 on slots 0-7 and 9 on slot 15, `$0650` = 1-8 on slots 0-7 and 9
+on slot 12, `$0116`/`$0117` = 0/2.
+
+### 2. Errors
+
+- The only error the game has is the drop at 6:`DDEC`: when a fielder takes a **batted ball still in ball state 3**
+  (not yet bounced) and `$BA`/`$BB` are clear, a random byte (7:`EE67`) is compared with the fielding team's byte at
+  `$DA82,X` (file `0xDA92`, X = team 0-9); lower = drop (fielder state 0x10, 48-frame stumble, ball state 14). Ball state 3
+  includes grounders that have not taken a real bounce (most rollers, see E4), so it covers flies, liners and many
+  grounders, but never a thrown ball.
+- **Team order** (settles the Task 5 open question): the index is the team number, so `0xDA92 + n` belongs to team n
+  in team-select order: Ca 10, Bo 7, Dt 12, Mn 10, Ho 8, NY 11, SL 11, SF 9, Am 6, Na 4 (out of 256: 1.6%-4.7%).
+- No throwing errors and no fumbled grounders after a bounce exist: the other random calls (6:`C7F1`, `C90D`-`C95E`,
+  5:`9924`, 7:`F04C`, 7:`F594`) are batted-ball direction, launch jitter, pitching and RNG churn. Adding throwing errors
+  would be new game behaviour, not a rating; left out.
+- Two drops were seen early in the session (Dt fielding, team value 12).
+- **Hook:** replace `CMP $DA82,X` at 6:`DDEF` (3 bytes, file `0xDDFF`) with `JSR ERRCHK`. ERRCHK: push the random
+  byte and X; threshold = `$DA82,X` (team default) into `$24`; run the lookup; if the player's error byte is non-zero
+  it replaces the threshold; pull X and the random byte; `CMP $24`; RTS (carry is the answer, exactly as before; `$23`/
+  `$24` are already scratch in this routine at 6:`DD84`/`DDA3`).
+
+### 3. Values
+
+BaseballSim per-player ratings (`batting.csv`, 1986-87 regulars): `Speed` (20-99, 70 = average), and per position
+dictionaries `Range`, `Arm`, `Fielding` (20-99, 70 = average for range and fielding, about 15 per standard
+deviation by construction). Arm scales differ by position: outfield median 50 (assists-based), catchers about 72
+(CS%), 1B and 3B are capped at 70. A value of exactly 35 is BaseballSim's placeholder for a position the player did not
+really play. Pitchers have no fielding ratings (`pitching.csv`).
+
+Store **signed deltas** from the position default, not absolute bytes, so that the same player value works at any
+position (pinch hitters, alternate rows) and 0 means "unchanged":
+
+- **Run speed:** z = 0.7 x zRange + 0.3 x zSpeed, where zRange = (Range[pos] - 70) / 15 and zSpeed = (Speed - 70) / 15,
+  clamped to -2..+2. Delta = round(8 x z), so -16..+16 / 256 px per frame: infield 0x70-0x90 (0.44-0.56, -12.5% to
+  +12.5%), outfield 0x80-0xA0 (-11% to +11%). The game's move code takes any 8-bit speed (16-bit maths in 7:`E619`).
+- **Arm:** z = (Arm[pos] - mean[pos]) / sd[pos], with mean and sd per position over the same league-season pool
+  (because the scales differ), clamped to -2..+2. Delta = round(4 x z), so -8..+8 / 16 px per frame: infield and
+  catcher 0x28-0x38 (2.5-3.5 px/frame), outfield 0x24-0x34 (2.25-3.25). With the quick-release bonus the fastest throw
+  is 4.0.
+- **Error:** z = (Fielding[pos] - 70) / 15; byte = clamp(round(8 x 1.6^(-z)), 3, 20) out of 256 (8 = 3.1% is about the
+  current team average; best fielders 1.2%, worst 7.8%). 0 = use the team byte.
+- **No real data** (pitchers; a player whose only rating at his R.B.I. position is the 35 placeholder, e.g. a DH
+  forced to play the field): speed delta from Speed alone (zSpeed x 8 x 0.5), arm 0, error 0 (team value). Open
+  question for the owner whether such out-of-position players should get a penalty instead.
+
+**Arc routine across the range (E5).** The launch dZ comes from how many times the actual speed (`$0138/9`) fits in the
+distance, so the arrival height does not depend on the speed. The only speed effect is the 0x3F-count cap: at 2.25
+px/frame the longest infield throw (1B <-> 3B, about 120 distance units) needs about 53 counts, under the cap, so all
+infield throws still arrive in the air; long outfield throws from weak arms reach the cap sooner and arrive on one hop
+(as deep CF does today, and as in real baseball). The catch window was fine at 3.5 px/frame (test above: caught at 5-9
+px); 4.0 (best arm plus bonus) should be checked in the implementation test.
+
+**E6 runner helper.** It is called only from the runner movement routines 6:`D146`/`D15A` and reads runner records;
+fielder `+9` never passes through it, and the ratings change nothing in the runner bytes (`$B6`-`$B8`, `$062D`).
+
+### 4. Matching R.B.I.'s rosters to BaseballSim
+
+Read locally from the ROM (terminal only; nothing copied): the 16 names per team are 6-letter abbreviations, often
+without vowels, plus initials for some. Matched by first letter + letter subsequence of the surname, limited to the
+right franchise (or league for the all-stars), then the season chosen by which year's roster explains the whole team:
+
+| Slot | Team | Season | Notes |
+|---|---|---|---|
+| 0 | Ca | 1986 CAL | 5 players only on the 1986 roster |
+| 1 | Bo | 1986 BOS | one bench player exists only in 1987 (use his 1987 season) |
+| 2 | Dt | 1987 DET | |
+| 3 | Mn | 1987 MIN | |
+| 4 | Ho | 1986 HOU | both years fit; 1986 has the fuller seasons of the bench |
+| 5 | NY | 1986 NYN (Mets) | |
+| 6 | SL | 1987 SLN | |
+| 7 | SF | 1987 SFN | |
+| 8 | Am | 1987 AL all-stars (various teams) | |
+| 9 | Na | 1987 NL all-stars (various teams) | |
+
+Every one of the 160 slots matched one player (a few names needed the franchise or league to separate two
+candidates; one all-star needed a manual pick). Starter positions come from an assignment over the 8 starters that
+prefers each player's BaseballSim primary position, then any position he has a rating for; every team gets a full C-RF
+set. Forced choices: Bo's and Am's DH-type hitters go to the open outfield spot (Bo CF, Am RF), Am's 3B is a 1987 1B who
+had played 3B, and two left fielders move to RF/CF where the team had two.
+
+The committed data (in the fix, not here) will be our own: a JSON mapping `team slot -> roster slot -> BaseballSim
+playerID + season`, the 8-byte position map per team, and the computed bytes. A test fixture may list players by ID;
+no names or bytes from the ROM.
+
+### 5. Space
+
+- Bank 6 has no free space. Bank 7 (always mapped at `$E000`, so reachable from bank 6 whatever is in `$8000`/`$A000`)
+  has two runs of 0xFF: `$EEE1`-`$EFDB` (251 bytes, after the E6 helper) and **`$FDF0`-`$FFF9` (522 bytes)**, just
+  before the vectors (`$FFFA`: NMI `$F05B`, reset/IRQ `$F000`).
+- Reference scan (every bank, every instruction whose operand falls in either range): 20 hits, all in data, none real
+  code: jump-table bytes at 7:`F4BE`, an inline text string after `JSR $F40F` at 5:`962F`, misaligned bytes in data in
+  banks 0 and 4 (including one on the `$FFFE` vector), data at 7:`FBEB`, and the 8 bank-0 hits on `$EEEC` already noted in E6.
+- In-memory test: both ranges filled with 00 (BRK) together with the throw-arc and faster-runners bytes, about 9
+  minutes of WATCH play (about 33,000 frames, Ca vs Dt into the bottom of the 3rd: about 40 balls in play, about 20
+  throws, two drops, four half-inning changes): no crash, no hang. (E6 had already run `$EEE1`-`$EFDB` filled.)
+
+Layout (520 bytes of tables + about 130 bytes of code):
+
+| Bank 7 | File | Size | Content |
+|---|---|---|---|
+| `$FDF0`-`$FE8F` | `0xFE00` | 160 | SPEED delta, signed, index team x 16 + slot |
+| `$FE90`-`$FF2F` | `0xFEA0` | 160 | ARM delta, signed |
+| `$FF30`-`$FFCF` | `0xFF40` | 160 | ERROR byte, 0 = team value |
+| `$FFD0`-`$FFF9` | | 42 | spare |
+| `$EEE1`-`$EF30` | `0xEEF1` | 80 | POSMAP: per team, batting spot (1-8) of C, 1B, 2B, 3B, SS, LF, CF, RF |
+| `$EF31`-`$EFDB` | `0xEF41` | up to 171 | code: FIND (about 55 bytes), RATE (about 35), ERRCHK (about 25) |
+
+Speed and arm deltas are added to the table value with a clamp (speed 0x40-0xF0, arm 0x20-0x40) so a bad byte can never
+make a fielder stop or a throw too fast to catch.
+
+### 6. Scope
+
+The hook writes only `+9`/`+A` of fielder records and changes one comparison threshold. Computer and human fielders go
+through the same reset and the same catch code, so both get their ratings. The computer's fielding AI picks fielders
+by distance only (1:`A80F`), and nothing in the baserunning or throw-choice logic reads fielder speed or arm (E6), so
+no decision logic changes. The R.B.I. batting values and runner speeds are untouched.
+
+### How the app fills it
+
+- New fix `src/patches/defense-ratings.js` (switchable, CRC-gated like the others): the code patches (hook at
+  `0xD9E8`, `0xDDFF`, routines at `0xEF41`) plus table patches built from data.
+- R.B.I. rosters: `data/rbi-ratings.json` (built offline from BaseballSim by a script, as `scripts/build-teams.mjs`
+  does): per team slot, the season, the 16 playerIDs, the position map and the three byte arrays.
+- Team patch (later): the same builder runs on whatever team-season the app writes into a slot: position map from the
+  lineup it builds (it already knows each starter's `Pos`), deltas from the same formulas. Only the table bytes change.
+
+### Test plan
+
+- Unit (vitest): formulas (z clamps, rounding, byte ranges, 35 placeholder rule, pitchers -> 0); every team has a full
+  position map with distinct spots 1-8; tables are 160 bytes each; patches stay inside the reserved ranges and the
+  hook bytes; the code assembles to the documented size and leaves `$FFFA`+ alone.
+- Emulator, WATCH mode, with all three fixes: after each batted ball, `+9`/`+A` of every fielder = table value + his
+  delta (computed in the page from `$0640`/`$0650`, `$0115`-`$0117` and the JSON); after a pinch hitter or pitching change
+  the new player's values appear on the next play; both half-innings; throw speed `$0138` = arm x 16 (+ bonus); all
+  infield throws still caught in the air (including the 0x38 + bonus = 4.0 case); with one player's error byte poked to
+  0xFF, every state-3 catch by him is a drop and nobody else's.
+- Owner phone sign-off: feel of fast vs slow outfielders and strong catcher arms on steals.
+
+### Risks
+
+- Balance: faster fielders and stronger arms make the defence better on average only if the deltas are skewed;
+  centring on each position's league mean keeps the average where it is now.
+- Position map is our invention; a wrong map only changes which ratings a fielder gets, never breaks play.
+- Bank 7 space near the vectors: a later fix that needs space must use the spare 42 bytes or a swappable bank.
+- Per-player errors use the fielding-percentage rating, which mixes range and hands; a quick-to-the-ball fielder with
+  many chances can look worse than he was.
