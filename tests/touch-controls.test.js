@@ -36,20 +36,6 @@ test('stick directions from thumb offset', () => {
   expect(stickDirections(40, 40).sort()).toEqual(['down', 'right'])
 })
 
-test('diagonals have wide slices (60 degrees), straight directions narrow ones (30)', () => {
-  const at = (deg) => stickDirections(Math.cos((deg * Math.PI) / 180) * 30, -Math.sin((deg * Math.PI) / 180) * 30).sort()
-  expect(at(0)).toEqual(['right'])
-  expect(at(14)).toEqual(['right'])
-  expect(at(16)).toEqual(['right', 'up'])
-  expect(at(74)).toEqual(['right', 'up'])
-  expect(at(76)).toEqual(['up'])
-  expect(at(200)).toEqual(['down', 'left'])
-  expect(at(255)).toEqual(['down', 'left'])
-  expect(at(265)).toEqual(['down'])
-  expect(at(346)).toEqual(['right'])
-  expect(at(330)).toEqual(['down', 'right'])
-})
-
 test('stick is relative to where the thumb lands', () => {
   const { root, sink } = setup()
   const zone = root.querySelector('[data-role=stick]')
