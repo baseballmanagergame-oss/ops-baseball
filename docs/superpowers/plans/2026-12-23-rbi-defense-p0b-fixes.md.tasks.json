@@ -68,7 +68,7 @@
     {
       "id": 7,
       "subject": "Task 8: Investigate assisted fielder control (research)",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         6
       ],
@@ -84,5 +84,5 @@
       "description": "**Goal:** Turn Tasks 7–8 into the implementation plan for defensive ratings and assisted control.\n\n**Files:**\n- Create: `docs/superpowers/plans/2026-12-<dd>-rbi-defense-p0b2-ratings-assist.md` and its `.tasks.json`\n\n**Acceptance Criteria:**\n- [ ] Written with `superpowers-extended-cc:writing-plans` from the two new note sections.\n- [ ] Ratings and assisted control are each a switchable fix in `src/patches/` (registered in `FIXES`, gated by the CRC), with unit tests and their own owner phone sign-off task.\n- [ ] Ratings source for R.B.I.'s own rosters stated (e.g. BaseballSim ratings matched by player and season, or neutral defaults), ready to carry into the team patch later.\n\n**Verify:** the plan file exists with a `requiresUserVerification: true` task per fix.\n\n```json:metadata\n{\"files\": [\"docs/superpowers/plans/\"], \"verifyCommand\": \"\", \"acceptanceCriteria\": [\"plan written via writing-plans\", \"each fix switchable, CRC-gated, unit-tested\", \"owner sign-off task per fix\", \"ratings source stated\"], \"requiresUserVerification\": false}\n```"
     }
   ],
-  "lastUpdated": "2026-12-24T20:10:10.816Z"
+  "lastUpdated": "2026-12-24T20:26:57.772Z"
 }
