@@ -944,3 +944,16 @@ spare. The game clears or never touches them, so our code must initialise them a
 
 Order: A, then D (so the owner can feel A on the phone), then B, E, C. Before starting: settle the bank-7 layout with the
 ratings fix (section 6).
+
+## Owner decisions: assisted control (2026-12-24)
+
+- Non-controlled fielders never stand frozen. Step 1 includes: outfielders back up the play, then drift
+  back; other chasing infielders return to their start spots. Infielders taking over uncovered bases
+  stays a later, separate step (force-out / double-play risk).
+- Build order: (1) pick + only the picked fielder follows the pad, others back up / return;
+  (2) intercept pick with lead; (3) B switches to the next-best fielder; (4) infielders cover
+  uncovered bases. Each its own switch and phone sign-off.
+- No controlled-fielder marker (step D dropped).
+- B is the switch button; A stays reserved.
+- Placement: assisted-control code and the ratings code/tables both go in empty bank 3, reached
+  through a small bank-7 trampoline, so bank 7 $EEE1-$EFDB is not over-booked.
