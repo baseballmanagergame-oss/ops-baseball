@@ -705,3 +705,242 @@ and 2.25 outfield (0x24). The E5 routine keeps arrival height independent of spe
 air, with higher arcs (the model put 95% of infield throws in the air at 2.0 and 100% at 2.5). Close plays now
 favour runners more than the E6 balance. The ratings fix (Task 7 design) centres on these defaults; its weakest
 arms need a floor (about 2.0 infield) so throws don't become rainbows.
+
+## Assisted fielder control design (Task 8)
+
+Owner request: "a system similar to more modern games where it assists by identifying which fielder should be in
+control then you control that fielder might be ideal." Design only; no fix code yet. Evidence comes from the
+disassembler (terminal only) and one WATCH-mode session (own Vite on port 5196, shipped throw-arc + faster-runners
+bytes plus the experiment bytes below, about 17,000 frames over two page loads, both half-innings, about 30 batted balls).
+
+### 1. How control works today (verified in code)
+
+- **Fielder states** (record `+1`, jump table 6:`DA9F`, 18 entries): 0 reset (6:`D973`), 1 hand out this play's job
+  (6:`DA43`), 2 start chasing (6:`DAC3`: sets state 3, computes the diagonal velocity entry with 6:`DB8D`), 3 chase
+  (6:`DACC`), 4/5 has the ball (6:`DE7F`/`DE8B`), 6/7 a short animation state (6:`DEBD`/`DEF1`, counts `+B` down and
+  then goes back to the state kept in `+D`), 8/A/C/E start covering 1st/2nd/3rd/home (aim at the base with 7:`E5AB`..
+  `E5B7` + 7:`E809`, exact angle, then the velocity entry), 9/B/D/F run to that base and wait there (receive throws,
+  hand over to state 4 when the fielder there gets the ball), 0x10/0x11 error stumble (ends in state 2: back to chasing).
+- **Job at contact** (6:`DA43`): codes 11-13 (outfielders) always get state 2; codes 5-10 (P, C, 1B, 2B, 3B, SS) take
+  their job from `$0092 + code - 5` (filled by 7:`EA33` from the zone table): 0 = chase, 1-4 = cover that base,
+  negative = stay put. Observed: every normal play had the pitcher, one infielder and the three outfielders chasing,
+  the other three infielders covering 1st/2nd/3rd (bunts and special plays use the 7th row).
+- **The one place a chaser reads the pad**: 6:`DACC` loads `$0128` (3-byte `LDA $0128`), masks the low 4 bits; zero ->
+  stand (6:`DAF1`, pose only); else 6:`DADE` turns the 4 bits into one of 8 directions (stored in `+8`), then 6:`DB25`
+  moves him one step. Pad bits as the game uses them: 8 = up the field (+U), 4 = down (-U), 2 = left (-H), 1 = right
+  (+H); diagonals are the sums. In both branches the catch test 6:`DD78` runs afterwards (while nobody holds the ball,
+  `$0149` = 0), so a fielder who stands still can still catch a ball that comes to him.
+- Other `$0128` readers: 6:`CE65` (throw target, from the ball's "held" state), 6:`DE53` (pose), 6:`DE92` (B + direction
+  while holding the ball = run to that base: state 8/A/C/E with the ball), 6:`C1C8`/`C1F1` and bank 5 (pitching). None
+  of them is in the chase path.
+- **No fielder switching exists.** In the chase the defence's A and B buttons are not read at all: `$012A` (new
+  presses) is read only while pitching (6:`C1AE`/`C1C3`), by the ball's "held" handler (6:`CE50`/`CE5B`, A = throw) and
+  by the holder (6:`DE8B`, B = run). The human simply moves every chaser at once. So A or B is free during the chase
+  for an optional "switch fielder" button.
+- **Who throws after a catch** is decided by the ball, not by the pad: the catcher of the ball becomes `$62/$63`
+  (6:`DE09`), goes to state 4/5, and the throw (6:`CE63`-) uses `$62/$63` and the pad direction. Nothing in that path
+  looks at which fielder was "controlled", so a new control scheme cannot break throwing as long as it only touches
+  states 2/3.
+- **Controller type per side**: 7:`F99B` fills `$0127/$0128`. The fielding side's type byte is `$C6` when `$0115` = 0,
+  else `$C5` (set from a per-mode table by bank 5 at the menu). 0 = human pad; non-zero = computer (the AI's virtual
+  pad, `+E` of the AI record), but a real pad press on that side's controller overrides it. WATCH mode had `$C5` =
+  `$C6` = 1. The AI itself runs each frame only for a side whose byte is non-zero (7:`F938`-`F95F`, bank 1 mapped at
+  `$A000` with 7:`F28A`, restored with 7:`F2AE`), before the pads are read and before the object updates.
+- **Computer AI pick** (bank 1, prints as `$8xxx`, runs at `$A000`): AI record = `$0690` (`$017D` = 0) or `$0680`
+  (`$017D` = 1). Every 8 frames 1:`A751` predicts a point (`+5..+8`), then 1:`A80F`-`A879` walks the fielder pointers
+  `$6E`-`$7F` (P, C, 1B, 2B, 3B, SS, LF, CF, RF; P only if `$B9`) and keeps the one **in state 3** closest to the point
+  (2|dU| + |dH|), with the P and "ball already past this infielder" exclusions in 1:`A966`. **Its pick is stored in the
+  AI record `+9/+A`** (pointer to the fielder record). 1:`A87C`-`A95E` then aims the virtual pad (8 ways, `+E`) from
+  that fielder to the point, or sets `$EA` = his code when he is within 4 px of a fly ball's spot (7:`E04D` uses `$EA`
+  to draw that fielder in the "waiting under it" pose).
+- **Batted balls keep a constant ground speed** until fielded or until they hit the fence (29 plays: rollers stay in
+  ball state 3 with the same speed for up to 300 frames, e.g. 1.2-2.0 and 4.4-5.0 true px/frame). So a straight-line
+  prediction is exact until the fence, which makes an intercept pick cheap and reliable.
+
+### 2. Feasibility experiment (emulator, verified)
+
+Our own 21-byte gate at bank 7 `$EEE1` (file `0xEEF1`, inside the free run; experiment only) and the hook
+`JSR $EEE1` over the `LDA $0128` at 6:`DACC` (file `0xDADC`). The gate: if RAM `$06F0` is 0, return `$0128` (game
+unchanged); else return `$0128` only when the record's code (`+0`) equals `$06F0`, otherwise 0 (stand). The page wrote
+`$06F0` every frame: 0 for the baseline, or the code of the fielder the computer AI had picked (AI record `+9/+A`).
+
+| Run | Batted balls | Chasers that moved (true px before the catch) |
+|---|---|---|
+| Baseline (gate off) | 8 | Always all of them by the same amount: e.g. P 223, 3B 223, LF 252, CF 253, RF 253; P 84, 2B 84, OF 94 each |
+| Gate on (only the AI's pick follows the pad) | 9 logged in detail, about 15 more watched for stability | Only the picked one moved, e.g. RF 232 while P, 1B-side chaser, LF, CF stayed at 0; when the pick switched mid-play (1B -> RF) the first stopped and the second started |
+
+- The hook does exactly what is wanted: one fielder follows the (virtual) pad, the rest stand in state 3 and still
+  catch balls that reach them (pitcher catches in 22-23 frames). Plays went on normally (catches, throws, two
+  half-inning changes, about 6 minutes), no hang.
+- The computer's own pick is stale for the first up to 10 frames of a play (pointer left over from the last play, often
+  not a chaser), so nobody moved until its first re-plan: our pick must be made **at contact**.
+- The pick sometimes named a fielder who was not chasing (1B in a cover state): the pick must only consider states 2/3.
+
+**Indicator experiment (verified):** the common tail of every fielder state, 7:`E049`, ends with `JMP $C5D1` (draws
+the metasprite, OAM index in `$35`, attribute byte at OAM `+2`). Replaced that jump (file `0xE074`) with a jump to our
+36-byte wrapper (bank 7 `$EF10`, experiment only): remember `$35`, call 6:`C5D1`, then if this record is the controlled
+fielder and frame counter `$01` bit 3 is set, flip the palette bit of every sprite just written. Result: the controlled
+fielder blinks between his own colours and the other team's sprite palette every 8 frames; nobody else changes. It works
+and costs ~40 bytes, but the borrowed palette is the batting team's colours, which may read as "wrong team". Better
+options for the real fix: use a palette not used by players (needs a check of the 4 sprite palettes), or a small
+marker sprite (needs a free OAM slot and tile), or blink only for the first second after a switch.
+
+### 3. Hook points
+
+| Hook | Where (file offset) | Replaced | Purpose |
+|---|---|---|---|
+| H1 chase pad | 6:`DACC` (`0xDADC`), 3 bytes | `LDA $0128` | `JSR PADSEL`: return `$0128` for the controlled fielder, an auto pad (or 0) for the others. Rest of the routine unchanged. Proven by the experiment |
+| H2 contact | 6:`C997` (`0xC9A7`), 3 bytes | `JSR $EA33` | `JSR CONTACT`: call 7:`EA33` as before, then clear our state and make the first full pick |
+| H3 per frame (optional) | 7:`F962` (`0xF972`), 3 bytes | `JSR $F99B` | `JSR FRAME`: read pads as before, then run one step of the round-robin pick while a batted ball is loose. Runs after the AI and before the fielders move. Alternative with no H3: do the step lazily in PADSEL the first time it runs in a frame (compare `$01` with a stored copy) |
+| H4 indicator (step C) | 7:`E064` (`0xE074`), 3 bytes | `JMP $C5D1` | `JMP MARK` (as in the experiment) |
+| H5 computer pick sync (optional) | 1:`A80F` (`0x281F`), 6 bytes | the start of the candidate loop (reset of the best distance) | `JSR AISYNC; JMP $A87C`: write our pick into AI record `+9/+A` and our intercept point into `+5..+8`, then let the AI's own steering run. AISYNC must sit in bank 7 (bank 1 occupies `$A000` while the AI runs, so the bank-3 trampoline cannot be used there) |
+
+All hooks are in the fixed banks 6/7 (or bank 1, mapped whenever the AI runs), and none moves code.
+
+### 4. Algorithm
+
+**Variables** (RAM, see 6): CTRL (code of the controlled fielder, 0 = none), HOLD (frames since the last switch),
+RR (round-robin index), SCORE[9] (latest intercept time per fielder, 0xFF = cannot reach), TGT (intercept point U/H of
+the controlled fielder, 4 bytes), LASTV (signs of ball dU/dH, to spot a fence bounce), COMMIT flag.
+
+**Pick (intercept, step B).** Candidates: fielder records (pointers `$6E`-`$7F`, codes 5-13, catcher included) in
+state 2 or 3. For one candidate:
+1. Earliest catchable time t0: 0 for a ball on the ground; for a ball in the air, the frames until it comes down below
+   12 px (catch window), simulated in 4-frame steps from Z (`+8/+9` of the ball record) and dZ (`$0140`) with gravity
+   4/256 per frame. Computed once per evaluation round, not per fielder.
+2. Walk the ball's ground line in 8-frame steps from t0: P(t) = ball (U, H) + (`$013C`, `$013E`) x t (incremental
+   adds; stop at the fence box: U above the warning track or H outside the foul poles, and keep the last point there).
+3. Fielder reach radius at t: speed (`+9`) x t / 256, also incremental. Distance with U doubled, octile style
+   (max + 3/8 min, which matches 8-way running). The first t where distance <= radius + 8 px is his intercept time;
+   none within 16 steps (128 frames) -> 0xFF (in that case the ball is in a gap and we take the one who ends nearest
+   to the last point).
+4. Bias for ties / pop-ups between two fielders (frames subtracted from t): CF 8, LF/RF 6, SS 4, 2B/3B 2, others 0
+   (outfielders call off infielders, the centre fielder calls off the corners, as in real baseball). Catcher and
+   pitcher get a +8 penalty unless they are the only ones who can reach the ball (bunts, dribblers).
+
+Cost: about 16 steps x ~100 cycles per fielder. Evaluate **one candidate per frame** (round robin, H3 or lazy) so a
+full refresh takes 6-9 frames at ~1,600 cycles a frame (about 5% of a frame). At contact (H2) evaluate all at once
+(~12,000 cycles, may cost one lag frame at the moment of contact; acceptable, or split over the first 2 frames).
+
+**Hysteresis.** Switch from CTRL to the best candidate only if (a) CTRL is no longer a candidate (caught, stumbling,
+switched to a cover state), or (b) HOLD >= 20 frames and best's time is at least 24 frames earlier than CTRL's (40 for a
+human-controlled side, so the pick does not jump while the player is steering), or (c) the ball changed direction
+(LASTV signs differ: fence or deflection) or landed (ball state 3 -> 4/5 for a fly), where (b)'s HOLD wait is skipped.
+Optional manual switch: a new A or B press during the chase (both unused there, see 1) sets CTRL to the next-best
+candidate and HOLD to 0, and auto switching is then off until the next contact.
+
+**What each chaser does in PADSEL** (called for every state 2/3 fielder every frame):
+- CTRL, human side (type byte 0): return `$0128` (the player steers, as today but alone).
+- CTRL, computer side: return STEER(TGT) (our own 8-way aim at the intercept point, recomputed every frame, so the
+  "aims where the ball is, no lead, every 8 frames" problem of 1:`A751` disappears). If the side's real pad is pressed
+  (WATCH override), return `$0128` instead. With H5 the AI's `+E` points the same way anyway, so either source works.
+- Everyone else: an **auto pad**, never `$0128`:
+  - before COMMIT: hold (0). They stay candidates, so the pick can still switch to them.
+  - after COMMIT (the pick has been stable for 20 frames, or the ball has passed the infield line): infielders whose
+    own base (1B -> 1st, 2B/SS -> 2nd, 3B -> 3rd, C -> home) has no fielder in a cover state are switched into the
+    game's own cover state (write `+1` = 8/A/C/E, exactly what 6:`DA43` would have done) so force-outs, tags and
+    double-play relays use the game's base logic; other infielders steer back to their start spot (position table
+    6:`D9FB`, row = code - 5) and the pitcher holds; outfielders back up: steer to a point 24 true px behind CTRL on
+    the line from home through him (or, if CTRL is an infielder, to their own intercept point on the ball's line, so the
+    ball is cut off if it gets through).
+- After a catch (`$0149` = 1) nobody is controlled in the chase sense (the holder is in state 4/5 and throws with the
+  pad as today); remaining chasers keep their auto movement instead of copying the throw-aim presses, which today make
+  them wander. If the ball is loose again (bad throw, drop: ball state 5/14) the pick runs again.
+
+STEER(point): dU2 = 2 x (pointU - U), dH = pointH - H; both within 4 -> 0; major > 2.4 x minor -> the cardinal
+bit, else the diagonal (two bits). About 45 bytes, no division.
+
+**Computer side, why this is enough.** E4 showed that byte tweaks to the AI lead and re-plan rate made grounders worse,
+because the AI picks by distance to one predicted point and then the shared pad drags every chaser along that fielder's
+line. Here the controlled fielder is chosen by intercept time, aimed at the intercept point every frame, and nobody
+else follows his pad, so the infielder who can cut the ball off is the one sent across. Whether it actually raises the
+grounder out rate has to be measured (test plan). With H5 the AI's `$EA` "waiting under it" pose also lands on the
+right fielder; without H5 that pose can show on the AI's own (possibly different) pick: cosmetic only.
+
+### 5. Risks
+
+| Risk | Why | Mitigation |
+|---|---|---|
+| Double plays / force outs | The game's base logic lives in the cover states (9/B/D/F, `$0184` check at 6:`DFC1`) | Never take a fielder out of a cover state; only convert chasers into cover states, and only for uncovered bases |
+| Pop-up between two fielders | Two similar intercept times | Position bias + 24-frame margin; the other one holds, so no two-man drift; anyone in the catch window still catches |
+| Ball off the fence | Linear prediction ends at the fence; after the bounce the velocity changes | Clamp at the fence box; re-pick immediately on a velocity sign change |
+| Bunts / special plays (`$BA`, `$BB`, `$011A`, 7th zone row, alternate position rows) | Catcher, pitcher, 1B and 3B chase together; special start spots | Pick works the same; skip COMMIT cover conversion on special rows at first (others just hold) |
+| Fielder with the ball | States 4/5 never reach PADSEL | None needed (verified in code) |
+| Stumble after an error (0x10/0x11 -> 2) | Fielder re-enters the chase | He becomes a candidate again automatically |
+| Runner / throw-choice code reading fielder states | Bank 1 runner logic reads `$62`, `$0149`, `$0184`, `$017C`; not fully audited for fielder `+1` reads | Step A changes no state at all (only the pad a chaser sees). Step C writes only states the game itself writes at contact. Audit bank 1 for `($xx),Y` reads with Y = 1 before step C |
+| CPU time | Pick math on a busy frame | Round robin, one fielder a frame; measure lag via `$01` against emulator frames |
+| Human feel | Control jumping between players | Large human margin, optional manual switch button, indicator |
+| Computer becomes too good | Intercept steering is much better than today's AI | Measure; a deliberate reaction delay (start steering N frames after contact) or a smaller lead can tune it |
+
+### 6. RAM and ROM space
+
+**RAM.** `$06BE`-`$06FF` (66 bytes): no instruction in any bank addresses them directly; the nearest indexed bases are
+`$06AD,X` (bank 1, a small table read) and `$06B1`/`$06BA` (bank 5 stores). Watched every frame for about 11,000 frames
+(menus, two half-innings, both sides fielding) in the first session and again in the second: never changed, all 0. (Note
+`$06BB`-`$06BD` hold 0x1E, so the free run starts at `$06BE`.) Plan: 24 bytes at `$06E0`-`$06F7`, leaving the rest
+spare. The game clears or never touches them, so our code must initialise them at contact (H2).
+
+**ROM.**
+- Bank 7 after E6 and the Task 7 ratings plan has only the 42 spare bytes at `$FFD0`-`$FFF9`; `$EEE1`-`$EFDB` is fully
+  booked by the ratings layout (POSMAP + code).
+- **Bank 3 is entirely unused: 8 KB of 0xFF** (scan of all banks for runs of 0x00/0xFF). During play the bank registers
+  (shadows `$19`-`$20`, R6 = `$1F`, R7 = `$20`) held only bank 4 at `$8000` and bank 5 at `$A000` (bank 1 while the AI
+  runs; the NMI maps bank 2 at `$A000` for its own work and restores R7 from its save, 7:`F0AC`-`F0B2`). Bank 3 was
+  never mapped. Other runs: bank 0 `$8A00`-`$8FFF` and `$97C0`-`$9FFF`, bank 2 `$8A4D`-`$9FFF` (bank 2 is the NMI's
+  bank), bank 1 `$BD4A`-`$BFFF` (only mapped while the AI runs), bank 4 `$8240`-`$8317` and `$9F93`-`$9FFF` (bank 4 is
+  always at `$8000` in play, so these could be called with no switching, but they sit between data tables and could be
+  padding that is read).
+- **Plan:** put all new code and tables in bank 3, called through a trampoline in bank 7 that does what 7:`F28A`/`F2AE`
+  do for the AI: save shadow `$20`, write R7 = bank 3 (shadow first, then `$8000` = 7 / `$8001`), JSR into `$A000`+,
+  restore. The NMI saves and restores R7 itself, so an NMI inside our code is safe. Our bank-3 code may call bank 6/7
+  routines (7:`E809` angle, 7:`E5AB` base aim) but nothing that needs bank 5 at `$A000`.
+- Bank 7 needs: trampoline ~26 bytes + 3-byte entry stubs for PADSEL / CONTACT / FRAME / MARK (~5 bytes each) + AISYNC
+  ~20 = **about 66 bytes**. That does not fit in the 42 spare bytes, so the ratings layout should move its POSMAP (80
+  bytes) and ideally its code to bank 3 through the same trampoline (its hook also runs during play), freeing
+  `$EEE1`-`$EFDB` for both fixes' bank-7 glue. Decide this before the ratings fix is built.
+- Bank 3 code estimate: PADSEL ~60, pick (t0, line walk, distance, bias, hysteresis) ~260, STEER ~45, auto targets and
+  COMMIT ~150, MARK ~40, manual switch ~25: **about 600 bytes** of 8 KB.
+
+### 7. Verified vs inferred
+
+- Verified (emulator): one 3-byte hook at 6:`DACC` gives per-fielder control of who follows the pad; non-following
+  chasers stand and still catch; the game plays on (two half-innings, about 30 batted balls); AI pick is in AI record
+  `+9/+A` and is stale at contact; `$06BE`-`$06FF` unused during play; banks 4/5 (1 for the AI) mapped during play,
+  bank 3 never; per-fielder palette blink from the 7:`E049` tail works; batted balls keep constant ground speed.
+- Verified (code only): pad bit meanings; no fielder switching and no A/B use during the chase; throws use `$62/$63`
+  and `$0128` independent of any control choice; NMI restores R7; controller type bytes `$C5`/`$C6`.
+- Inferred, not tested: the intercept pick, hysteresis numbers, auto cover/backup behaviour, cost in cycles, effect on
+  the computer's grounder out rate, human feel, the bank-3 trampoline (pattern copied from the game's own AI call).
+
+### 8. Test plan
+
+- **Unit (vitest)**: patch bytes and offsets for each hook; no overlap with other fixes; everything in bank 3 stays
+  inside it and bank 7 glue inside its reserved range. A small 6502 interpreter in the tests (our own code; the
+  runner-helper test's mini version extended to the needed opcodes) runs PICK, STEER and PADSEL on synthetic RAM:
+  - fielders at their start spots, grounder through the SS-3B hole at 1.5 px/frame -> SS (not LF, not 3B);
+  - same ball at 3 px/frame -> LF (nobody in the infield can reach it);
+  - shallow fly between SS and LF -> LF (bias), deep gap ball -> the outfielder who ends nearest;
+  - bunt (slow ball, P, C, 1B, 3B chasing) -> the nearest of them in time;
+  - hysteresis: two candidates whose times alternate by 10 frames -> no switch within 20 frames; ball velocity flip
+    -> immediate re-pick;
+  - STEER: 16 directions around a fielder give the expected pad bits, and 0 inside 4 px;
+  - PADSEL: `$0128` only for CTRL on a human side; auto pad otherwise; never `$0128` for others.
+- **Emulator, WATCH**: per play, exactly one chaser moves along the pad; grounder metric of E4 (attempts and outs on
+  infield grounders; baseline 9 of 11 attempts, 7 outs) must improve; outfield flies still caught; double plays still
+  happen; no throw to an empty base (cover conversion); lag check: game frame counter `$01` against emulator frames
+  during plays; a 20-minute soak with bank 3's unused part filled with BRK.
+- **1P game (human fielding)**: the indicator shows who is controlled; control does not jump while steering; manual
+  switch works; throwing after a catch unchanged.
+
+### 9. Suggested steps (each a separate switch in the fixes list)
+
+| Step | What | Difficulty | Risk |
+|---|---|---|---|
+| A. One fielder follows the pad | H1 + H2 + trampoline + simple pick (fastest time to the ball's current point, with hysteresis); others hold; computer steers its CTRL to the ball's current point every frame | Medium (first bank-3 code, trampoline) | Low-medium: no state changes; worst case a fielder who should move stands still |
+| B. Intercept pick with lead | Line walk, air time, bias, re-pick on fence bounce; computer CTRL aims at the intercept point; optional H5 | Medium-hard (most of the maths, needs the 6502 test harness) | Medium: balance (computer may get much better at grounders) |
+| C. Others go to their spots | COMMIT, cover-state conversion for uncovered bases, backups, return to spot | Medium | Medium-high: touches force outs, double plays, runner reactions |
+| D. Indicator | H4 blink (or marker sprite) | Small | Low (cosmetic); palette choice needs owner sign-off |
+| E. Manual switch button | A/B during the chase cycles CTRL | Small | Low |
+
+Order: A, then D (so the owner can feel A on the phone), then B, E, C. Before starting: settle the bank-7 layout with the
+ratings fix (section 6).
