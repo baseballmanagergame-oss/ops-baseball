@@ -696,3 +696,12 @@ no decision logic changes. The R.B.I. batting values and runner speeds are untou
 - Bank 7 space near the vectors: a later fix that needs space must use the spare 42 bytes or a swappable bank.
 - Per-player errors use the fielding-percentage rating, which mixes range and hands; a quick-to-the-ball fielder with
   many chances can look worse than he was.
+
+## Owner decision: lower default arms (2026-12-24)
+
+The owner found the E5 arms (3.0 infield/catcher, 2.75 outfield) on the strong side and set the average arm to
+2.5 px/frame, keeping the E6 runner speed (+19%) unchanged. Defaults are now 2.5 px/frame infield/catcher (0x28)
+and 2.25 outfield (0x24). The E5 routine keeps arrival height independent of speed, so throws still arrive in the
+air, with higher arcs (the model put 95% of infield throws in the air at 2.0 and 100% at 2.5). Close plays now
+favour runners more than the E6 balance. The ratings fix (Task 7 design) centres on these defaults; its weakest
+arms need a floor (about 2.0 infield) so throws don't become rainbows.

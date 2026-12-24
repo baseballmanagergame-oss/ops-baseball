@@ -15,8 +15,8 @@
 //      The ball then comes back down to about release height (6 px) as it reaches the base, at any distance
 //      and any speed (quick-release bonus and future per-player arms included). Very long outfield throws
 //      hit the cap and arrive on one hop.
-// Plus faster arms (per-position table, file 0xDA10 + 6k): infielders and catcher 2.0 -> 3.0 px/frame,
-// outfielders 1.875 -> 2.75, about 6x a runner's speed, like real throws.
+// Plus faster arms (per-position table, file 0xDA10 + 6k): infielders and catcher 2.0 -> 2.5 px/frame,
+// outfielders 1.875 -> 2.25 (first tried 3.0 / 2.75; the owner found those strong), about 4x a runner's speed.
 // Offsets are file offsets in the licensed R.B.I. ROM (CRC 3C5C81D4).
 
 // Our own 6502 code, assembled for $CF17 (126 bytes, falls through to $CF95).
@@ -43,8 +43,8 @@ const ARC_ROUTINE = [
 export const ARC_ROUTINE_OFFSET = 0xcf27 // bank 6 $CF17
 export const ARC_ROUTINE_END = 0xcfa4 // last byte of the replaced angle code (bank 6 $CF94)
 
-const ARM_INFIELD = 0x30 // 3.0 px/frame (was 0x20)
-const ARM_OUTFIELD = 0x2c // 2.75 px/frame (was 0x1E)
+const ARM_INFIELD = 0x28 // 2.5 px/frame (was 0x20; first tried 3.0, which the owner found strong)
+const ARM_OUTFIELD = 0x24 // 2.25 px/frame (was 0x1E; first tried 2.75)
 // Position rows: P, C, 1B, 2B, 3B, SS, LF, CF, RF, then three alternate infield spots.
 const armRows = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((k) => ({
   offset: 0xda10 + 6 * k,
