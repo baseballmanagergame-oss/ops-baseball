@@ -1,4 +1,6 @@
 // Small 6502 assembler (our own). See tests/asm6502.test.js for the supported syntax.
+// Notes: a constant (NAME = expr) may only use symbols defined above it; a symbol named A can't be a plain
+// operand (A means the accumulator).
 import { OPCODES, MODE_SIZE } from './opcodes6502.js'
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/
@@ -12,8 +14,8 @@ function parseNumber(tok) {
 }
 
 export function assemble(source, origin, symbols = {}) {
-  const table = { ...symbols }
-  const labels = {}
+  const table = Object.assign(Object.create(null), symbols)
+  const labels = Object.create(null)
   const items = []
   let pc = origin
 
@@ -26,7 +28,7 @@ export function assemble(source, origin, symbols = {}) {
     const tokens = s.match(/\$[0-9a-fA-F]+|%[01]+|[0-9]+|[A-Za-z_][A-Za-z0-9_]*|\*|\+|-/g)
     if (!tokens || tokens.join('') !== s.replace(/\s+/g, '')) throw new Error(`line ${lineNo}: bad expression "${text}"`)
     let known = true
-    const term = (t) => {
+    const rawTerm = (t) => {
       if (t === '*') return here
       const n = parseNumber(t)
       if (n !== null) return n
@@ -37,6 +39,13 @@ export function assemble(source, origin, symbols = {}) {
         return 0
       }
       throw new Error(`line ${lineNo}: bad term "${t}"`)
+    }
+    const term = (t) => {
+      if (t === '-') {
+        if (i >= tokens.length) throw new Error(`line ${lineNo}: bad expression "${text}"`)
+        return -term(tokens[i++])
+      }
+      return rawTerm(t)
     }
     let i = 0
     let value = term(tokens[i++])
@@ -57,9 +66,9 @@ export function assemble(source, origin, symbols = {}) {
     let m
     if (op === '' || /^A$/i.test(op)) return { form: 'none', expr: '' }
     if (op[0] === '#') return { form: 'imm', expr: op.slice(1) }
-    if ((m = /^\((.+),\s*X\)$/i.exec(op))) return { form: 'indx', expr: m[1] }
-    if ((m = /^\((.+)\)\s*,\s*Y$/i.exec(op))) return { form: 'indy', expr: m[1] }
-    if ((m = /^\((.+)\)$/.exec(op))) return { form: 'ind', expr: m[1] }
+    if ((m = /^\(\s*(.+?)\s*,\s*X\s*\)$/i.exec(op))) return { form: 'indx', expr: m[1] }
+    if ((m = /^\(\s*(.+?)\s*\)\s*,\s*Y$/i.exec(op))) return { form: 'indy', expr: m[1] }
+    if ((m = /^\(\s*(.+?)\s*\)$/.exec(op))) return { form: 'ind', expr: m[1] }
     if ((m = /^(.+),\s*X$/i.exec(op))) return { form: 'x', expr: m[1] }
     if ((m = /^(.+),\s*Y$/i.exec(op))) return { form: 'y', expr: m[1] }
     return { form: 'plain', expr: op }
@@ -78,6 +87,7 @@ export function assemble(source, origin, symbols = {}) {
     }
     if (!line) return
     if ((m = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/.exec(line))) {
+      if (m[1] in table) throw new Error(`line ${lineNo}: duplicate symbol ${m[1]}`)
       const r = evalExpr(m[2], pc, lineNo, false)
       if (!r.known) throw new Error(`line ${lineNo}: constant ${m[1]} must be defined from known values`)
       table[m[1]] = r.value
@@ -101,7 +111,7 @@ export function assemble(source, origin, symbols = {}) {
       if (form !== 'plain') throw new Error(`line ${lineNo}: ${name} has no such mode`)
       mode = 'rel'
     } else if (form === 'none') {
-      mode = 'acc' in modes && (operand !== '' || !('imp' in modes)) ? 'acc' : 'imp'
+      mode = operand !== '' || !('imp' in modes) ? 'acc' : 'imp'
     } else if (form === 'imm') mode = 'imm'
     else if (form === 'indx' || form === 'indy' || form === 'ind') mode = form
     else {
@@ -120,8 +130,13 @@ export function assemble(source, origin, symbols = {}) {
     if (it.kind === '.BYTE' || it.kind === '.WORD') {
       for (const e of it.exprs) {
         const v = evalExpr(e, it.pc, it.lineNo, true).value
-        if (it.kind === '.BYTE') bytes.push(v & 0xff)
-        else bytes.push(v & 0xff, (v >> 8) & 0xff)
+        if (it.kind === '.BYTE') {
+          if (v < -128 || v > 0xff) throw new Error(`line ${it.lineNo}: .byte value ${v} out of range`)
+          bytes.push(v & 0xff)
+        } else {
+          if (v < 0 || v > 0xffff) throw new Error(`line ${it.lineNo}: .word value ${v} out of range`)
+          bytes.push(v & 0xff, (v >> 8) & 0xff)
+        }
       }
       continue
     }
@@ -135,9 +150,10 @@ export function assemble(source, origin, symbols = {}) {
       if (off < -128 || off > 127) throw new Error(`line ${it.lineNo}: branch out of range (${off})`)
       bytes.push(off & 0xff)
     } else if (size === 2) {
-      if (v < -128 || v > 0xff) throw new Error(`line ${it.lineNo}: value ${v} does not fit in a byte`)
+      if (v < -128 || v > 0xff) throw new Error(`line ${it.lineNo}: value ${v} out of range for a byte`)
       bytes.push(v & 0xff)
     } else {
+      if (v < 0 || v > 0xffff) throw new Error(`line ${it.lineNo}: address ${v} out of range`)
       bytes.push(v & 0xff, (v >> 8) & 0xff)
     }
   }

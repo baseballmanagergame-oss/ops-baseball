@@ -88,3 +88,36 @@ test('re-assembles the faster-runners helper exactly', () => {
   const helper = fasterRunners.patches.find((p) => p.offset === SPEED_HELPER_OFFSET).bytes
   expect(asm(src, 0xeec4)).toEqual(helper)
 })
+
+test('range checks', () => {
+  expect(() => asm('.byte 300')).toThrow(/range/)
+  expect(() => asm('.word $12345')).toThrow(/range/)
+  expect(() => asm('LDA $12345')).toThrow(/range/)
+  expect(() => asm('LDA 5-10')).toThrow(/range/)
+  expect(asm('.byte -1')).toEqual([0xff])
+})
+
+test('duplicate constants', () => {
+  expect(() => asm('X = 1\nX = 2')).toThrow(/duplicate symbol/)
+  expect(() => asm('X: NOP\nX = 2')).toThrow(/duplicate symbol/)
+})
+
+test('prototype names are not symbols', () => {
+  expect(() => asm('LDA toString')).toThrow(/unknown symbol/)
+  expect(asm('constructor: NOP\nJMP constructor')).toEqual([0xea, 0x4c, 0x00, 0xa0])
+})
+
+test('unary minus', () => {
+  expect(asm('LDA #-1')).toEqual([0xa9, 0xff])
+  expect(asm('.byte -2')).toEqual([0xfe])
+})
+
+test('A only where the mnemonic has an accumulator mode', () => {
+  expect(() => asm('NOP A')).toThrow(/mode/)
+  expect(() => asm('RTS A')).toThrow(/mode/)
+})
+
+test('whitespace inside parentheses', () => {
+  expect(asm('LDA ( $12 , X )')).toEqual([0xa1, 0x12])
+  expect(asm('LDA ( $12 ) , Y')).toEqual([0xb1, 0x12])
+})
