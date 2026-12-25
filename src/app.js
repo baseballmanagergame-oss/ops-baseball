@@ -204,6 +204,7 @@ export async function startApp() {
     if (!fixBox.querySelector('input')) {
       for (const f of FIXES) {
         const label = document.createElement('label')
+        if (f.requires) label.className = 'fix-sub' // sub-switch, listed right after its parent
         label.innerHTML = `<input type="checkbox" data-setting="fix-${f.id}" /> `
         label.append(f.label)
         fixBox.append(label)

@@ -957,3 +957,31 @@ ratings fix (section 6).
 - B is the switch button; A stays reserved.
 - Placement: assisted-control code and the ratings code/tables both go in empty bank 3, reached
   through a small bank-7 trampoline, so bank 7 $EEE1-$EFDB is not over-booked.
+
+## Far call to bank 3
+
+Checked in the disassembler (terminal only) for plan 2, Task 3. Implemented in `src/patches/bank3.js`.
+
+- **Board.** 64 KB PRG (eight 8 KB banks); MMC3 masks the bank number to 3 bits, so the game's bank values with bit 3
+  set (it writes 9 for bank 1 and 0x0A for bank 2) are the same banks as 1 and 2.
+- **Shadows.** The game keeps a RAM copy of each MMC3 bank register at `$19`+register (R6 = `$1F`, R7 = `$20`).
+- **Switching R7 (7:`F28A`, also 7:`F29C` for the NMI's bank).** It saves the old shadow value in its own RAM cell
+  (`$0174` for the computer-player call, `$0175` for the NMI), writes the new value to the shadow first, then writes
+  7 to `$8000` (register 7; the mode bits are both 0, so PRG mode 0 and no CHR inversion) and the bank to `$8001`.
+  There is no "busy" flag around the `$8000`/`$8001` pair.
+- **Restoring (7:`F2AE`, 7:`F2B4`).** Loads the saved value and runs the same shadow-then-`$8000`-then-`$8001` tail.
+- **NMI (7:`F05B`).** Pushes A, X and Y; does its video work; then switches R7 to its own bank (shadow saved in
+  `$0175`), calls into it, and switches back with the saved value; pulls Y, X, A and returns. It ends with `$8000` =
+  7, so the select register always reads "R7" after an NMI. That, together with the shadow-first order, is the game's
+  whole NMI guard: an NMI that lands before the shadow write puts back the old bank (and the interrupted code then
+  writes the new one); one that lands after it puts back the new one; and one that lands between the `$8000` and
+  `$8001` writes leaves the select at 7, so the interrupted `$8001` write still goes to R7.
+- **Our far call** (bank 7 `$EEE1`, then one stub per hook). It follows the same protocol (shadow first, `$8000` = 7,
+  then `$8001`, reading the value back from the shadow) and keeps the game's bank and the caller's X and Y on the
+  stack, not in its own RAM, so a nested far call can't clobber them. It does not use `$0174`/`$0175`. The target gets
+  the caller's A, X and Y (A from `$06F8`, which the stub fills); the caller gets the target's A and carry back with
+  its own X and Y (everything after the target is LDA/STA/PHA/PLA/TAX/TAY, which leave carry alone). Unit tests
+  replay an NMI (as above) before every instruction of the far call and check the target always runs in bank 3 and
+  the game's bank is back afterwards.
+- **Our code in bank 3** may call bank 6/7 routines, but nothing that needs the game's own bank (5, or 1 for the
+  computer player) at `$A000`.

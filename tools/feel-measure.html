@@ -7,10 +7,24 @@
 <script type="module">
 import { Nostalgist } from 'nostalgist'
 import { applyPatches } from '/src/rom-patcher.js'
+import { FIXES, buildPatches } from '/src/patches/index.js'
+import { identifyRom } from '/src/rom-id.js'
 import { findRamInState, findSequence, parsePatchArg, unrzip } from '/tools/ram-tools.js'
 const params = new URLSearchParams(location.search)
 const name = params.get('rom') || 'MattsHomegrownRom.nes'
-const romBytes = applyPatches(new Uint8Array(await (await fetch('/roms/' + name)).arrayBuffer()), parsePatchArg(params.get('patch')))
+let romBytes = new Uint8Array(await (await fetch('/roms/' + name)).arrayBuffer())
+// ?fixes=throw-arc,faster-runners,... applies those app fixes the way the app does (every other fix off);
+// ?fixes=none loads the ROM unpatched. Without ?fixes= no app fix is applied.
+if (params.has('fixes')) {
+  const list = params.get('fixes').split(',').map((s) => s.trim()).filter((s) => s && s !== 'none')
+  const unknown = list.filter((id) => !FIXES.some((f) => f.id === id))
+  if (unknown.length) throw new Error('unknown fixes: ' + unknown.join(', '))
+  const enabled = Object.fromEntries(FIXES.map((f) => [f.id, list.includes(f.id)]))
+  const patches = buildPatches(identifyRom(romBytes).crc, enabled)
+  romBytes = applyPatches(romBytes, patches)
+  console.log(`fixes: ${list.join(',') || 'none'} -> ${patches.length} patches`)
+}
+romBytes = applyPatches(romBytes, parsePatchArg(params.get('patch')))
 const rom = new Blob([romBytes])
 const emu = await Nostalgist.launch({
   element: document.getElementById('c'), core: 'fceumm', rom: new File([rom], 'game.nes'),

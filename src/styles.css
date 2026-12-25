@@ -66,6 +66,7 @@ body:not(.has-touch) #touch { display: none; }
 .thumb img { width: 100%; height: 100%; image-rendering: pixelated; object-fit: cover; }
 .menu-row { display: flex; gap: .5rem; flex-wrap: wrap; margin: .75rem 0; }
 .toggles label { display: flex; gap: .35rem; align-items: center; }
+.fix-sub { padding-left: 1.5em; font-size: 0.95em; }
 .key-row { display: flex; justify-content: space-between; padding: .2rem 0; }
 .btn input { display: none; }
 

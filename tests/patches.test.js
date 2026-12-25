@@ -1,5 +1,6 @@
 import { test, expect } from 'vitest'
-import { FIXES, buildPatches, PATCHABLE_CRC } from '../src/patches/index.js'
+import { FIXES, buildPatches, PATCHABLE_CRC, isOn, fixPatches } from '../src/patches/index.js'
+import { glue } from '../src/patches/bank3.js'
 import { applyPatches } from '../src/rom-patcher.js'
 import { ARC_ROUTINE_OFFSET, ARC_ROUTINE_END } from '../src/patches/throw-arc.js'
 import { Cpu } from './tools/cpu6502.js'
@@ -42,7 +43,7 @@ test('throw-arc replaces the angle code with our routine and speeds up the arms'
 test('the arc routine fills exactly the replaced angle code and overlaps no other patch', () => {
   const [routine, ...rest] = byId('throw-arc').patches
   expect(routine.offset + routine.bytes.length - 1).toBe(ARC_ROUTINE_END) // bank 6 $CF17-$CF94
-  const others = [...rest, ...FIXES.filter((f) => f.id !== 'throw-arc').flatMap((f) => f.patches)]
+  const others = [...rest, ...FIXES.filter((f) => f.id !== 'throw-arc').flatMap((f) => fixPatches(f, () => true))]
   for (const p of others) {
     const end = p.offset + p.bytes.length - 1
     expect(end < routine.offset || p.offset > ARC_ROUTINE_END).toBe(true)
@@ -103,14 +104,56 @@ test('the runner speed helper returns speed x 1.1875, capped at 0xFF, and keeps 
 })
 
 test('no two fixes patch the same byte', () => {
+  // Everything on, each fix's own build, plus the shared bank-7 glue when any bank-3 fix is active.
+  const on = () => true
+  const sources = FIXES.map((f) => [f.id, fixPatches(f, on)])
+  if (FIXES.some((f) => f.bank3)) sources.push(['bank7-glue', [glue()]])
+  expect(sources.flatMap(([, ps]) => ps)).toEqual(buildPatches(PATCHABLE_CRC, {}))
   const seen = new Map()
-  for (const f of FIXES) {
-    for (const p of f.patches) {
+  for (const [id, patches] of sources) {
+    for (const p of patches) {
       for (let i = 0; i < p.bytes.length; i++) {
         const at = p.offset + i
-        expect(seen.get(at), `0x${at.toString(16)} patched by ${seen.get(at)} and ${f.id}`).toBeUndefined()
-        seen.set(at, f.id)
+        expect(seen.get(at), `0x${at.toString(16)} patched by ${seen.get(at)} and ${id}`).toBeUndefined()
+        seen.set(at, id)
       }
     }
   }
+})
+
+// Temporary fixes pushed onto the real list for one test, then removed.
+function withFixes(extra, fn) {
+  FIXES.push(...extra)
+  try { fn() } finally { FIXES.splice(FIXES.length - extra.length, extra.length) }
+}
+const P = (offset) => ({ offset, bytes: [0xea] })
+
+test('a sub-fix is on only when it and its parent are on; unlisted fixes count as on', () => {
+  withFixes([{ id: 'parent', label: 'Parent', patches: [P(0x100)] }, { id: 'child', label: 'Child', requires: 'parent', patches: [P(0x101)] }], () => {
+    expect(isOn({}, 'child')).toBe(true)
+    expect(isOn({ parent: false }, 'child')).toBe(false)
+    expect(isOn({ child: false }, 'child')).toBe(false)
+    expect(isOn({ child: false }, 'parent')).toBe(true)
+    expect(buildPatches(PATCHABLE_CRC, { parent: false })).not.toContainEqual(P(0x101))
+    expect(buildPatches(PATCHABLE_CRC, { parent: true })).toContainEqual(P(0x101))
+  })
+})
+
+test('build(on) shapes a fix by its switches', () => {
+  const fix = { id: 'shaped', label: 'Shaped', build: (on) => [{ offset: 0x200, bytes: [on('shaped-sub') ? 1 : 0] }] }
+  withFixes([fix, { id: 'shaped-sub', label: 'Sub', requires: 'shaped', patches: [] }], () => {
+    expect(buildPatches(PATCHABLE_CRC, {})).toContainEqual({ offset: 0x200, bytes: [1] })
+    expect(buildPatches(PATCHABLE_CRC, { 'shaped-sub': false })).toContainEqual({ offset: 0x200, bytes: [0] })
+  })
+})
+
+test('the bank-7 glue is added once, only when a bank-3 fix is active', () => {
+  const g = glue()
+  const realBank3Off = Object.fromEntries(FIXES.filter((f) => f.bank3).map((f) => [f.id, false]))
+  expect(buildPatches(PATCHABLE_CRC, realBank3Off)).not.toContainEqual(g)
+  withFixes([{ id: 'b3a', label: 'A', bank3: true, patches: [P(0x6010)] }, { id: 'b3b', label: 'B', bank3: true, patches: [P(0x6011)] }], () => {
+    expect(buildPatches(PATCHABLE_CRC, {}).filter((p) => p.offset === g.offset)).toEqual([g])
+    expect(buildPatches(PATCHABLE_CRC, { ...realBank3Off, b3a: true, b3b: false }).filter((p) => p.offset === g.offset)).toEqual([g])
+    expect(buildPatches(PATCHABLE_CRC, { ...realBank3Off, b3a: false, b3b: false })).not.toContainEqual(g)
+  })
 })
