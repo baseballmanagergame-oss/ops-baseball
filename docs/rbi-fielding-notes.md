@@ -1280,3 +1280,28 @@ frames). The stalls left are foul balls behind home (ball state 3, nobody chasin
 same way. Human side (1P, scripted pad toward the ball, drops forced): 4 of 4 drops picked up. Cost: about 100
 cycles more per update (the class check twice and the grace check); round robin mean about 4,075, full re-pick up to
 about 7,600.
+
+## Assisted fielding: autorun and lock (human side)
+
+Two sub-switches of 'assist', in the menu and on by default; both act only for a human fielding side.
+
+- **'assist-autorun'** ("Fielder starts running on his own", FEATURES bit 3). After contact the human side's CTRL is
+  steered like a computer side's CTRL (to 6 U below the ball, or to the landing point of a fly) until the player
+  touches the stick; from then on he follows the pad for the rest of the play, standing when the stick is let go.
+  - *Touch* = a new direction press: a direction bit in `$012A` (the fielding side's new presses, which the game
+    fills from the same controller as `$0128`). A stick held from before contact is not a touch until it is moved to
+    a new direction or let go and pressed again; until then autorun keeps steering (a held stick never fights the
+    autorun, and the fielder does not wander off with a stick left over from the pitch).
+  - At a switch the new CTRL runs on his own again, unless a direction is held at that moment by a player who has
+    pressed one since contact: he is steering, so the new CTRL follows the pad at once.
+- **'assist-lock'** ("Keep control while steering", FEATURES bit 4). While the player steers the CTRL (a direction
+  on the pad driving him: touched, or autorun off), and for 7 frames after he lets go, the human margin of the
+  margin switch is tripled (step 1: 60 instead of 20; step 2: 120 instead of 40). Switches that need no margin are
+  untouched: the 12-frame window after contact, CTRL no longer a candidate, a ball-state class change, a re-pick
+  at contact. A held stick that autorun is ignoring does not lock.
+- State in MANUAL bits 1-5 (bit 1: the current CTRL is touched, cleared at every switch; bit 2: a direction was
+  pressed since contact; bits 3-5: lock count), all cleared at contact with the rest of MANUAL. Read once per UPDATE
+  (`padwatch`, first thing after the ball-state class and grace checks); `$012A` and `$0128` then hold the frame just
+  run. Autorun's pads go through the pad cache like any other (the human CTRL's nibble is steered every second frame
+  while he runs on his own, then set to "the pad" when touched), so the bank-7 fast path is unchanged.
+- Cost: about 60 cycles per update; round robin max 6,537 (was 6,421).

@@ -45,7 +45,7 @@ BZF    = $0458        ; ball height fraction
 BZ     = $0459        ; ball height, px (low byte)
 BZH    = $045A        ; ball height, high byte (the game keeps 24 bits and clamps at 0)
 POSTAB = $D9FB        ; start spots: 6-byte rows by code - 5: U lo, U hi, H lo, H hi, speed, arm
-FEATURES = ${ASSIST.FEATURES} ; bit 0: step 2 (intercept pick)
+FEATURES = ${ASSIST.FEATURES} ; bit 0: step 2 (intercept pick); bit 3: human CTRL runs on his own (autorun); bit 4: lock
 WINDOW = 12           ; step 1: the pick switches with no hysteresis while frame counter - contact frame < 12
                       ; (the contact frame and the 11 after it), once per play
 
@@ -59,7 +59,8 @@ TGTH   = ${ASSIST.TGTH}
 LASTBS = ${ASSIST.LASTBS}     ; ball state at the last UPDATE
 LASTV  = ${ASSIST.LASTV}      ; sign bits of ball dU (bit 7) and dH (bit 6) at the last UPDATE
 MANUAL = ${ASSIST.MANUAL}     ; bit 7: step 1's no-hysteresis window is over; bit 6: the ball went above the catch
-                      ; window this play (a fly or pop-up: aim leaves it alone); the rest for later steps
+                      ; window this play (a fly or pop-up: aim leaves it alone); bits 1-5: padwatch (human side);
+                      ; bit 0 for step 3
 SCORE  = ${ASSIST.SCORE}      ; 9 scores by code - 5 (255 = not a candidate)
 AIRF   = ${ASSIST.AIRF}       ; 1 = TGT holds the landing point of the current flight; 2 = its 255-frame cap was hit
 RR     = ${ASSIST.RR}       ; step 2: slot (code - 5) evaluated last by the round robin
@@ -273,6 +274,78 @@ gr_n:    CLC
          RTS
 gr_y:    SEC
          RTS
+
+; padwatch (human side, when assist-autorun or assist-lock is on), once per UPDATE. MANUAL bit 2: the player has
+; pressed a direction since contact (a new press in $012A, so a stick held through contact counts only once it is
+; moved or let go and pressed again); bit 1: he has steered the current CTRL (set by a new press, cleared at each
+; switch, see swtouch), which ends autorun for that fielder; bits 3-5: lock count, 7 on a frame the pad drives CTRL
+; with a direction (touched, or autorun off), then down by 1 a frame. PAD and NEWP hold the frame just run.
+NEWP   = $012A        ; the fielding side's new presses this frame
+padwatch: LDA FEATURES
+         AND #$18
+         BEQ pw_r
+         JSR human
+         BNE pw_r
+         LDA NEWP
+         AND #$0F
+         BEQ pw_1
+         LDA MANUAL            ; a new press: steered since contact, and touched the current CTRL
+         ORA #6
+         STA MANUAL
+pw_1:    LDA PAD
+         AND #$0F
+         BEQ pw_dn
+         LDA MANUAL
+         AND #2
+         BNE pw_lk             ; touched: the pad drives him
+         LDA FEATURES
+         AND #8
+         BNE pw_dn             ; autorun drives him (a stick held through contact)
+pw_lk:   LDA MANUAL
+         ORA #$38
+         STA MANUAL
+         RTS
+pw_dn:   LDA MANUAL
+         AND #$38
+         BEQ pw_r
+         LDA MANUAL
+         SEC
+         SBC #8
+         STA MANUAL
+pw_r:    RTS
+
+; swtouch: at a switch of a human side's CTRL, MANUAL bit 1 = he is being steered already: a direction is held now
+; by a player who has pressed one since contact (bit 2). A stick let go at the switch leaves the new CTRL to autorun.
+swtouch: LDA MANUAL
+         AND #$FD
+         STA MANUAL
+         AND #4
+         BEQ st_r
+         LDA PAD
+         AND #$0F
+         BEQ st_r
+         LDA MANUAL
+         ORA #2
+         STA MANUAL
+st_r:    RTS
+
+; arun: A <> 0 (Z clear) when a human side's CTRL runs on his own: assist-autorun on and not touched (bit 1).
+arun:    LDA MANUAL
+         AND #2
+         BNE ar_no
+         LDA FEATURES
+         AND #8
+         RTS
+ar_no:   LDA #0
+         RTS
+
+; locked: A <> 0 (Z clear) while assist-lock holds a human side's control: lock count (MANUAL bits 3-5) not 0.
+locked:  LDA FEATURES
+         AND #$10
+         BEQ lk_r
+         LDA MANUAL
+         AND #$38
+lk_r:    RTS
 
 ; human: A = the fielding side's controller type, Z set when it is a human pad. Changes X.
 human:   LDX SIDE
@@ -512,7 +585,8 @@ up_o:    JMP up_off
 up_gr:   JSR grace
          BCC up_on
          JMP up_done           ; CTRL stumbling or in a short animation: he stays CTRL, no pick this frame
-up_on:   LDA FEATURES
+up_on:   JSR padwatch
+         LDA FEATURES
          LSR A
          BCC up_s1
          JMP update2           ; step 2: intercept pick
@@ -544,7 +618,11 @@ up_mg:   JSR human
          BEQ up_mh
          LDA #12               ; computer side margin
          BNE up_mm
-up_mh:   LDA #20               ; human side margin
+up_mh:   JSR locked
+         BEQ up_m20
+         LDA #60               ; human side margin while the player steers (assist-lock): 3 x 20
+         BNE up_mm
+up_m20:  LDA #20               ; human side margin
 up_mm:   CLC
          ADC BESTS
          BCS up_done
@@ -1176,17 +1254,24 @@ pd_nc:   LDX CTRL
          BEQ pd_2
          JSR human
          BNE pd_cs             ; a computer side's new CTRL: steered at once
-         LDA #$0F              ; a human side's CTRL: the pad itself (until the next switch)
+         JSR swtouch           ; a human side's: is the player steering right now?
+         JSR arun
+         BNE pd_cs             ; no, and autorun is on: he runs on his own, like a computer side's CTRL
+pd_hp:   LDA #$0F              ; else the pad itself
          LDX CTRL
          JSR nibsetc
          JMP pd_2
-pd_c:    LDA CTRL              ; no switch: a computer side's CTRL is steered every second frame
-         BEQ pd_2
-         LDA FRAME
+pd_c:    LDA CTRL              ; no switch: CTRL steered every second frame (a computer side's, or a human side's
+         BEQ pd_2              ; running on his own); a human side's touched CTRL gets the pad at once, any frame
+         JSR human
+         BEQ pd_ch
+pd_ce:   LDA FRAME
          LSR A
          BCS pd_2
-         JSR human
-         BEQ pd_2
+         BCC pd_cs
+pd_ch:   JSR arun
+         BEQ pd_hp
+         BNE pd_ce
 pd_cs:   LDA CTRL
          SEC
          SBC #5
@@ -1665,7 +1750,11 @@ u2_sel2: LDA FLAGS
          BEQ u2_mh
          LDA #24               ; computer side margin, frames
          BNE u2_mm
-u2_mh:   LDA #40               ; human side margin
+u2_mh:   JSR locked
+         BEQ u2_m40
+         LDA #120              ; human side margin while the player steers (assist-lock): 3 x 40
+         BNE u2_mm
+u2_m40:  LDA #40               ; human side margin
 u2_mm:   CLC
          ADC BESTS2
          BCS u2_keep
@@ -2429,7 +2518,8 @@ export const assist = {
   label: 'Assisted fielding (game picks the fielder)',
   bank3: true,
   build(on) {
-    const features = (on('assist-lead') ? 1 : 0) | (on('assist-switch') ? 2 : 0) | (on('assist-cover') ? 4 : 0)
+    const features = (on('assist-lead') ? 1 : 0) | (on('assist-switch') ? 2 : 0) | (on('assist-cover') ? 4 : 0) |
+      (on('assist-autorun') ? 8 : 0) | (on('assist-lock') ? 16 : 0)
     return [
       { offset: 0xdadc, bytes: [0x20, padsel.addr & 255, padsel.addr >> 8] },
       { offset: 0xc9a7, bytes: [0x20, contact.addr & 255, contact.addr >> 8] },

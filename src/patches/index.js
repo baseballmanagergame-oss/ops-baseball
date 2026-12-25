@@ -16,7 +16,11 @@ import { glue } from './bank3.js'
 export const PATCHABLE_CRC = '3C5C81D4'
 // Sub-switches of assisted fielding: they only shape its FEATURES byte (see assist-fielding.js), no patches of their own.
 const assistLead = { id: 'assist-lead', label: 'Aim ahead of the ball', requires: 'assist', experimental: true, patches: [] }
-export const FIXES = [throwArc, fasterRunners, assist, assistLead]
+// Human side only: the picked fielder runs to the ball until the player touches the stick (FEATURES bit 3), and no
+// automatic switch takes him away while the player is steering, short of a much bigger gap (bit 4).
+const assistAutorun = { id: 'assist-autorun', label: 'Fielder starts running on his own', requires: 'assist', patches: [] }
+const assistLock = { id: 'assist-lock', label: 'Keep control while steering', requires: 'assist', patches: [] }
+export const FIXES = [throwArc, fasterRunners, assist, assistLead, assistAutorun, assistLock]
 // The fixes the app shows and stores settings for.
 export const MENU_FIXES = FIXES.filter((f) => !f.experimental)
 const byId = (id) => FIXES.find((f) => f.id === id)

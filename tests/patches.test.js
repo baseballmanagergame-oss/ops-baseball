@@ -152,18 +152,32 @@ test('assisted fielding: "Aim ahead of the ball" sits right after its parent and
   expect(ids.indexOf('assist-lead')).toBe(ids.indexOf('assist') + 1)
   expect(byId('assist-lead')).toMatchObject({ requires: 'assist', label: 'Aim ahead of the ball', patches: [] })
   const features = (enabled) => buildPatches(PATCHABLE_CRC, enabled).find((x) => x.offset === 0x6010)
-  expect(features({ 'assist-lead': true })).toEqual({ offset: 0x6010, bytes: [1] })
-  expect(features({ 'assist-lead': false })).toEqual({ offset: 0x6010, bytes: [0] })
+  const off = { 'assist-autorun': false, 'assist-lock': false }
+  expect(features({ ...off, 'assist-lead': true })).toEqual({ offset: 0x6010, bytes: [1] })
+  expect(features({ ...off, 'assist-lead': false })).toEqual({ offset: 0x6010, bytes: [0] })
   expect(features({ assist: false, 'assist-lead': true })).toBeUndefined()
   expect(isOn({ assist: false, 'assist-lead': true }, 'assist-lead')).toBe(false)
+})
+
+test('assisted fielding: "Fielder starts running on his own" (bit 3) and "Keep control while steering" (bit 4) are menu sub-switches, on by default', () => {
+  const ids = FIXES.map((f) => f.id)
+  expect(ids.slice(ids.indexOf('assist'))).toEqual(['assist', 'assist-lead', 'assist-autorun', 'assist-lock'])
+  expect(byId('assist-autorun')).toMatchObject({ requires: 'assist', label: 'Fielder starts running on his own', patches: [] })
+  expect(byId('assist-lock')).toMatchObject({ requires: 'assist', label: 'Keep control while steering', patches: [] })
+  expect(MENU_FIXES.map((f) => f.id)).toEqual(expect.arrayContaining(['assist-autorun', 'assist-lock']))
+  const features = (enabled) => buildPatches(PATCHABLE_CRC, enabled).find((x) => x.offset === 0x6010)
+  expect(features({ 'assist-lock': false })).toEqual({ offset: 0x6010, bytes: [8] })
+  expect(features({ 'assist-autorun': false })).toEqual({ offset: 0x6010, bytes: [16] })
+  expect(features({ assist: false, 'assist-autorun': true })).toBeUndefined()
+  expect(isOn({ assist: false }, 'assist-lock')).toBe(false)
 })
 
 test('experimental fixes (assist-lead until the owner signs it off) are off unless explicitly on, and not in the menu', () => {
   expect(byId('assist-lead').experimental).toBe(true)
   expect(isOn({}, 'assist-lead')).toBe(false)
   expect(isOn({ 'assist-lead': true }, 'assist-lead')).toBe(true)
-  // Defaults: FEATURES = 0 (step 1 only)
-  expect(buildPatches(PATCHABLE_CRC, {}).find((x) => x.offset === 0x6010)).toEqual({ offset: 0x6010, bytes: [0] })
+  // Defaults: step 1, with autorun and lock on (FEATURES = 8 + 16)
+  expect(buildPatches(PATCHABLE_CRC, {}).find((x) => x.offset === 0x6010)).toEqual({ offset: 0x6010, bytes: [24] })
   expect(MENU_FIXES.map((f) => f.id)).toEqual(FIXES.filter((f) => f.id !== 'assist-lead').map((f) => f.id))
   withFixes([{ id: 'exp-x', label: 'X', experimental: true, patches: [{ offset: 0x300, bytes: [1] }] }], () => {
     expect(buildPatches(PATCHABLE_CRC, {})).not.toContainEqual({ offset: 0x300, bytes: [1] })

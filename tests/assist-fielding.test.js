@@ -564,7 +564,7 @@ test('step 2: cost of the round robin and of a full re-pick', () => {
   const mean = (a) => Math.round(a.reduce((x, y) => x + y) / a.length)
   console.log(`step 2 cycles: round robin max ${Math.max(...rr)} mean ${mean(rr)}; full re-pick ${full.join(" ")}; fly landing frame ${land}`)
   // (These first calls now also run the pads phase for every chaser, which the chasers' own calls used to do.)
-  expect(Math.max(...rr)).toBeLessThan(6500)
+  expect(Math.max(...rr)).toBeLessThan(6600) // (6500 before padwatch / lock)
   expect(mean(rr)).toBeLessThan(4200) // (was 4000; the loose-ball checks add about 100)
   // the last re-pick frame may also work out the new CTRL's point (7500 before the loose-ball checks)
   expect(Math.max(...full)).toBeLessThan(7700)
@@ -898,4 +898,109 @@ test('a ball state the patch does not know: chasers get the game\'s own pad', ()
   w.mem[0x0451] = 9 // held: chasers back to AUTO (not the pad)
   w.nextFrame()
   expect(w.padFor('LF', 0x05)).not.toBe(0x05)
+})
+
+// assist-autorun (FEATURES bit 3) and assist-lock (bit 4), human side only. $0128 = the pad, $012A = its new presses.
+const AUTORUN = (id) => id === 'assist-autorun'
+const LOCK = (id) => id === 'assist-lock'
+const press = (w, pad, fresh) => { w.mem[0x0128] = pad; w.mem[0x012a] = fresh }
+
+test('autorun: the human CTRL runs to the ball on his own until the player presses a direction', () => {
+  const w = world({ on: AUTORUN, ball: { state: 5, u: 230, h: 380 }, fielders: { SS: { state: 3, at: [196, 338] } } })
+  w.contact(); w.nextFrame()
+  expect(w.padFor('SS', 0)).toBe(0x09) // up and right, toward 6 U below the ball: no pad needed
+  expect(w.ctrl()).toBe(10)
+  w.nextFrame(); w.nextFrame()
+  expect(w.padFor('SS', 0)).toBe(0x09)
+  // A new press of left: from the next update on he follows the pad
+  w.nextFrame(); w.mem[0x012a] = 0x02
+  w.padFor('SS', 0x02)
+  w.mem[0x012a] = 0; w.nextFrame()
+  expect(w.padFor('SS', 0x02)).toBe(0x02)
+  w.nextFrame()
+  expect(w.padFor('SS', 0)).toBe(0) // and lets go: stands (the pad), no autorun again for him
+})
+
+test('autorun: a stick held through contact is not a touch until it is moved or let go and pressed again', () => {
+  const w = world({ on: AUTORUN, ball: { state: 5, u: 230, h: 380 }, fielders: { SS: { state: 3, at: [196, 338] } } })
+  press(w, 0x04, 0) // down held from before contact (no new press)
+  w.contact(); w.nextFrame()
+  expect(w.padFor('SS', 0x04)).toBe(0x09)
+  for (let i = 0; i < 6; i++) { w.nextFrame(); expect(w.padFor('SS', 0x04)).toBe(0x09) }
+  w.nextFrame(); w.mem[0x012a] = 0x01 // adds right: a new press
+  w.padFor('SS', 0x05)
+  w.mem[0x012a] = 0; w.nextFrame()
+  expect(w.padFor('SS', 0x05)).toBe(0x05)
+})
+
+test('autorun: after a switch the new CTRL runs on his own again, unless the player is steering at that moment', () => {
+  const run = (padAtSwitch) => {
+    const w = world({ on: AUTORUN, ball: { state: 5, u: 196, h: 340 }, fielders: { SS: { state: 3 }, LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 } } })
+    w.contact(); w.nextFrame(); w.mem[0x012a] = 0x08; w.padFor('SS', 0x08) // touched SS at once
+    w.mem[0x012a] = 0; w.nextFrame(); w.padFor('SS', 0x08)
+    // in the window the ball moves out to CF: CTRL becomes CF
+    w.mem[0x0452] = 330 & 255; w.mem[0x0453] = 330 >> 8; w.mem[0x0454] = 380 & 255; w.mem[0x0455] = 380 >> 8
+    w.nextFrame(); w.padFor('SS', padAtSwitch)
+    expect(w.ctrl()).toBe(12)
+    w.nextFrame(); w.nextFrame()
+    return w.padFor('CF', padAtSwitch)
+  }
+  expect(run(0)).toBe(0x04) // let go: CF at (330, 384) runs on his own to 6 U below the ball (330, 380): down
+  expect(run(0x02)).toBe(0x02) // still steering: the new CTRL follows the pad
+})
+
+test('autorun off (FEATURES bit 3 clear): the human CTRL follows the pad from contact, as before', () => {
+  const w = world({ ball: { state: 5, u: 230, h: 380 }, fielders: { SS: { state: 3, at: [196, 338] } } })
+  w.contact(); w.nextFrame()
+  expect(w.padFor('SS', 0)).toBe(0)
+  expect(assist.build(AUTORUN)[3].bytes).toEqual([8])
+  expect(assist.build(LOCK)[3].bytes).toEqual([16])
+})
+
+// lock: as holdCase (SS picked, then the ball moves toward 2B), with the player steering SS the whole time.
+function lockCase(h, steerFrames, on = LOCK) {
+  const w = world({ on, ball: { state: 5, u: 196, h: 340 }, fielders: { SS: { state: 3 }, '2B': { state: 3 } } })
+  w.contact(); w.nextFrame(); w.padFor('SS')
+  pastWindow(w, 'SS')
+  expect(w.ctrl()).toBe(10)
+  w.mem[0x0454] = h & 255; w.mem[0x0455] = h >> 8
+  const ctrlAfter = []
+  for (let i = 1; i <= 40; i++) {
+    const pad = i <= steerFrames ? 0x01 : 0
+    w.mem[0x012a] = i === 1 ? pad : 0
+    w.nextFrame(); w.padFor('SS', pad); ctrlAfter.push(w.ctrl())
+  }
+  return ctrlAfter
+}
+
+test('lock: while the player steers, a candidate better by the normal margin does not take control', () => {
+  const free = lockCase(428, 40, () => false) // gap 41 > 20: switches at HOLD 20 without the lock
+  expect(free[19]).toBe(8)
+  const locked = lockCase(428, 40) // with the lock the margin is 60
+  expect(locked.every((c) => c === 10)).toBe(true)
+})
+
+test('lock: it lets go about 8 frames after the stick is released, then the normal rules switch', () => {
+  const c = lockCase(428, 25)
+  expect(c.slice(0, 31).every((x) => x === 10)).toBe(true) // steering to 25, then 7 frames of lock
+  expect(c.slice(33)).toContain(8)
+})
+
+test('lock: a much bigger gap (over 3 x the human margin) still switches while steering', () => {
+  const w = world({ on: LOCK, ball: { state: 5, u: 196, h: 340 }, fielders: { SS: { state: 3 }, '2B': { state: 3, at: [196, 470] } } })
+  w.contact(); w.nextFrame(); w.padFor('SS')
+  pastWindow(w, 'SS')
+  w.mem[0x0454] = 470 & 255; w.mem[0x0455] = 470 >> 8 // the ball on 2B: SS 62, 2B 0
+  const seen = []
+  for (let i = 1; i <= 25; i++) { w.mem[0x012a] = i === 1 ? 1 : 0; w.nextFrame(); w.padFor('SS', 0x01); seen.push(w.ctrl()) }
+  expect(seen).toContain(8)
+})
+
+test('lock does not touch the window after contact: steering there still lets the pick switch', () => {
+  const w = world({ on: LOCK, ball: { state: 5, u: 196, h: 340 }, fielders: { SS: { state: 3 }, LF: { state: 3 }, CF: { state: 3 } } })
+  w.contact(); w.nextFrame(); w.mem[0x012a] = 1; w.padFor('SS', 1)
+  expect(w.ctrl()).toBe(10)
+  w.mem[0x0452] = 330 & 255; w.mem[0x0453] = 330 >> 8; w.mem[0x0454] = 380 & 255; w.mem[0x0455] = 380 >> 8
+  w.mem[0x012a] = 0; w.nextFrame(); w.padFor('SS', 1)
+  expect(w.ctrl()).toBe(12)
 })
