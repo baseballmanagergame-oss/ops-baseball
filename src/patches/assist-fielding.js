@@ -3,17 +3,23 @@
 // spots instead of all copying the same pad. Code lives in bank 3 (see bank3.js); see docs/rbi-fielding-notes.md,
 // "Assisted fielder control design (Task 8)" and "Assisted fielding: implementation facts".
 //
-// Hooks (both through the bank-7 far call, both reached only from the main loop):
+// Hooks (all through the bank-7 far call, all reached only from the main loop):
 //   H1  6:DACC (file 0xDADC), the chase state's 3-byte read of the defence pad -> JSR <PADSEL stub>.
-//       The game masks the low 4 bits of A right after, and reloads X and Y before using them.
+//       The game masks the low 4 bits of A right after, and reloads X and Y before using them. Once UPDATE has run
+//       for the frame, the stub answers from the pad cache (PCACHE) without a far call.
 //   H2  6:C997 (file 0xC9A7), the 3-byte call to the "who chases / who covers" routine at the batted-ball launch
 //       -> JSR <CONTACT stub>, whose stub first makes the original call (JSR $EA33).
+//   H3  7:F037 (file 0xF047), the main loop's "set the wait flag ($02 = 1)" just before it waits for the NMI ->
+//       JSR <IDLE stub> + NOP: the stub sets the flag, then (during a play) runs UPDATE for the coming frame in the
+//       time the game would spend waiting. So UPDATE's cost no longer lands inside a frame's work (see the notes,
+//       "Assisted fielding: lag fix").
 import { assemble } from './asm6502.js'
 import { stub, bank3Patch } from './bank3.js'
 
 export const ASSIST = {
   CTRL: 0x06e0, HOLD: 0x06e1, LASTF: 0x06e2, PLAY: 0x06e3, TGTU: 0x06e4, TGTH: 0x06e6, LASTBS: 0x06e8, LASTV: 0x06e9,
   MANUAL: 0x06ea, SCORE: 0x06eb, AIRF: 0x06f4, RR: 0x06f5, LANDF: 0x06f6, PEND: 0x06f7, FEATURES: 0xa000, CODE: 0xa010,
+  PCNT: 0x06be, PCTRL: 0x06bf, PCACHE: 0x06fb,
 }
 
 const SRC = `
@@ -60,6 +66,13 @@ RR     = ${ASSIST.RR}       ; step 2: slot (code - 5) evaluated last by the roun
 PEND   = ${ASSIST.PEND}       ; step 2: 1 = a change came in a frame that ran the landing simulation: re-pick next frame
 LANDF  = ${ASSIST.LANDF}       ; step 2: frame counter value when the current flight comes down (valid while AIRF <> 0)
 CFRAME = ${ASSIST.LANDF}       ; step 1 (same byte, step 2 does not use it this way): frame counter at contact
+; ---- pad cache (spare RAM around the far call's bytes; initialised by CONTACT) ----
+PCACHE = ${ASSIST.PCACHE}       ; 5: the pad of each fielder, a nibble per code - 5 (even: low nibble, odd: high),
+                      ; stored EOR $F, where pad $F means obey the pad itself (a human side's CTRL), so RAM that
+                      ; was never written (0) also means the game's pad. The bank-7 PADSEL stub answers from it
+                      ; without a far call once UPDATE has run this frame (LASTF = frame counter)
+PCNT   = ${ASSIST.PCNT}       ; pads phases since contact (caps at 255); 0 = the first one: work out everyone
+PCTRL  = ${ASSIST.PCTRL}       ; CTRL at the last pads phase
 
 ; ---- scratch, spare RAM $06C0-$06DF (only meaningful inside one call) ----
 SAVPTR = $06C0        ; 2: the game's $36/$37 while UPDATE walks the fielders
@@ -77,7 +90,8 @@ Z      = $06D5        ; 3: simulated height, 1/256 px, signed
 MA     = $06D8        ; 3: multiplicand (absolute)
 P      = $06DB        ; 3: product
 CHG    = $06DE        ; 1 = ball state or velocity signs changed this frame
-FLAGS  = $06DF        ; bit 0: CTRL was seen as a candidate (pick); bit 7: sign (mul)
+FLAGS  = $06DF        ; bit 0: CTRL was seen as a candidate (pick); bit 7: sign (mul); in the pads phase
+                      ; bit 7: the backup point is made this frame
 ; Shared bytes (each pair is never live at the same time):
 BEST   = $06DB        ; (P) best candidate code: pick and the hysteresis, after land/mul are done
 BESTS  = $06DC        ; (P+1) its score
@@ -88,6 +102,10 @@ UA     = $06D5        ; 3 (Z): U accumulator in land's drag path (after the heig
 V4     = $06D2        ; 3 (D): 4 x dU in land's drag path
 BKU    = $06D5        ; 2 (Z, Z+1): backup point for outfielders, made at the end of UPDATE (after land) and
 BKH    = $06D7        ; 2 (Z+2, MA): read by AUTO for the rest of the frame
+NV     = $06D9        ; (MA+1) nibble being stored (pads phase, after all the scoring)
+PSLOT  = $06DA        ; (MA+2) pads phase: slot being looked at
+PK     = $06DD        ; (P+2) pads phase: PCACHE byte being looked at
+PMASK  = $06D4        ; (D+2) pads phase: $0F (even slots: low nibbles) or $F0 (odd slots: high nibbles)
 ; Step 2 (update2 and what it calls; laid over step 1's bytes where their uses never meet; land runs first):
 SVU    = $06C3        ; 3 (SU, SH lo): the walk's U step, 2 x 8 x dU, 1/256 px, signed (dead once the walk ends)
 SVH    = $06C6        ; 3 (SH hi, DU): H step, 8 x dH
@@ -120,35 +138,70 @@ padsel:  LDA BST
          LDA #0                ; between plays / pitch: forget the play, game unchanged
          STA PLAY
          STA CTRL
+ps_idle: LDA FRAME             ; no play: every chaser obeys the pad, and the stub answers that for the rest of
+         STA LASTF             ; this frame
+         LDA #0                ; (pad $F, stored EOR $F)
+         LDX #4
+ps_fl:   STA PCACHE,X
+         DEX
+         BPL ps_fl
 ps_pad:  LDA PAD
          RTS
 ps_play: LDA PLAY
-         BEQ ps_pad            ; no batted ball since the last dead ball: game unchanged
+         BEQ ps_idle           ; no batted ball since the last dead ball: game unchanged
          LDA FRAME
          CMP LASTF
-         BEQ ps_dec
+         BEQ getpad
          STA LASTF
-         JSR update            ; first chaser this frame: refresh target and pick
-ps_dec:  LDY #0
+         JSR update            ; first chaser this frame: target, pick, and every pad (pads phase)
+; getpad: A = the pad for the record at ($36) from PCACHE (the bank-7 stub does the same without a far call).
+getpad:  LDY #0
          LDA (PTR),Y
-         STA CUR
-         CMP #14
+         SEC
+         SBC #5
+         CMP #9
          BCS ps_pad            ; not a fielder code (5..13): leave him to the game
-         CMP #5
-         BCC ps_pad
-         CMP CTRL
-         BNE auto
-         JSR human
-         BEQ ps_pad            ; the controlled fielder on a human side: the player's pad
-         LDA TGTU              ; computer side: steer him at the target ourselves
-         STA SU
-         LDA TGTU+1
-         STA SU+1
-         LDA TGTH
-         STA SH
-         LDA TGTH+1
-         STA SH+1
-         JMP steer
+         JSR nibget
+         CMP #$0F
+         BEQ ps_pad
+         RTS
+; nibget: A = the pad in PCACHE for slot A (code - 5, 0..8), Z set when 0. Changes Y.
+nibget:  LSR A
+         TAY
+         LDA PCACHE,Y
+         BCC ng_lo
+         LSR A
+         LSR A
+         LSR A
+         LSR A
+ng_lo:   AND #$0F
+         EOR #$0F
+         RTS
+
+; =====================================================================================================
+; IDLE: the main loop, after a frame's work, just before it waits for the NMI (its stub skips this while PLAY = 0).
+; Runs UPDATE for the coming frame in the time the game would spend waiting, so that frame's chasers all get their
+; pads from the bank-7 fast path. If the NMI comes while the scoring runs (the game is short of time), the pads phase
+; is left for later: the cache keeps last frame's pads for one more frame. Either way LASTF = the coming frame's
+; counter (the main loop adds 1 after the wait). CONTACT sets LASTF back, so a contact frame still runs UPDATE from
+; the first chaser, as before.
+NMIWAIT = $02          ; the main loop sets it to 1 and waits for the NMI to clear it
+idle:    LDA BST
+         CMP #2
+         BCS id_on
+         LDA #0                ; between plays: as PADSEL
+         STA PLAY
+         STA CTRL
+         RTS
+id_on:   JSR upcore
+         LDA NMIWAIT
+         BEQ id_st             ; the NMI came meanwhile
+         JSR pads
+id_st:   JSR uprest
+         LDX FRAME
+         INX
+         STX LASTF
+         RTS
 
 ; human: A = the fielding side's controller type, Z set when it is a human pad. Changes X.
 human:   LDX SIDE
@@ -192,7 +245,20 @@ au_keep: LDA TGTH
          LDA TGTH+1
          STA SH+1
          JMP steer
-backup:  LDA BKU               ; behind the controlled outfielder (point made by UPDATE)
+backup:  LDA FLAGS             ; behind the controlled outfielder: the point is made once a frame, when the
+         BMI bk_have           ; first outfielder needs it (FLAGS bit 7, cleared by the pads phase)
+         LDA PTR
+         PHA
+         LDA PTR+1
+         PHA
+         JSR bkpoint
+         PLA
+         STA PTR+1
+         PLA
+         STA PTR
+         LDA #$80
+         STA FLAGS
+bk_have: LDA BKU
          STA SU
          LDA BKU+1
          STA SU+1
@@ -324,7 +390,15 @@ lim_r:   RTS
 
 ; =====================================================================================================
 ; UPDATE: once per frame while a play is on. Refreshes the target, scores every chaser and picks CTRL.
-update:  LDA PTR               ; the walk below borrows the game's record pointer; put it back at the end
+update:  JSR upcore
+         JSR pads
+uprest:  LDA SAVPTR
+         STA PTR
+         LDA SAVPTR+1
+         STA PTR+1
+         RTS
+; upcore: UPDATE without the pads phase: target, scores, CTRL.
+upcore:  LDA PTR               ; the walk below borrows the game's record pointer; UPDATE / IDLE put it back
          STA SAVPTR
          LDA PTR+1
          STA SAVPTR+1
@@ -349,10 +423,11 @@ up_same: STX CHG
          LDA BST
          STA LASTBS
          CMP #3                ; loose only in states 3, 4, 5
-         BCC up_off
+         BCC up_o
          CMP #6
-         BCS up_off
-         LDA FEATURES
+         BCC up_on
+up_o:    JMP up_off
+up_on:   LDA FEATURES
          LSR A
          BCC up_s1
          JMP update2           ; step 2: intercept pick
@@ -395,18 +470,10 @@ up_sw:   LDA BEST
          STA CTRL
          LDA #0
          STA HOLD
-up_done: LDA CTRL
-         CMP #11
-         BCC up_ret
-         JSR bkpoint
-         JMP up_ret
+         BEQ up_done
 up_off:  LDA #0                ; ball held, thrown, ...: nobody is controlled
          STA CTRL
-up_ret:  LDA SAVPTR
-         STA PTR
-         LDA SAVPTR+1
-         STA PTR+1
-         RTS
+up_done: RTS
 
 ; target: TGT = the landing point while the ball is in the air (state 3 and Z >= 12 or dZ > 0), recomputed only
 ; when it takes off again or the ball state / direction changed (and every 8 frames while a high fly is more than
@@ -976,8 +1043,173 @@ sc_neg:  BCS sc_ret
 sc_ret:  RTS
 bias:    .byte 8, 8, 0, -2, -2, -4, -6, -8, -6
 
+; =====================================================================================================
+; pads phase, at the end of every UPDATE: brings PCACHE up to date for this frame.
+;   CTRL: a human side's gets $F (the pad) when he becomes CTRL; a computer side's is steered at TGT then and every
+;   second frame. One who stops being CTRL gets his own pad at once. The other chasers (AUTO; state 3, or 2 =
+;   starting): all of them on the first phase after contact; then a moving one (pad <> 0) every 4 frames (slot & 3 =
+;   frame counter & 3), and a standing one every 32 frames (slot = frame counter & 31). Fielders run at about half a
+;   px a frame, so a pad up to 3 frames old overshoots by under 2 px, inside STEER's dead zone (2 px in U, 4 in H):
+;   nobody dances around his spot. Changes PTR (UPDATE restores it).
+pads:    LDA #0
+         STA FLAGS             ; no backup point yet this frame
+         LDA CTRL
+         CMP PCTRL
+         BEQ pd_c
+         LDX PCTRL             ; a switch:
+         STA PCTRL
+         TXA
+         BEQ pd_new
+         SEC
+         SBC #5
+         JSR slotpad           ; the one who was controlled: his own pad from now on
+pd_new:  LDX CTRL
+         BEQ pd_u
+         JSR human
+         BNE pd_cs             ; a computer side's new CTRL: steered at once
+         LDA #$0F              ; a human side's CTRL: the pad itself (until the next switch)
+         LDX CTRL
+         JSR nibsetc
+         JMP pd_u
+pd_c:    LDA CTRL              ; no switch: a computer side's CTRL is steered every second frame
+         BEQ pd_u
+         LDA FRAME
+         LSR A
+         BCS pd_u
+         JSR human
+         BEQ pd_u
+pd_cs:   LDA CTRL
+         SEC
+         SBC #5
+         ASL A
+         TAX
+         LDA FPTRS,X
+         STA PTR
+         LDA FPTRS+1,X
+         STA PTR+1
+         LDA TGTU
+         STA SU
+         LDA TGTU+1
+         STA SU+1
+         LDA TGTH
+         STA SH
+         LDA TGTH+1
+         STA SH+1
+         JSR steer
+         LDX CTRL
+         JSR nibsetc
+pd_u:    LDX PCNT
+         BNE pd_mv
+         TXA                   ; first phase after contact: every slot
+pd_all:  STA PSLOT
+         JSR pdone
+         LDX PSLOT
+         INX
+         TXA
+         CMP #9
+         BCC pd_all
+         BCS pd_end
+pd_mv:   LDA FRAME             ; moving ones (pad <> 0) whose slot & 3 = frame counter & 3 (each every 4 frames):
+         AND #3                ; PCACHE bytes q / 2, + 2, + 4; low nibbles when q is even, high ones when odd
+         LSR A
+         TAX
+         LDA #$0F
+         BCC pd_m0
+         LDA #$F0
+pd_m0:   STA PMASK
+pd_mb:   LDA PCACHE,X
+         AND PMASK
+         CMP PMASK
+         BEQ pd_ms             ; standing (stored EOR $F)
+         STX PK
+         TXA
+         ASL A
+         BIT PMASK
+         BPL pd_m1
+         ORA #1
+pd_m1:   CMP #9
+         BCS pd_m2             ; (byte 4's high nibble is no slot)
+         STA PSLOT
+         JSR pdone
+pd_m2:   LDX PK
+pd_ms:   INX
+         INX
+         CPX #5
+         BCC pd_mb
+         LDA FRAME             ; and a standing one by frame counter & 31 (each every 32 frames): his spot or point
+         AND #31               ; may have moved, or he may have just started chasing
+         CMP #9
+         BCS pd_end
+         STA PSLOT
+         JSR nibget
+         BNE pd_end            ; moving: done above on his frames
+         JSR pdone
+pd_end:  INC PCNT
+         BNE pd_r
+         DEC PCNT
+pd_r:    RTS
+; pdone: slot PSLOT, unless he is CTRL or not chasing: his pad into PCACHE.
+pdone:   LDA PSLOT
+         CLC
+         ADC #5
+         CMP CTRL
+         BEQ pdo_r
+         LDA PSLOT
+         ASL A
+         TAX
+         LDA FPTRS,X
+         STA PTR
+         LDA FPTRS+1,X
+         STA PTR+1
+         LDY #1
+         LDA (PTR),Y
+         CMP #3
+         BEQ pdo_go
+         CMP #2                ; 2: just starting to chase; others: PADSEL does not ask for him
+         BNE pdo_r
+pdo_go:  LDA PSLOT
+         JMP curpad
+pdo_r:   RTS
+; slotpad: the AUTO pad of the uncontrolled fielder in slot A (code A + 5), stored in his PCACHE nibble.
+slotpad: ASL A
+         TAX
+         LDA FPTRS,X
+         STA PTR
+         LDA FPTRS+1,X
+         STA PTR+1
+         TXA
+         LSR A
+; curpad: the same with ($36) already on his record.
+curpad:  CLC
+         ADC #5
+         STA CUR
+         JSR auto
+         LDX CUR
+; nibsetc: store A (0..15) as the PCACHE nibble of code X. Changes A, Y.
+nibsetc: EOR #$0F              ; (stored EOR $F)
+         STA NV
+         TXA
+         SEC
+         SBC #5
+         LSR A
+         TAY
+         LDA NV
+         BCS ns_hi
+         EOR PCACHE,Y          ; low nibble: ((new ^ old) & $0F) ^ old
+         AND #$0F
+         BCC ns_st
+ns_hi:   ASL A
+         ASL A
+         ASL A
+         ASL A
+         EOR PCACHE,Y
+         AND #$F0
+ns_st:   EOR PCACHE,Y
+         STA PCACHE,Y
+         RTS
+
 ; bkpoint: BKU/BKH = the controlled outfielder's spot plus a quarter of his offset from home plate (99, 384),
-; clamped to 12 U / 24 H: a point behind him on the line from home. Changes PTR (UPDATE restores it).
+; clamped to 12 U / 24 H: a point behind him on the line from home. Changes PTR (the caller restores it), T, X, Y.
 bkpoint: LDA CTRL
          SEC
          SBC #5
@@ -988,81 +1220,78 @@ bkpoint: LDA CTRL
          LDA FPTRS+1,X
          STA PTR+1
          LDY #2
-         SEC
          LDA (PTR),Y
+         SEC
          SBC #99
          STA T
          INY
          LDA (PTR),Y
          SBC #0
-         STA T+1
          LDX #12
-         JSR qclamp
+         JSR qc8
          LDY #2
-         CLC
-         LDA (PTR),Y
-         ADC T
+         JSR addoff
          STA BKU
-         INY
+         STX BKU+1
+         LDY #4
          LDA (PTR),Y
-         ADC T+1
-         STA BKU+1
-         INY
          SEC
-         LDA (PTR),Y
          SBC #<384
          STA T
          INY
          LDA (PTR),Y
          SBC #>384
-         STA T+1
          LDX #24
-         JSR qclamp
+         JSR qc8
          LDY #4
+         JSR addoff
+         STA BKH
+         STX BKH+1
+         RTS
+; qc8: A = the 16-bit signed value (A high, T low) / 4 (rounded down) clamped to -X..X, as a signed byte. Uses T+1,
+; T+2, Y.
+qc8:     STX T+2
+         TAY
+         BMI qc_n
+         BNE qc_x              ; 256 or more: over any limit
+         LDA T
+         LSR A
+         LSR A
+         CMP T+2
+         BCC qc_r
+qc_x:    LDA T+2
+qc_r:    RTS
+qc_n:    LDA #0                ; T+1 = -X
+         SEC
+         SBC T+2
+         STA T+1
+         INY
+         BNE qc_m              ; below -256: the limit
+         LDA T                 ; -256..-1: / 4 is $C0..$FF
+         SEC
+         ROR A
+         SEC
+         ROR A
+         CMP T+1
+         BCS qc_r              ; not below -X
+qc_m:    LDA T+1
+         RTS
+; addoff: A/X (low/high) = the 16-bit value at ($36),Y plus the signed byte A. Uses T, T+1.
+addoff:  STA T
+         EOR #$80              ; T+1 = the sign extension ($00 or $FF)
+         CMP #$80
+         LDA #0
+         SBC #0
+         STA T+1
          CLC
          LDA (PTR),Y
          ADC T
-         STA BKH
+         PHA
          INY
          LDA (PTR),Y
          ADC T+1
-         STA BKH+1
-         RTS
-; qclamp: T (16-bit signed) = T / 4 clamped to -X..X. Uses T+2.
-qclamp:  STX T+2
-         LDY #2
-qc_sh:   LDA T+1
-         CMP #$80
-         ROR T+1
-         ROR T
-         DEY
-         BNE qc_sh
-         LDA T+1
-         BMI qc_neg
-         BNE qc_pos
-         LDA T
-         CMP T+2
-         BCC qc_ok
-         BEQ qc_ok
-qc_pos:  LDA T+2
-         STA T
-         LDA #0
-         STA T+1
-qc_ok:   RTS
-qc_neg:  CMP #$FF
-         BNE qc_lo
-         SEC
-         LDA #0
-         SBC T+2
-         CMP T                 ; -X <= T (low bytes, both in $80..$FF range of -128..-1)?
-         BCC qc_ok
-         BEQ qc_ok
-qc_lo:   SEC
-         LDA #0
-         SBC T+2
-         STA T
-         LDA #$FF
-         STA T+1
+         TAX
+         PLA
          RTS
 
 ; =====================================================================================================
@@ -1913,21 +2142,69 @@ contact: LDA #1
          STA AIRF
          STA RR
          STA PEND
+         STA PCNT
+         STA PCTRL
          LDA #$FF
-         STA LASTBS
+         STA LASTBS            ; and everyone stands (pad 0, stored EOR $F) until the first pads phase
+         LDX #4
+ct_cl:   STA PCACHE,X
+         DEX
+         BPL ct_cl
          LDA FRAME
          STA CFRAME
          SEC
          SBC #1
-         STA LASTF
+         STA LASTF             ; (also makes the bank-7 stub go through the far call)
          RTS
 `
 const { bytes, labels } = assemble(SRC, ASSIST.CODE)
-const padsel = stub('assist-padsel', labels.padsel)
+// PADSEL's bank-7 fast path: once UPDATE has run this frame (LASTF = frame counter), every later chaser's pad comes
+// straight from PCACHE, with no far call. It changes Y (the game reloads X and Y after the hook and masks A to its
+// low 4 bits). Otherwise it falls through to the normal far call.
+const hex = (v) => '$' + v.toString(16)
+const FAST = `
+         LDA ${hex(ASSIST.LASTF)}
+         CMP $01
+         BNE pf_far
+         LDY #0
+         LDA ($36),Y
+         SEC
+         SBC #5
+         CMP #9
+         BCS pf_pad
+         LSR A
+         TAY
+         LDA ${hex(ASSIST.PCACHE)},Y
+         BCC pf_lo
+         LSR A
+         LSR A
+         LSR A
+         LSR A
+pf_lo:   AND #$0F
+         EOR #$0F
+         CMP #$0F
+         BNE pf_r
+pf_pad:  LDA $0128
+pf_r:    RTS
+pf_far:`
+const padsel = stub('assist-padsel', labels.padsel, { before: FAST })
 const contact = stub('assist-contact', labels.contact, { before: 'JSR $EA33' })
+// IDLE's stub replaces the main loop's 4-byte "set the wait flag" (LDA #1, STA $02 at 7:F037) with JSR + NOP: it sets
+// the flag itself, then far-calls IDLE only while a play is on.
+const idle = stub('assist-idle', labels.idle, {
+  before: `
+         LDA #1
+         STA $02
+         LDA ${hex(ASSIST.PLAY)}
+         BNE id7_go
+         RTS
+id7_go:`,
+})
 ASSIST.padselStub = padsel.addr
 ASSIST.contactStub = contact.addr
+ASSIST.idleStub = idle.addr
 ASSIST.SIZE = bytes.length
+ASSIST.labels = labels // for tests and profiling tools
 
 export const assist = {
   id: 'assist',
@@ -1938,6 +2215,7 @@ export const assist = {
     return [
       { offset: 0xdadc, bytes: [0x20, padsel.addr & 255, padsel.addr >> 8] },
       { offset: 0xc9a7, bytes: [0x20, contact.addr & 255, contact.addr >> 8] },
+      { offset: 0xf047, bytes: [0x20, idle.addr & 255, idle.addr >> 8, 0xea] },
       bank3Patch(ASSIST.FEATURES, [features]),
       bank3Patch(ASSIST.CODE, bytes),
     ]

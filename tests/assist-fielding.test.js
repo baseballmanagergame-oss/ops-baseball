@@ -258,6 +258,8 @@ test('outfielders back up an outfielder who has the play, and steer at most 48 U
   expect(g.ctrl()).toBe(10)
   expect(g.padFor('CF')).toBe(0x04)
   g.mem[0x04e2] = 282 & 255; g.mem[0x04e3] = 282 >> 8 // CF now at U 282: holds there
+  // (pads are worked out once a frame, by UPDATE; a moving fielder's every 4th frame: so it shows within 4 frames)
+  for (let i = 0; i < 4; i++) { g.nextFrame(); g.padFor('SS') }
   expect(g.padFor('CF')).toBe(0)
 })
 
@@ -276,38 +278,85 @@ test('a new play resets the state at contact', () => {
   expect(w.mem[0x06e8]).toBe(0xff)
 })
 
-test('patch layout: hooks, FEATURES byte and code inside $A010-$AFFF', () => {
+test('patch layout: hooks, FEATURES byte and code inside $A010-$B7FF', () => {
   const ps = assist.build(() => false)
   expect(ps[0]).toEqual({ offset: 0xdadc, bytes: [0x20, ASSIST.padselStub & 255, ASSIST.padselStub >> 8] })
   expect(ps[1]).toEqual({ offset: 0xc9a7, bytes: [0x20, ASSIST.contactStub & 255, ASSIST.contactStub >> 8] })
-  expect(ps[2]).toEqual({ offset: 0x6010, bytes: [0] })
-  expect(ps[3].offset).toBe(0x6020)
-  expect(ps[3].bytes.length).toBeLessThanOrEqual(0xb000 - 0xa010) // ratings tables start at $B000
-  expect(assist.build((id) => id === 'assist-lead')[2].bytes).toEqual([1])
-  expect(assist.build((id) => id === 'assist-switch')[2].bytes).toEqual([2])
+  // the main loop's "set the wait flag" (7:F037, file 0xF047) -> JSR <IDLE stub>, NOP
+  expect(ps[2]).toEqual({ offset: 0xf047, bytes: [0x20, ASSIST.idleStub & 255, ASSIST.idleStub >> 8, 0xea] })
+  expect(ps[3]).toEqual({ offset: 0x6010, bytes: [0] })
+  expect(ps[4].offset).toBe(0x6020)
+  expect(ps[4].bytes.length).toBeLessThanOrEqual(0xb800 - 0xa010) // ratings tables start at $B800
+  expect(assist.build((id) => id === 'assist-lead')[3].bytes).toEqual([1])
+  expect(assist.build((id) => id === 'assist-switch')[3].bytes).toEqual([2])
+})
+
+test('IDLE (main loop, before the NMI wait) runs UPDATE for the coming frame; its chasers then skip the far call', () => {
+  const w = world({ ball: { state: 5, u: 190, h: 330, du: 0, dh: 0 }, fielders: { SS: { state: 3 }, '3B': { state: 3, at: [160, 300] }, LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 } } })
+  // no play yet: the stub only sets the wait flag
+  w.mem[0x02] = 0
+  const r0 = w.cpu.call(ASSIST.idleStub)
+  expect(w.mem[0x02]).toBe(1)
+  expect(r0.cycles).toBeLessThan(40)
+  w.contact(); w.nextFrame()
+  expect(w.padFor('SS', 0x08)).toBe(0x08) // contact frame: UPDATE from the first chaser, as before
+  w.mem[0x02] = 0
+  w.cpu.call(ASSIST.idleStub)
+  expect(w.mem[0x06e2]).toBe((w.mem[0x01] + 1) & 255) // LASTF = the coming frame
+  const pcnt = w.mem[0x06be]
+  w.nextFrame()
+  expect(w.padFor('3B', 0x08)).toBe(0x04) // from the cache: back toward his spot
+  expect(w.cycles).toBeLessThan(80) // fast path, no far call
+  expect(w.padFor('SS', 0x09)).toBe(0x09) // the human CTRL: the pad itself
+  expect(w.mem[0x06be]).toBe(pcnt) // no UPDATE ran in the frame
+  expect(w.ctrl()).toBe(10)
+})
+
+test('IDLE: if the NMI comes during the scoring, the pads phase waits (last frame\'s pads stay for one frame)', () => {
+  const w = world({ ball: { state: 5, u: 190, h: 330, du: 0, dh: 0 }, fielders: { SS: { state: 3 }, '3B': { state: 3, at: [160, 300] } } })
+  w.contact(); w.nextFrame(); w.padFor('SS')
+  const pcnt = w.mem[0x06be]
+  // the wait flag is already clear when the scoring ends: the NMI came. (The stub sets it, so start IDLE itself.)
+  w.mem[0x02] = 0
+  w.cpu.call(ASSIST.labels.idle)
+  expect(w.mem[0x06be]).toBe(pcnt) // pads phase skipped
+  expect(w.mem[0x06e2]).toBe((w.mem[0x01] + 1) & 255) // but the frame still takes the fast path
+  w.nextFrame()
+  expect(w.padFor('3B', 0x08)).toBe(0x04) // last frame's pad
 })
 
 test('per-frame cost stays small', () => {
-  // A fly in the air with five chasers: the first PADSEL of a frame runs UPDATE, the rest only decide.
-  // Long flight (hits the 255-frame cap): the worst case for the landing simulation.
+  // A fly in the air with five chasers. The contact frame's first PADSEL runs UPDATE (landing simulation, the pick,
+  // and every chaser's pad once). After that UPDATE runs in IDLE, in the main loop's wait for the NMI, and a frame's
+  // chasers take the bank-7 fast path. Long flight (hits the 255-frame cap): the worst case for the simulation.
+  const chasers = ['P', 'SS', 'LF', 'CF', 'RF']
   const cost = (drag) => {
     const w = world({ ball: { state: 3, u: 99, h: 384, du: 1.5, dh: 0.5, z: 0, dz: 2.5 }, fielders: { P: { state: 3 }, SS: { state: 3 }, LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 } } })
     w.mem[0x017e] = drag
     const contact = w.contact().cycles
     w.nextFrame()
-    const first = w.cpu.call(ASSIST.padselStub).cycles // UPDATE with the landing simulation
-    w.nextFrame()
-    let frame = 0
-    for (const pos of ['P', 'SS', 'LF', 'CF', 'RF']) { w.mem[0x36] = 0x0470 + Object.keys(CODES).indexOf(pos) * 16 & 255; w.mem[0x37] = 4; frame += w.cpu.call(ASSIST.padselStub).cycles }
-    return { contact, first, frame }
+    w.padFor('CF'); const first = w.cycles // UPDATE with the landing simulation
+    const idle = [], frame = []
+    for (let f = 0; f < 8; f++) {
+      w.mem[0x02] = 0; idle.push(w.cpu.call(ASSIST.idleStub).cycles)
+      w.nextFrame()
+      let c = 0
+      for (const pos of chasers) { w.padFor(pos); c += w.cycles }
+      frame.push(c)
+    }
+    const sorted = [...idle].sort((a, b) => a - b)
+    return { contact, first, idle: sorted[sorted.length - 2], rerun: sorted[sorted.length - 1], frame: Math.max(...frame) }
   }
   const plain = cost(0), dragged = cost(7)
-  console.log(`assist cycles: contact ${plain.contact}, first update ${plain.first} (with drag ${dragged.first}), steady frame (5 chasers) ${plain.frame}`)
+  console.log(`assist cycles: contact ${plain.contact}, first update ${plain.first} (with drag ${dragged.first}), idle ${plain.idle} (capped-flight rerun ${plain.rerun}, with drag ${dragged.rerun}), in-frame (5 chasers) max ${plain.frame}`)
   // A frame is about 29,800 CPU cycles. The landing simulation runs once per flight (cached after that; a capped
-  // flight reruns it every 8 frames until it lands inside the cap).
-  expect(plain.first).toBeLessThan(10000)
-  expect(dragged.first).toBeLessThan(14000)
-  expect(plain.frame).toBeLessThan(5000)
+  // flight reruns it every 8 frames until it lands inside the cap). The contact frame also works out every chaser's
+  // pad once (about 1,000 more than before the pad cache).
+  expect(plain.first).toBeLessThan(11000)
+  expect(dragged.first).toBeLessThan(16000)
+  expect(plain.idle).toBeLessThan(4500)
+  expect(dragged.rerun).toBeLessThan(14000)
+  expect(plain.frame).toBeLessThan(5 * 70)
 })
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -490,8 +539,9 @@ test('step 2: cost of the round robin and of a full re-pick', () => {
   expect(f.ctrl()).toBe(12)
   const mean = (a) => Math.round(a.reduce((x, y) => x + y) / a.length)
   console.log(`step 2 cycles: round robin max ${Math.max(...rr)} mean ${mean(rr)}; full re-pick ${full.join(" ")}; fly landing frame ${land}`)
-  expect(Math.max(...rr)).toBeLessThan(6000)
-  expect(mean(rr)).toBeLessThan(3600)
+  // (These first calls now also run the pads phase for every chaser, which the chasers' own calls used to do.)
+  expect(Math.max(...rr)).toBeLessThan(6500)
+  expect(mean(rr)).toBeLessThan(4000)
   expect(Math.max(...full)).toBeLessThan(7500) // the last re-pick frame may also work out the new CTRL's point
 })
 

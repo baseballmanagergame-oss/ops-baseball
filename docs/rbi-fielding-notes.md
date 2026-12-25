@@ -1159,3 +1159,53 @@ Step 1 does not add lag on some plays and adds a lot on others (play 3: about 26
 does not change it. A second run of the fixed build that did not start from a fresh load gave 59 of 164, 63, 34 and
 46 of 250.
 
+## Assisted fielding: lag fix (pad cache, idle hook)
+
+**Measuring lag.** WATCH mode, a saved state just before each of several pitches that were hit (the same savestates
+for every build), the emulator paused and single-stepped for 250 frames from contact; a lag frame is one where the
+frame counter `$01` did not advance while the ball was in play. Each step must wait long enough for the emulator to
+run the frame (70 ms here): at 30 ms some steps were read before their frame ran and showed up as false lag frames,
+which inflated the earlier tables above (for example play 0 read 26 lag frames without assist at 30 ms, 10 at 70 ms;
+repeated runs at 70 ms give the same count). Chrome's tab must stay in the foreground.
+
+**Where the time went.** The game's main loop (7:`F037`) sets `$02` = 1, waits for the NMI to clear it, adds 1 to the
+frame counter and does the frame's work. A frame whose work runs past the next NMI loses a frame. In busy moments of a
+play the game is close to that limit already: adding a dummy delay of about 700 cycles a frame (one far call per
+chaser, returning the pad) cost about 2-4 lag frames per 250, about 2,000 cycles about 10-16. Step 1 cost about
+5,200 cycles a frame in play (5 chasers): far call per chaser (about 690 in all), scoring all chasers (about 1,700),
+and every chaser's AUTO steer (about 1,500).
+
+**Fix (three parts).**
+- **Pad cache.** UPDATE now works out every chaser's pad once a frame (the "pads phase") into a 9-nibble cache,
+  `$06FB`-`$06FF` (the far call's target moved to `$06F9`/`$06FA`). PADSEL's bank-7 stub answers from it with no far
+  call once UPDATE has run for the frame (`LASTF` = frame counter): about 50 cycles a chaser instead of about 150.
+  Nibbles are stored EOR `$F`, so RAM never written (0) means "the game's pad". A human side's CTRL is `$F` (the pad
+  itself). Non-chasers (not in fielder state 2 or 3) are left alone.
+- **Fewer AUTO steers.** A computer side's CTRL is steered at TGT every second frame (and at once when picked); the
+  others: every chaser on the first pads phase after contact, then a moving one (pad not 0) every 4 frames and a
+  standing one every 32 frames. Fielders run at about half a pixel a frame, so a pad up to 3 frames old overshoots by
+  under 2 px, inside STEER's dead zone (2 px in U, 4 in H): nobody dances round his spot. An outfielder told to move
+  by a change of play may start up to 32 frames late (he was standing). The one who stops being CTRL gets his own pad
+  at once. The backup point (`bkpoint`) is made only when an outfielder backing up is worked out, at most once a
+  frame, and is about half as costly as before.
+- **Idle hook.** The main loop's 4-byte "set the wait flag" at 7:`F037` (file `0xF047`) is now `JSR` to a bank-7 stub
+  plus `NOP`. The stub sets `$02` = 1 itself and, while a play is on, far-calls IDLE, which runs UPDATE for the coming
+  frame in the time the game would otherwise spend waiting for the NMI, and sets `LASTF` to the coming frame's
+  counter. If the NMI comes while UPDATE scores (the game is short of time), the pads phase is skipped and the cache
+  keeps last frame's pads for one more frame (in a 167-frame play this happened twice). The contact frame still runs
+  UPDATE from its first chaser (CONTACT sets `LASTF` back), so the first pick is made in the contact frame as before.
+  The pick itself (scoring every candidate every frame, hysteresis, window) is unchanged.
+
+**Result** (lag frames in 250 frames from contact; play numbers are savestates of one WATCH game):
+
+| Build | Play 0 | Play 3 | Play 4 | Play 12 | Play 5 | Play 7 | Total |
+|---|---|---|---|---|---|---|---|
+| No assist | 10 | 6 | 1 | 18 | 2 | 2 | 39 |
+| `assist` before (efea83c) | 53 | 38 | 58 | 59 | 34 | 13 | 255 |
+| `assist` now | 9 | 5 | 1 | 10 | 1 | 1 | 27 |
+
+(With all chasers' pads worked out every frame in IDLE, the total was 44: IDLE then sometimes runs past the NMI.)
+Cycles (test CPU): a frame's 5 chasers about 270 in all; IDLE about 3,000-3,800 (outside the frame's work); the contact
+frame's first PADSEL about 10,400 with the landing simulation (15,100 with drag; it also works out every chaser's
+pad); a capped flight's landing re-run in IDLE about 9,000 (13,100 with drag).
+

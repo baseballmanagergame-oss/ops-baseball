@@ -11,6 +11,8 @@
 // index.js imports those modules in a fixed order; the glue is then the same whichever fixes are switched on.
 //
 // Usage rules:
+// - A hook in the main loop itself is fine (assist's IDLE hook at 7:F037 runs just before the wait for the NMI; the
+//   NMI may come during the far call, which is safe as described for setr7 below).
 // - A hook that uses FAR must never be reachable from the NMI. SAVEA and TGT are shared RAM, so an NMI-time far
 //   call would clobber a main-loop one in progress; nesting is only safe from the main loop.
 // - Bank-3 code must not call game routines that switch R7 through 7:F28A/F2AE (or F29C/F2B4). A hook can run
@@ -18,8 +20,9 @@
 //   $0175) and break the outer restore.
 import { assemble } from './asm6502.js'
 
-// RAM $06F8-$06FF is free (never touched by the game); the far call uses the first five bytes.
-export const RAM = { SAVEA: 0x06f8, TGT: 0x06fb }
+// RAM $06F8-$06FF is free (never touched by the game); the far call uses the first three bytes ($06FB-$06FF hold
+// the assist pad cache).
+export const RAM = { SAVEA: 0x06f8, TGT: 0x06f9 }
 export const FAR_ADDR = 0xeee1
 export const GLUE_END = 0xefdb
 export const R7_SHADOW = 0x20 // the game's RAM copy of MMC3 R7 (the 8 KB bank at $A000)
