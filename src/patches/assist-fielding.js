@@ -19,7 +19,7 @@ import { stub, bank3Patch } from './bank3.js'
 export const ASSIST = {
   CTRL: 0x06e0, HOLD: 0x06e1, LASTF: 0x06e2, PLAY: 0x06e3, TGTU: 0x06e4, TGTH: 0x06e6, LASTBS: 0x06e8, LASTV: 0x06e9,
   MANUAL: 0x06ea, SCORE: 0x06eb, AIRF: 0x06f4, RR: 0x06f5, LANDF: 0x06f6, PEND: 0x06f7, FEATURES: 0xa000, CODE: 0xa010,
-  PCNT: 0x06be, PCTRL: 0x06bf, PCACHE: 0x06fb,
+  SEC2: 0x06be, PCTRL: 0x06bf, PCACHE: 0x06fb,
 }
 
 const SRC = `
@@ -71,8 +71,8 @@ PCACHE = ${ASSIST.PCACHE}       ; 5: the pad of each fielder, a nibble per code 
                       ; stored EOR $F, where pad $F means obey the pad itself (a human side's CTRL), so RAM that
                       ; was never written (0) also means the game's pad. The bank-7 PADSEL stub answers from it
                       ; without a far call once UPDATE has run this frame (LASTF = frame counter)
-PCNT   = ${ASSIST.PCNT}       ; pads phases since contact (caps at 255); 0 = the first one: work out everyone
-PCTRL  = ${ASSIST.PCTRL}       ; CTRL at the last pads phase
+SEC2   = ${ASSIST.SEC2}       ; step 2, computer side, grounder: the second fielder who chases the ball (0 = none)
+PCTRL  = ${ASSIST.PCTRL}       ; bits 0-6: CTRL at the last pads phase; bit 7: a pads phase has run since contact
 
 ; ---- scratch, spare RAM $06C0-$06DF (only meaningful inside one call) ----
 SAVPTR = $06C0        ; 2: the game's $36/$37 while UPDATE walks the fielders
@@ -105,6 +105,8 @@ BKH    = $06D7        ; 2 (Z+2, MA): read by AUTO for the rest of the frame
 NV     = $06D9        ; (MA+1) nibble being stored (pads phase, after all the scoring)
 PSLOT  = $06DA        ; (MA+2) pads phase: slot being looked at
 PK     = $06DD        ; (P+2) pads phase: PCACHE byte being looked at
+S2S    = $06DB        ; (P) pads phase: SEC2 search, best score so far
+S2C    = $06DC        ; (P+1) pads phase: its code
 PMASK  = $06D4        ; (D+2) pads phase: $0F (even slots: low nibbles) or $F0 (odd slots: high nibbles)
 ; Step 2 (update2 and what it calls; laid over step 1's bytes where their uses never meet; land runs first):
 SVU    = $06C3        ; 3 (SU, SH lo): the walk's U step, 2 x 8 x dU, 1/256 px, signed (dead once the walk ends)
@@ -1053,10 +1055,14 @@ bias:    .byte 8, 8, 0, -2, -2, -4, -6, -8, -6
 ;   nobody dances around his spot. Changes PTR (UPDATE restores it).
 pads:    LDA #0
          STA FLAGS             ; no backup point yet this frame
-         LDA CTRL
-         CMP PCTRL
+         LDA PCTRL
+         AND #$7F
+         CMP CTRL
          BEQ pd_c
-         LDX PCTRL             ; a switch:
+         TAX                   ; a switch:
+         LDA PCTRL
+         AND #$80
+         ORA CTRL
          STA PCTRL
          TXA
          BEQ pd_new
@@ -1064,20 +1070,20 @@ pads:    LDA #0
          SBC #5
          JSR slotpad           ; the one who was controlled: his own pad from now on
 pd_new:  LDX CTRL
-         BEQ pd_u
+         BEQ pd_2
          JSR human
          BNE pd_cs             ; a computer side's new CTRL: steered at once
          LDA #$0F              ; a human side's CTRL: the pad itself (until the next switch)
          LDX CTRL
          JSR nibsetc
-         JMP pd_u
+         JMP pd_2
 pd_c:    LDA CTRL              ; no switch: a computer side's CTRL is steered every second frame
-         BEQ pd_u
+         BEQ pd_2
          LDA FRAME
          LSR A
-         BCS pd_u
+         BCS pd_2
          JSR human
-         BEQ pd_u
+         BEQ pd_2
 pd_cs:   LDA CTRL
          SEC
          SBC #5
@@ -1098,9 +1104,85 @@ pd_cs:   LDA CTRL
          JSR steer
          LDX CTRL
          JSR nibsetc
-pd_u:    LDX PCNT
-         BNE pd_mv
-         TXA                   ; first phase after contact: every slot
+; Step 2, computer side, ball on the ground: a second chaser. On odd frames the candidate (other than CTRL) nearest
+; the ball by step 1's score becomes SEC2 and is steered at the ball itself; AUTO leaves him alone. Else nobody.
+pd_2:    LDA FEATURES
+         LSR A
+         BCS p2_a
+p2_nj:   JMP pd_2n
+p2_a:    LDA CTRL
+         BEQ p2_nj
+         LDA AIRF
+         BNE p2_nj
+         JSR human
+         BEQ p2_nj
+         LDA FRAME
+         LSR A
+         BCS p2_b
+         JMP pd_u              ; even frames: SEC2 as he is
+p2_b:    LDA BU
+         STA SU
+         LDA BU+1
+         STA SU+1
+         LDA BH
+         STA SH
+         LDA BH+1
+         STA SH+1
+         LDA #$FF
+         STA S2S
+         LDA #0
+         STA S2C
+         STA PSLOT
+p2_lp:   CLC
+         ADC #5
+         CMP CTRL
+         BEQ p2_nx
+         STA CUR
+         LDX PSLOT
+         LDA SCORE,X
+         CMP #$FF
+         BEQ p2_nx             ; not a candidate
+         TXA
+         ASL A
+         TAX
+         LDA FPTRS,X
+         STA PTR
+         LDA FPTRS+1,X
+         STA PTR+1
+         JSR score1
+         CMP S2S
+         BCS p2_nx
+         STA S2S
+         LDA CUR
+         STA S2C
+p2_nx:   INC PSLOT
+         LDA PSLOT
+         CMP #9
+         BCC p2_lp
+         JSR p2_old            ; the old one, if another: his own pad
+         LDA S2C
+         STA SEC2
+         BEQ pd_u
+         SEC
+         SBC #5
+         ASL A
+         TAX
+         LDA FPTRS,X
+         STA PTR
+         LDA FPTRS+1,X
+         STA PTR+1
+         JSR steer             ; (SU/SH still the ball)
+         LDX SEC2
+         JSR nibsetc
+         JMP pd_u
+pd_2n:   LDA #0
+         STA S2C
+         JSR p2_old
+         LDA #0
+         STA SEC2
+pd_u:    BIT PCTRL
+         BMI pd_mv
+         LDA #0                ; first phase after contact: every slot
 pd_all:  STA PSLOT
          JSR pdone
          LDX PSLOT
@@ -1144,15 +1226,28 @@ pd_ms:   INX
          JSR nibget
          BNE pd_end            ; moving: done above on his frames
          JSR pdone
-pd_end:  INC PCNT
-         BNE pd_r
-         DEC PCNT
+pd_end:  LDA PCTRL
+         ORA #$80
+         STA PCTRL
 pd_r:    RTS
+; p2_old: SEC2, if set and not S2C or CTRL, gets his own (AUTO) pad now.
+p2_old:  LDA SEC2
+         BEQ p2o_r
+         CMP S2C
+         BEQ p2o_r
+         CMP CTRL
+         BEQ p2o_r
+         SEC
+         SBC #5
+         JMP slotpad
+p2o_r:   RTS
 ; pdone: slot PSLOT, unless he is CTRL or not chasing: his pad into PCACHE.
 pdone:   LDA PSLOT
          CLC
          ADC #5
          CMP CTRL
+         BEQ pdo_r
+         CMP SEC2
          BEQ pdo_r
          LDA PSLOT
          ASL A
@@ -2142,7 +2237,7 @@ contact: LDA #1
          STA AIRF
          STA RR
          STA PEND
-         STA PCNT
+         STA SEC2
          STA PCTRL
          LDA #$FF
          STA LASTBS            ; and everyone stands (pad 0, stored EOR $F) until the first pads phase

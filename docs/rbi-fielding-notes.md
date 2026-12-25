@@ -1192,7 +1192,8 @@ and every chaser's AUTO steer (about 1,500).
   plus `NOP`. The stub sets `$02` = 1 itself and, while a play is on, far-calls IDLE, which runs UPDATE for the coming
   frame in the time the game would otherwise spend waiting for the NMI, and sets `LASTF` to the coming frame's
   counter. If the NMI comes while UPDATE scores (the game is short of time), the pads phase is skipped and the cache
-  keeps last frame's pads for one more frame (in a 167-frame play this happened twice). The contact frame still runs
+  keeps last frame's pads for one more frame (in a 167-frame play this happened twice). `$06BE` holds step 2's
+  second chaser (below); bit 7 of `$06BF` (last pads phase's CTRL) marks that a pads phase has run since contact. The contact frame still runs
   UPDATE from its first chaser (CONTACT sets `LASTF` back), so the first pick is made in the contact frame as before.
   The pick itself (scoring every candidate every frame, hysteresis, window) is unchanged.
 
@@ -1208,4 +1209,26 @@ and every chaser's AUTO steer (about 1,500).
 Cycles (test CPU): a frame's 5 chasers about 270 in all; IDLE about 3,000-3,800 (outside the frame's work); the contact
 frame's first PADSEL about 10,400 with the landing simulation (15,100 with drag; it also works out every chaser's
 pad); a capped flight's landing re-run in IDLE about 9,000 (13,100 with drag).
+
+## Assisted fielding, step 2: lag and a second chaser
+
+- **Lag.** Step 2's UPDATE also runs in IDLE (same hook), so it no longer needs to score less often: lag frames in the
+  six test plays (as in the table above, `assist` + `assist-lead`) 9, 8, 4, 8, 2, 5 = 36, against 39 without assist.
+  Its re-pick frames still cost up to about 7,500 cycles in the test CPU, now outside the frame's work.
+- **Second chaser (computer side only).** While the ball is on the ground and a computer side has a CTRL, on every
+  odd frame the candidate other than CTRL nearest the ball by step 1's score (octile distance / 2 + position bias)
+  becomes SEC2 (`$06BE`) and is steered at the ball itself; AUTO leaves him alone. When another takes his place, or
+  the ball goes up, or the play ends, he gets his own AUTO pad at once. Step 2's own scores could not be used for
+  this: its branch-and-bound walk stops everyone who cannot beat the best (score `$FD`), so the second-best intercept
+  is not known. A human side keeps one controlled fielder.
+
+**WATCH grounders** (fresh load, infield grounders as defined for E4; attempt = an infielder within 12 px of the low
+ball or fielding it; out = fielded by an infielder; the no-assist game ended after 16 grounders, so its last 9 come
+from the next game):
+
+| Build | Grounders | Attempts | Fielded by an infielder |
+|---|---|---|---|
+| No assist | 25 | 14 (56%) | 8 (32%) |
+| `assist` | 28 | 20 (71%) | 13 (46%) |
+| `assist` + `assist-lead` (second chaser) | 23 | 16 (70%) | 16 (70%) |
 

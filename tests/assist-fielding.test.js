@@ -303,23 +303,26 @@ test('IDLE (main loop, before the NMI wait) runs UPDATE for the coming frame; it
   w.mem[0x02] = 0
   w.cpu.call(ASSIST.idleStub)
   expect(w.mem[0x06e2]).toBe((w.mem[0x01] + 1) & 255) // LASTF = the coming frame
-  const pcnt = w.mem[0x06be]
+  const hold = w.mem[0x06e1]
   w.nextFrame()
   expect(w.padFor('3B', 0x08)).toBe(0x04) // from the cache: back toward his spot
   expect(w.cycles).toBeLessThan(80) // fast path, no far call
   expect(w.padFor('SS', 0x09)).toBe(0x09) // the human CTRL: the pad itself
-  expect(w.mem[0x06be]).toBe(pcnt) // no UPDATE ran in the frame
+  expect(w.mem[0x06e1]).toBe(hold) // no UPDATE ran in the frame
   expect(w.ctrl()).toBe(10)
 })
 
 test('IDLE: if the NMI comes during the scoring, the pads phase waits (last frame\'s pads stay for one frame)', () => {
   const w = world({ ball: { state: 5, u: 190, h: 330, du: 0, dh: 0 }, fielders: { SS: { state: 3 }, '3B': { state: 3, at: [160, 300] } } })
   w.contact(); w.nextFrame(); w.padFor('SS')
-  const pcnt = w.mem[0x06be]
   // the wait flag is already clear when the scoring ends: the NMI came. (The stub sets it, so start IDLE itself.)
+  // A pads phase would see CTRL changed from the 9 we put in PCTRL ($06BF) and put back 10 (and bit 7).
+  w.mem[0x06bf] = 0x89
+  w.mem[0x06eb + 9 - 5] = 0x77 // 3B's score: the scoring writes it again
   w.mem[0x02] = 0
   w.cpu.call(ASSIST.labels.idle)
-  expect(w.mem[0x06be]).toBe(pcnt) // pads phase skipped
+  expect(w.mem[0x06eb + 9 - 5]).not.toBe(0x77) // the scoring ran
+  expect(w.mem[0x06bf]).toBe(0x89) // pads phase skipped
   expect(w.mem[0x06e2]).toBe((w.mem[0x01] + 1) & 255) // but the frame still takes the fast path
   w.nextFrame()
   expect(w.padFor('3B', 0x08)).toBe(0x04) // last frame's pad
@@ -711,4 +714,35 @@ test('step 1: an infield pop-up goes to the fielder nearest where it comes down,
   w.mem[0x0459] = 4
   for (let i = 0; i < 4; i++) { w.nextFrame(); w.padFor('1B') }
   expect(w.ctrl()).toBe(7)
+})
+
+test('step 2, computer side: a second fielder chases a grounder (the candidate nearest the ball); a human side keeps one', () => {
+  // Through the SS-3B hole (as above): SS is picked. On the computer side the other candidate nearest the ball by step
+  // 1's score (SEC2, $06BE) is steered at the ball itself, re-chosen every second frame; the rest do what AUTO says.
+  const run = (human) => {
+    const { w } = leadPick({ u: 99, h: 384, du: 1.2, dh: -1.0 }, INF, {}, human)
+    for (let i = 0; i < 2; i++) { w.nextFrame(); w.padFor('SS') }
+    return w
+  }
+  const w = run(false)
+  expect(w.ctrl()).toBe(10)
+  const code = w.mem[0x06be]
+  // by hand: step 1's score to the ball (octile(2|dU|, |dH|) / 2 + bias) for every other candidate
+  const bu = w.mem[0x0452] | w.mem[0x0453] << 8, bh = w.mem[0x0454] | w.mem[0x0455] << 8
+  const at = (pos) => { const r = 0x0470 + Object.keys(CODES).indexOf(pos) * 16; return [w.mem[r + 2] | w.mem[r + 3] << 8, w.mem[r + 4] | w.mem[r + 5] << 8] }
+  const s1 = (pos) => { const [u, h] = at(pos); const a = Math.abs(2 * (bu - u)), b = Math.abs(bh - h); return Math.floor((Math.max(a, b) + Math.floor(3 * Math.min(a, b) / 8)) / 2) + BIAS1[CODES[pos] - 5] }
+  const others = INF.filter((p) => p !== 'SS').sort((a, b) => s1(a) - s1(b) || CODES[a] - CODES[b])
+  expect(code).toBe(CODES[others[0]])
+  const second = others[0]
+  const [u, h] = at(second)
+  const pad = w.padFor(second)
+  expect(pad).not.toBe(0)
+  if (pad & 0x08) expect(bu).toBeGreaterThan(u); if (pad & 0x04) expect(bu).toBeLessThan(u) // toward the ball
+  if (pad & 0x01) expect(bh).toBeGreaterThan(h); if (pad & 0x02) expect(bh).toBeLessThan(h)
+  // the same play on a human side: no second chaser, he goes back to his spot (AUTO)
+  const hm = run(true)
+  expect(hm.mem[0x06be]).toBe(0)
+  const [hu] = [hm.mem[0x0470 + Object.keys(CODES).indexOf(second) * 16 + 2] | hm.mem[0x0470 + Object.keys(CODES).indexOf(second) * 16 + 3] << 8]
+  const spotU = START[second][0]
+  expect(hm.padFor(second) & 0x0c).toBe(spotU > hu + 2 ? 0x08 : spotU < hu - 2 ? 0x04 : 0)
 })
