@@ -88,12 +88,12 @@ Read `docs/rbi-fielding-notes.md` before starting any task. The sections that ma
 | CPU | Use |
 |---|---|
 | `$A000` | FEATURES byte for assisted fielding. Bit 0 = aim ahead (step 2), bit 1 = B switch (step 3), bit 2 = cover bases (step 4) |
-| `$A010-$A7FF` | Assisted fielding code |
-| `$A800-$A84F` | POSMAP (80) |
-| `$A850-$A8EF` | SPEED deltas (160) |
-| `$A8F0-$A98F` | ARM deltas (160) |
-| `$A990-$AA2F` | ERROR bytes (160) |
-| `$AA30-$ABFF` | Ratings code |
+| `$A010-$AFFF` | Assisted fielding code (limit raised from $A7FF on 2026-12-25) |
+| `$B000-$B04F` | POSMAP (80) |
+| `$B050-$B0EF` | SPEED deltas (160) |
+| `$B0F0-$B18F` | ARM deltas (160) |
+| `$B190-$B22F` | ERROR bytes (160) |
+| `$B230-$B3FF` | Ratings code |
 | `$AC00-$BFFF` | Spare |
 
 **Bank 7 glue** at `$EEE1-$EFDB`: the far-call routine plus one stub per hook (see Task 3).
@@ -704,7 +704,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
   - otherwise, with major/minor = the larger and smaller of |dU2|, |dH|: if major > 2*minor + minor/2, return only the major axis's bit; else return both bits;
   - bits: dU2 > 0 → 8, < 0 → 4; dH > 0 → 1, < 0 → 2.
 - [ ] FEATURES byte at `$A000` is built from `on('assist-lead')`, `on('assist-switch')` and `on('assist-cover')` (bits 0/1/2). In step 1 these fixes don't exist yet, so FEATURES = 0.
-- [ ] Code size fits `$A010-$A7FF`. Unit tests on the test CPU cover:
+- [ ] Code size fits `$A010-$AFFF`. Unit tests on the test CPU cover:
   - STEER: 16 directions and the dead zone;
   - PADSEL:
     - `$0128` returned outside plays;
@@ -1356,12 +1356,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
   | Table | Address |
   |---|---|
-  | POSMAP | `$A800` |
-  | SPEED | `$A850` |
-  | ARM | `$A8F0` |
-  | ERR | `$A990` |
+  | POSMAP | `$B000` |
+  | SPEED | `$B050` |
+  | ARM | `$B0F0` |
+  | ERR | `$B190` |
 
-  Code goes at `$AA30-$ABFF`.
+  Code goes at `$B230-$B3FF`.
 - [ ] Hooks:
   - **RATE:** file `0xD9E8-0xD9F5` (bank 6 `$D9D8-$D9E5`, 14 bytes) → `JSR <rate stub>` + 11 × NOP. Confirm the 14 bytes and that X = row×6 on entry and isn't used after `$D9E6`.
   - **ERRCHK:** file `0xDDFF` (bank 6 `$DDEF`, `CMP $DA82,X`) → `JSR <errchk stub>`.
@@ -1403,7 +1403,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 - [ ] **Step 1: Confirm the hook bytes and registers** with the disassembler (6:`D9D8-D9E5`, 6:`DDEC-DDF2`). Note them.
 - [ ] **Step 2: Write the failing tests** (cases above, with concrete synthetic data: team 1 fielding, SS in roster slot 4 with spot 6, POSMAP[1×8 + 5 - 1] = 6, SPEED[20] = +10, so `+9` = 0x80 + 10 = 0x8A).
 - [ ] **Step 3: Run.** Expected: FAIL.
-- [ ] **Step 4: Implement** `src/patches/defense-ratings.js` (assembly in a template string, assembled at `$AA30`; tables via `bank3Patch`). Register it in `index.js`.
+- [ ] **Step 4: Implement** `src/patches/defense-ratings.js` (assembly in a template string, assembled at `$B230`; tables via `bank3Patch`). Register it in `index.js`.
 - [ ] **Step 5: Run.** Expected: PASS. Then do the emulator checks.
 - [ ] **Step 6: Commit**
 
@@ -1415,7 +1415,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ```json:metadata
-{"files": ["src/patches/defense-ratings.js", "src/patches/index.js", "tests/defense-ratings.test.js", "docs/rbi-fielding-notes.md"], "verifyCommand": "npx vitest run && npm run build", "acceptanceCriteria": ["RATE and ERRCHK hooks via bank-7 stubs", "tables at $A800-$AA2F from data/rbi-ratings.json", "clamps speed 0x40-0xF0, arm 0x1C-0x40", "pinch hitters, pitchers, not-found handled", "carry semantics preserved", "emulator: values match per player, drops follow ERR"], "requiresUserVerification": false}
+{"files": ["src/patches/defense-ratings.js", "src/patches/index.js", "tests/defense-ratings.test.js", "docs/rbi-fielding-notes.md"], "verifyCommand": "npx vitest run && npm run build", "acceptanceCriteria": ["RATE and ERRCHK hooks via bank-7 stubs", "tables at $B000-$B22F from data/rbi-ratings.json", "clamps speed 0x40-0xF0, arm 0x1C-0x40", "pinch hitters, pitchers, not-found handled", "carry semantics preserved", "emulator: values match per player, drops follow ERR"], "requiresUserVerification": false}
 ```
 
 ---
