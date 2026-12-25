@@ -1065,10 +1065,14 @@ so with default settings FEATURES is 0. Code in `src/patches/assist-fielding.js`
 - **Drag (`$017E`).** dU at T0 is dU - (T0 / 4) x DRAG / 256 (not below 0), and each 8-frame step takes 2 x DRAG / 256
   more off dU while it is not negative, the same rate as the game (DRAG/256 every 4th frame). dH has no drag.
 - **Picking.** A change (contact, ball state, velocity sign, take-off, landing) starts a re-pick: one candidate a
-  frame in the order 1B..RF, P, C with branch and bound (a walk stops once it cannot beat the best so far), then
-  control switches to the best at once. Otherwise a round robin re-scores one candidate a frame and switches with
-  hysteresis (HOLD >= 20 and better by 40 on a human side, 24 on a computer side; at once when CTRL stops being a
-  candidate). A frame that runs the landing simulation does nothing else.
+  frame in the order 1B..RF, P, C with branch and bound (a walk stops once it cannot beat the best so far; CTRL's
+  own walk is never cut short), then the pick is made: after contact control goes to the best freely; after any
+  other change CTRL is kept unless the best beats him by the margin (no HOLD wait). Otherwise a round robin
+  re-scores one candidate a frame and switches with hysteresis (HOLD >= 20 and better by 40 on a human side, 24 on
+  a computer side; at once when CTRL stops being a candidate). A frame that runs the landing simulation does
+  nothing else. Step 1 does the same: on a ball-state or direction change only the HOLD wait is skipped. (Until
+  Dec 2026 both switched to the best with no margin on every change, which made CTRL bounce between CF and RF on
+  gap flies: each take-off, landing and bounce was a change.)
 - **Provisional pick.** Right after contact nobody is controlled until the re-pick ends, which left the pad dead for
   4-7 frames in the emulator. So the first re-pick frame, when CTRL is 0, makes step 1's pick (to the ball, or the
   landing point in the air) and starts scoring the next frame; the re-pick's winner then takes over (about 7 frames

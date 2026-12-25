@@ -451,9 +451,7 @@ up_s1:   JSR target
          INC HOLD              ; hysteresis
          BNE up_h1
          DEC HOLD
-up_h1:   LDA CHG
-         BNE up_sw             ; ball state or direction changed: re-pick at once
-         BIT MANUAL
+up_h1:   BIT MANUAL
          BMI up_hy             ; window over for this play
          SEC
          LDA FRAME
@@ -466,10 +464,12 @@ up_h1:   LDA CHG
 up_hy:   LDA FLAGS
          AND #1
          BEQ up_sw             ; CTRL is 0 or no longer a candidate
+         LDA CHG
+         BNE up_mg             ; ball state or direction changed: no HOLD wait, but the margin still applies
          LDA HOLD
          CMP #20
          BCC up_done
-         JSR human
+up_mg:   JSR human
          BEQ up_mh
          LDA #12               ; computer side margin
          BNE up_mm
@@ -1441,15 +1441,20 @@ u2_np:   INC HOLD
          DEC HOLD
 u2_h:    JMP u2_rr
 ; Re-pick (after a change): score every candidate, one a frame, in the order 1B..RF, P, C, then switch to the best at
-; once. Meanwhile CTRL and TGT stay as they are. Branch and bound: HOLD holds the best effective score so far, and a
-; candidate stops walking once he cannot beat it (score $FD). PEND: 1 + the next position in the order; $40 once
-; anyone other than P and C can reach the ball; $80 = another re-pick after this one; 0 = none going on.
+; once (after contact) or by the margin (after a change). Meanwhile CTRL and TGT stay as they are. Branch and
+; bound: HOLD holds the best effective score so far, and a candidate other than CTRL stops walking once he cannot
+; beat it (score $FD). PEND: 1 + the next position in the order; $20 = the
+; re-pick that follows contact; $40 once anyone other than P and C can reach the ball; $80 = another re-pick after
+; this one; 0 = none going on.
 repick:  AND #$0F
          CMP #1
          BNE rp_lp
          LDA CTRL              ; start. Nobody controlled yet (just after contact): step 1's pick meanwhile, so the
          BNE rp_s0             ; pad works from the first frame; the scoring starts next frame (PEND stays 1)
          JSR prov
+         LDA PEND              ; mark it the contact re-pick ($20): it ends in a free switch
+         ORA #$20
+         STA PEND
          JMP u2_done
 rp_s0:   LDA #$FF
          STA HOLD
@@ -1478,7 +1483,14 @@ rp_1:    LDA PEND
 rp_c:    LDA PEND              ; FLAGS: anyone other than P and C reaches it (for P's and C's penalty)
          AND #$40
          STA FLAGS
-         LDA HOLD              ; bound: the best so far (minus P's and C's penalty)
+         TXA                   ; CTRL himself: no bound (the margin test needs his real score)
+         CLC
+         ADC #5
+         CMP CTRL
+         BNE rp_bd
+         LDA #$FF
+         BNE rp_b
+rp_bd:   LDA HOLD              ; bound: the best so far (minus P's and C's penalty)
          CPX #2
          BCS rp_b
          LDY FLAGS
@@ -1498,13 +1510,21 @@ rp_nx:   LDA PEND
          CMP #10
          BCS rp_done
          JMP u2_done
-rp_done: LDA PEND              ; all scored: start the next re-pick if one is due, and switch to the best now
+rp_done: LDA PEND              ; all scored. The contact re-pick switches to the best freely (as step 1's window);
+         AND #$20              ; after a change CTRL is kept unless the best beats him by the margin (no HOLD wait).
+         PHA
+         LDA PEND              ; start the next re-pick if one is due
          AND #$80
          BEQ rp_d1
          LDA #1
 rp_d1:   STA PEND
+         LDA #20               ; HOLD held the bound: from now on it counts frames again, with no wait left
+         STA HOLD
          JSR scan
+         PLA
+         BEQ rp_mg
          JMP u2_sw
+rp_mg:   JMP u2_sel2
 ; Round robin: score the next candidate after RR (slots met on the way that are no longer candidates get 255). If he
 ; is not CTRL, he matters only if he could beat CTRL by the margin, so his walk is bounded by CTRL's effective score
 ; minus the margin (P's and C's penalty counted for CTRL).
@@ -1555,7 +1575,7 @@ u2_bx:   LDX RR
 u2_bf:   LDA #$FF
 u2_ev:   JSR eval
 u2_sel:  JSR scan
-         LDA FLAGS
+u2_sel2: LDA FLAGS
          AND #1
          BEQ u2_sw             ; CTRL is 0 or no longer a candidate
          LDA HOLD

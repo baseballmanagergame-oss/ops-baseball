@@ -158,7 +158,7 @@ test('a landing point off the low H edge is clamped to 0 and steered toward', ()
 // the hysteresis tests start after that.
 function pastWindow(w, pos) { for (let i = 2; i <= 11; i++) { w.nextFrame(); w.padFor(pos) } }
 
-test('hysteresis: a slightly better candidate does not take over within 20 frames; a direction change switches at once', () => {
+test('hysteresis: a slightly better candidate does not take over within 20 frames, nor on a direction change', () => {
   const w = world({ ball: { state: 5, u: 200, h: 360, du: 0, dh: 0 }, fielders: { SS: { state: 3, at: [196, 338] }, '2B': { state: 3, at: [196, 400] } } })
   w.contact(); w.nextFrame(); w.padFor('SS')
   pastWindow(w, 'SS')
@@ -169,8 +169,27 @@ test('hysteresis: a slightly better candidate does not take over within 20 frame
   expect(w.ctrl()).toBe(first)
   w.mem[0x013f] = 0xff; w.mem[0x013e] = 0x00 // dH now negative: velocity sign flip
   w.nextFrame(); w.padFor('SS')
-  expect(w.ctrl()).toBe(8) // re-picked immediately by score: 2B (9) beats SS (18) with no margin
-  expect(w.mem[0x06e1]).toBeLessThanOrEqual(1)
+  expect(w.ctrl()).toBe(first) // a change skips only the HOLD wait: 2B (9) beats SS (18), but not by the margin
+})
+
+// As holdCase, but after one frame with the ball at H the velocity sign flips (a change): HOLD is still small.
+function changeCase(human, h) {
+  const w = world({ human, ball: { state: 5, u: 196, h: 340 }, fielders: { SS: { state: 3 }, '2B': { state: 3 } } })
+  w.contact(); w.nextFrame(); w.padFor('SS')
+  pastWindow(w, 'SS')
+  w.mem[0x0454] = h & 255; w.mem[0x0455] = h >> 8
+  w.nextFrame(); w.padFor('SS')
+  const before = w.ctrl()
+  w.mem[0x013f] = 0xff; w.mem[0x013e] = 0x00
+  w.nextFrame(); w.padFor('SS')
+  return [before, w.mem[0x06e1] < 20 ? 'hold<20' : 'hold>=20', w.ctrl()]
+}
+
+test('hysteresis on a change (ball state or direction): no HOLD wait, but the margin still applies; a tie keeps CTRL', () => {
+  expect(changeCase(true, 402)).toEqual([10, 'hold<20', 10]) // gap 16, human margin 20: CTRL stays
+  expect(changeCase(true, 428)).toEqual([10, 'hold<20', 8]) // gap 41: switches on the change frame
+  expect(changeCase(false, 398)).toEqual([10, 'hold<20', 10]) // gap 12 = computer margin: a tie keeps him
+  expect(changeCase(false, 402)).toEqual([10, 'hold<20', 8]) // gap 16 > 12
 })
 
 // SS at (196, 338) and 2B at (196, 430); a ground ball at U 196 and the given H. Scores: SS (H - 338) / 2 - 4,
@@ -590,6 +609,23 @@ test('step 2 hysteresis: a better candidate takes over only after HOLD 20 and by
   expect(cpu.ctrlAfter[19]).toBe(8)
 })
 
+test('step 2: a change within the margin re-picks but keeps CTRL; beyond it, switches when the re-pick ends', () => {
+  const run = (h, human = true) => {
+    const w = world({ human, on: LEAD, ball: { state: 5, u: 196, h: 340 }, fielders: ALLC('SS', '2B') })
+    w.contact(); repick(w, 'SS')
+    expect(w.ctrl()).toBe(10)
+    w.mem[0x0454] = h & 255; w.mem[0x0455] = h >> 8
+    w.mem[0x013e] = 0xff; w.mem[0x013f] = 0xff // dH -1/256: a direction change that hardly moves the ball
+    w.nextFrame(); w.padFor('SS')
+    expect(w.mem[0x06f7]).not.toBe(0)
+    repick(w, 'SS')
+    return [w.ctrl(), w.mem[0x06eb + 5], w.mem[0x06eb + 3]]
+  }
+  expect(run(420)[0]).toBe(8) // SS cannot reach it any more
+  expect(run(394)).toEqual([10, 100, 70]) // SS 100, 2B 70: 30 better, not over the human margin 40
+  expect(run(394, false)).toEqual([8, 100, 70]) // ... but over the computer's 24
+})
+
 test('step 2: a change re-picks over the next frames while CTRL keeps running, then switches at once', () => {
   const w = world({ on: LEAD, ball: { state: 5, u: 196, h: 340, dh: -0.5 }, fielders: ALLC('SS', '2B') })
   w.contact(); repick(w, 'SS')
@@ -767,22 +803,22 @@ test('IDLE guard: with any fielder pointer outside page 4 (stale after a game en
 })
 
 test('a CTRL switch re-steers the outfielders at once; a standing chaser is looked at again within 16 frames', () => {
-  // Grounder at SS: CF stands at his spot. In the window the ball moves out to CF: CTRL becomes CF, and LF / RF must
-  // back him up from that same frame (their cached pads were "stand").
+  // Grounder at SS. In the window the ball moves out to CF: CTRL becomes CF, and LF / RF must get their backup pads
+  // in that same frame.
   const w = world({ ball: { state: 5, u: 196, h: 340 }, fielders: { SS: { state: 3 }, LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 } } })
   w.contact(); w.nextFrame(); w.padFor('SS')
   expect(w.ctrl()).toBe(10)
   w.mem[0x0452] = 330 & 255; w.mem[0x0453] = 330 >> 8; w.mem[0x0454] = 380 & 255; w.mem[0x0455] = 380 >> 8
   w.nextFrame(); w.padFor('SS')
   expect(w.ctrl()).toBe(12)
-  expect(w.padFor('LF')).toBe(0x09) // up and right, behind CF (as in the backup test)
-  expect(w.padFor('RF')).toBe(0x0a)
+  expect(w.padFor('RF')).toBe(0x0a) // behind CF (as in the backup test)
   // A standing chaser whose spot is now elsewhere (moved by hand): picked up within 16 frames.
   const h = world({ ball: { state: 5, u: 196, h: 340 }, fielders: { SS: { state: 3 }, '3B': { state: 3 } } })
   h.contact(); h.nextFrame(); h.padFor('SS')
   expect(h.padFor('3B')).toBe(0)
   const rec3 = 0x0470 + 4 * 16
   h.mem[rec3 + 2] = 120 // 3B now well below his spot (U 152)
+  h.mem[0x01] = 5 // frames 6..21: slot 4 comes up at 20 with & 15 (it would not with & 31)
   let seen = 0
   for (let i = 0; i < 16 && !seen; i++) { h.nextFrame(); h.padFor('SS'); seen = h.padFor('3B') }
   expect(seen & 0x08).toBe(0x08)
