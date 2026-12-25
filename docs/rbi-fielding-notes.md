@@ -1183,9 +1183,9 @@ and every chaser's AUTO steer (about 1,500).
   itself). Non-chasers (not in fielder state 2 or 3) are left alone.
 - **Fewer AUTO steers.** A computer side's CTRL is steered at TGT every second frame (and at once when picked); the
   others: every chaser on the first pads phase after contact, then a moving one (pad not 0) every 4 frames and a
-  standing one every 32 frames. Fielders run at about half a pixel a frame, so a pad up to 3 frames old overshoots by
-  under 2 px, inside STEER's dead zone (2 px in U, 4 in H): nobody dances round his spot. An outfielder told to move
-  by a change of play may start up to 32 frames late (he was standing). The one who stops being CTRL gets his own pad
+  standing one every 16 frames (and the three outfielders at once whenever CTRL changes). Fielders run at about half a pixel a frame, so a pad up to 3 frames old overshoots by
+  under 2 px, inside STEER's dead zone (2 px in U, 4 in H): nobody dances round his spot. A standing chaser whose point moved
+  for another reason starts up to 16 frames late. The one who stops being CTRL gets his own pad
   at once. The backup point (`bkpoint`) is made only when an outfielder backing up is worked out, at most once a
   frame, and is about half as costly as before.
 - **Idle hook.** The main loop's 4-byte "set the wait flag" at 7:`F037` (file `0xF047`) is now `JSR` to a bank-7 stub
@@ -1196,6 +1196,11 @@ and every chaser's AUTO steer (about 1,500).
   second chaser (below); bit 7 of `$06BF` (last pads phase's CTRL) marks that a pads phase has run since contact. The contact frame still runs
   UPDATE from its first chaser (CONTACT sets `LASTF` back), so the first pick is made in the contact frame as before.
   The pick itself (scoring every candidate every frame, hysteresis, window) is unchanged.
+  IDLE first checks that all nine fielder pointers (`$6E`-`$7F`) point into page 4, where the records are; if not
+  (after a game end or a mode change they can be stale) it clears PLAY and CTRL and reads nothing. The game-over
+  screen keeps the last ball state (9) and valid page-4 pointers, so IDLE also has a time-out: PLAY counts up once
+  every 16 frames and the play ends when it wraps to 0 (about 4,080 frames, 68 s). Plays in a WATCH game, including
+  the pause after a third out, lasted at most about 1,220 frames.
 
 **Result** (lag frames in 250 frames from contact; play numbers are savestates of one WATCH game):
 

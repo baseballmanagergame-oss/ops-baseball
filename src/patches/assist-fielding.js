@@ -53,7 +53,7 @@ WINDOW = 12           ; step 1: the pick switches with no hysteresis while frame
 CTRL   = ${ASSIST.CTRL}       ; code of the controlled fielder, 0 = none
 HOLD   = ${ASSIST.HOLD}       ; frames since the last switch (caps at 255)
 LASTF  = ${ASSIST.LASTF}      ; frame counter at the last UPDATE
-PLAY   = ${ASSIST.PLAY}       ; 1 = a batted-ball play is on
+PLAY   = ${ASSIST.PLAY}       ; non-zero = a batted-ball play is on (CONTACT sets 1; IDLE counts it up, see the time-out)
 TGTU   = ${ASSIST.TGTU}       ; target point (landing point of a fly, else the ball)
 TGTH   = ${ASSIST.TGTH}
 LASTBS = ${ASSIST.LASTBS}     ; ball state at the last UPDATE
@@ -132,8 +132,8 @@ OTH    = $06CC        ; non-zero when someone other than P and C can reach the b
 ; =====================================================================================================
 ; PADSEL: called instead of the chase code's read of the pad, once per chasing fielder per frame.
 ; In: ($36) = the fielder's record. Out: A = the pad byte this fielder obeys. X/Y are restored by FAR.
-; PLAY is cleared only here, when a chaser runs while the ball state is below 2 (pitch / dead ball). If no chaser
-; runs then, PLAY stays 1 until the next CONTACT resets everything, so nothing goes stale between plays.
+; PLAY is cleared here, when a chaser runs while the ball state is below 2 (pitch / dead ball), and by IDLE (ball
+; state below 2, fielder pointers not in page 4, or the time-out). CONTACT resets everything for the next play.
 padsel:  LDA BST
          CMP #2
          BCS ps_play
@@ -188,10 +188,22 @@ ng_lo:   AND #$0F
 ; counter (the main loop adds 1 after the wait). CONTACT sets LASTF back, so a contact frame still runs UPDATE from
 ; the first chaser, as before.
 NMIWAIT = $02          ; the main loop sets it to 1 and waits for the NMI to clear it
-idle:    LDA BST
+idle:    LDX #17               ; guard: all 9 fielder pointers must point into page 4 (the records); after a game
+id_pg:   LDA FPTRS,X           ; end or a mode change they may be stale, and nothing is read through them then
+         CMP #$04
+         BNE id_off
+         DEX
+         DEX
+         BPL id_pg
+         LDA BST
          CMP #2
-         BCS id_on
-         LDA #0                ; between plays: as PADSEL
+         BCC id_off
+         LDA FRAME             ; time-out: PLAY counts up once every 16 frames and ends the play when it wraps to 0
+         AND #15               ; (about 4,080 frames; plays in WATCH games last up to about 1,200). The game-over
+         BNE id_on             ; screen keeps the last ball state, so without this IDLE would run there for ever.
+         INC PLAY
+         BNE id_on
+id_off:  LDA #0                ; between plays (as PADSEL), no fielders, or timed out: forget the play
          STA PLAY
          STA CTRL
          RTS
@@ -1050,7 +1062,8 @@ bias:    .byte 8, 8, 0, -2, -2, -4, -6, -8, -6
 ;   CTRL: a human side's gets $F (the pad) when he becomes CTRL; a computer side's is steered at TGT then and every
 ;   second frame. One who stops being CTRL gets his own pad at once. The other chasers (AUTO; state 3, or 2 =
 ;   starting): all of them on the first phase after contact; then a moving one (pad <> 0) every 4 frames (slot & 3 =
-;   frame counter & 3), and a standing one every 32 frames (slot = frame counter & 31). Fielders run at about half a
+;   frame counter & 3), and a standing one every 16 frames (slot = frame counter & 15); the three outfielders also
+;   on every switch of CTRL. Fielders run at about half a
 ;   px a frame, so a pad up to 3 frames old overshoots by under 2 px, inside STEER's dead zone (2 px in U, 4 in H):
 ;   nobody dances around his spot. Changes PTR (UPDATE restores it).
 pads:    LDA #0
@@ -1069,7 +1082,17 @@ pads:    LDA #0
          SEC
          SBC #5
          JSR slotpad           ; the one who was controlled: his own pad from now on
-pd_new:  LDX CTRL
+pd_new:  BIT PCTRL             ; a switch also moves the outfielders' points (backup / toward the play): all three
+         BPL pd_nc             ; now (on the first phase everyone is done below anyway)
+         LDA #6
+pd_of:   STA PSLOT
+         JSR pdone
+         LDX PSLOT
+         INX
+         TXA
+         CMP #9
+         BCC pd_of
+pd_nc:   LDX CTRL
          BEQ pd_2
          JSR human
          BNE pd_cs             ; a computer side's new CTRL: steered at once
@@ -1218,8 +1241,8 @@ pd_ms:   INX
          INX
          CPX #5
          BCC pd_mb
-         LDA FRAME             ; and a standing one by frame counter & 31 (each every 32 frames): his spot or point
-         AND #31               ; may have moved, or he may have just started chasing
+         LDA FRAME             ; and a standing one by frame counter & 15 (each every 16 frames): his spot or point
+         AND #15               ; may have moved, or he may have just started chasing
          CMP #9
          BCS pd_end
          STA PSLOT

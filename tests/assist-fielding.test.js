@@ -746,3 +746,54 @@ test('step 2, computer side: a second fielder chases a grounder (the candidate n
   const spotU = START[second][0]
   expect(hm.padFor(second) & 0x0c).toBe(spotU > hu + 2 ? 0x08 : spotU < hu - 2 ? 0x04 : 0)
 })
+
+test('IDLE guard: with any fielder pointer outside page 4 (stale after a game end or mode change) it reads nothing and ends the play', () => {
+  const w = world({ ball: { state: 9, u: 190, h: 330 }, fielders: { SS: { state: 3 } } })
+  w.contact(); w.nextFrame(); w.padFor('SS')
+  expect(w.mem[0x06e3]).toBe(1) // PLAY
+  const lastf = w.mem[0x06e2]
+  w.mem[0x7f] = 0x05 // RF's pointer high byte no longer in page 4
+  const reads = []
+  const rd = w.cpu.read.bind(w.cpu)
+  w.cpu.read = (a) => { if (a >= 0x0500 && a < 0x0600) reads.push(a); return rd(a) }
+  w.mem[0x02] = 0
+  w.cpu.call(ASSIST.idleStub)
+  w.cpu.read = rd
+  expect(reads).toEqual([])
+  expect(w.mem[0x06e3]).toBe(0) // PLAY cleared
+  expect(w.mem[0x06e2]).toBe(lastf) // no fast path for the next frame
+  w.mem[0x02] = 0
+  expect(w.cpu.call(ASSIST.idleStub).cycles).toBeLessThan(40) // and from then on the stub does nothing more
+})
+
+test('a CTRL switch re-steers the outfielders at once; a standing chaser is looked at again within 16 frames', () => {
+  // Grounder at SS: CF stands at his spot. In the window the ball moves out to CF: CTRL becomes CF, and LF / RF must
+  // back him up from that same frame (their cached pads were "stand").
+  const w = world({ ball: { state: 5, u: 196, h: 340 }, fielders: { SS: { state: 3 }, LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 } } })
+  w.contact(); w.nextFrame(); w.padFor('SS')
+  expect(w.ctrl()).toBe(10)
+  w.mem[0x0452] = 330 & 255; w.mem[0x0453] = 330 >> 8; w.mem[0x0454] = 380 & 255; w.mem[0x0455] = 380 >> 8
+  w.nextFrame(); w.padFor('SS')
+  expect(w.ctrl()).toBe(12)
+  expect(w.padFor('LF')).toBe(0x09) // up and right, behind CF (as in the backup test)
+  expect(w.padFor('RF')).toBe(0x0a)
+  // A standing chaser whose spot is now elsewhere (moved by hand): picked up within 16 frames.
+  const h = world({ ball: { state: 5, u: 196, h: 340 }, fielders: { SS: { state: 3 }, '3B': { state: 3 } } })
+  h.contact(); h.nextFrame(); h.padFor('SS')
+  expect(h.padFor('3B')).toBe(0)
+  const rec3 = 0x0470 + 4 * 16
+  h.mem[rec3 + 2] = 120 // 3B now well below his spot (U 152)
+  let seen = 0
+  for (let i = 0; i < 16 && !seen; i++) { h.nextFrame(); h.padFor('SS'); seen = h.padFor('3B') }
+  expect(seen & 0x08).toBe(0x08)
+})
+
+test('IDLE: a play that never ends (the game-over screen keeps the last ball state) times out after about 4000 frames', () => {
+  const w = world({ ball: { state: 9, u: 190, h: 330 }, fielders: { SS: { state: 3 } } })
+  w.contact(); w.nextFrame(); w.padFor('SS')
+  let n = 0
+  for (; n < 5000 && w.mem[0x06e3] !== 0; n++) { w.mem[0x01] = (w.mem[0x01] + 1) & 255; w.mem[0x02] = 1; w.cpu.call(ASSIST.idleStub) }
+  expect(n).toBeGreaterThan(3900) // plays seen in WATCH games last up to about 1,200 frames
+  expect(n).toBeLessThan(4200)
+  expect(w.padFor('SS')).toBe(w.mem[0x0128]) // the game's own pad from then on
+})
