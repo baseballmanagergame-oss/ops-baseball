@@ -1040,7 +1040,7 @@ Checked in the disassembler (terminal only) for plan 2, Task 4 (step 1). Impleme
 - **Emulator check (WATCH, step 1).** With assist on, frames where two or more chasers moved in the pad's direction
   fell from about half of all moving frames (baseline 4,045 of 7,454) to about 3% (635 of 18,716, coincidences such as
   an outfielder heading in while the pad also points in); the only chasers that stood still for a whole play were the
-  pitcher (holds by design) and infielders already on their start spot. Flies (peak 44 px and up, not home runs) caught:
+  pitcher (held in that build; since 82db86e he walks back to his start spot) and infielders already on their start spot. Flies (peak 44 px and up, not home runs) caught:
   12 of 15 with assist, 6 of 11 without (same tool, same logger). In a 1P game only the picked fielder moved with the
   pad, and all 7 throws made with right + A after a catch went to first (`$00DC` = 1).
 - **Pitcher.** After the review the pitcher, when not picked, walks back to his start spot like the other infielders
