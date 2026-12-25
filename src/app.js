@@ -1,7 +1,7 @@
 import { openStore } from './rom-store.js'
 import { parseHeader, identifyRom, KNOWN_ROMS } from './rom-id.js'
 import { applyPatches } from './rom-patcher.js'
-import { FIXES, buildPatches } from './patches/index.js'
+import { MENU_FIXES, buildPatches } from './patches/index.js'
 import { createEmulator } from './emulator.js'
 import { DEFAULT_KEYMAP, BUTTONS, remap, attachKeyboard } from './input.js'
 import { mountTouchControls } from './touch-controls.js'
@@ -112,7 +112,7 @@ export async function startApp() {
     errBox.hidden = true
     try {
       const enabled = {}
-      for (const f of FIXES) enabled[f.id] = await store.getSetting(`fix-${f.id}`, true)
+      for (const f of MENU_FIXES) enabled[f.id] = await store.getSetting(`fix-${f.id}`, true)
       const romBytes = applyPatches(rom.bytes, buildPatches(rom.crc, enabled))
       state.emu = await createEmulator({ canvas: gameCanvas, romBytes, romName: rom.name, state: initialState })
       state.muted = false // a fresh emulator starts unmuted
@@ -202,7 +202,7 @@ export async function startApp() {
     }
     const fixBox = $('#fixes')
     if (!fixBox.querySelector('input')) {
-      for (const f of FIXES) {
+      for (const f of MENU_FIXES) {
         const label = document.createElement('label')
         if (f.requires) label.className = 'fix-sub' // sub-switch, listed right after its parent
         label.innerHTML = `<input type="checkbox" data-setting="fix-${f.id}" /> `

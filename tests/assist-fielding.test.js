@@ -154,9 +154,13 @@ test('a landing point off the low H edge is clamped to 0 and steered toward', ()
   expect(w.ctrl()).toBe(11)
 })
 
+// Step 1 switches freely (HOLD back to 0) in the frames 1..11 after contact; the hysteresis tests start after that.
+function pastWindow(w, pos) { for (let i = 2; i <= 11; i++) { w.nextFrame(); w.padFor(pos) } }
+
 test('hysteresis: a slightly better candidate does not take over within 20 frames; a direction change switches at once', () => {
   const w = world({ ball: { state: 5, u: 200, h: 360, du: 0, dh: 0 }, fielders: { SS: { state: 3, at: [196, 338] }, '2B': { state: 3, at: [196, 400] } } })
   w.contact(); w.nextFrame(); w.padFor('SS')
+  pastWindow(w, 'SS')
   const first = w.ctrl()
   expect(first).toBe(10)
   w.mem[0x0454] = 380 & 255 // ball drifts slightly toward 2B
@@ -173,6 +177,7 @@ test('hysteresis: a slightly better candidate does not take over within 20 frame
 function holdCase(human, h) {
   const w = world({ human, ball: { state: 5, u: 196, h: 340 }, fielders: { SS: { state: 3 }, '2B': { state: 3 } } })
   w.contact(); w.nextFrame(); w.padFor('SS')
+  pastWindow(w, 'SS')
   expect(w.ctrl()).toBe(10)
   w.mem[0x0454] = h & 255; w.mem[0x0455] = h >> 8
   const ctrlAfter = []
@@ -424,8 +429,8 @@ test('step 2: the same line twice as fast goes to LF (no infielder can reach it 
 test('step 2: 1B is nearer now, but 2B cuts the ball off first', () => {
   const { w, model } = leadPick({ u: 150, h: 440, du: 0.6, dh: 0 }, ['P', '1B', '2B', 'LF', 'CF', 'RF'])
   expect(w.ctrl()).toBe(8)
-  // Step 1 (distance to the ball now) would have taken 1B.
-  const s1 = world({ ball: { state: 5, u: 150, h: 440, du: 0.6, dh: 0 }, fielders: ALLC('P', '1B', '2B', 'LF', 'CF', 'RF') })
+  // Distance to the ball now would have taken 1B (step 1 on a standing ball).
+  const s1 = world({ ball: { state: 5, u: 150, h: 440 }, fielders: ALLC('P', '1B', '2B', 'LF', 'CF', 'RF') })
   s1.contact(); s1.nextFrame(); s1.padFor('1B')
   expect(s1.ctrl()).toBe(7)
   expect(model.raw[3]).toMatchObject({ score: 56, point: [183, 440] }) // 2B meets it 56 frames on
@@ -498,7 +503,7 @@ test('step 2: round robin evaluates one candidate a frame and keeps the pick wit
 })
 
 test('step 2 off: FEATURES = 0 keeps step 1 (pick by distance to the ball now)', () => {
-  const w = world({ ball: { state: 5, u: 150, h: 440, du: 0.6, dh: 0 }, fielders: ALLC('P', '1B', '2B') })
+  const w = world({ ball: { state: 5, u: 150, h: 440 }, fielders: ALLC('P', '1B', '2B') })
   expect(w.mem[0xa000]).toBe(0)
   w.contact(); w.nextFrame(); w.padFor('1B')
   expect(w.ctrl()).toBe(7)
@@ -580,4 +585,54 @@ test('step 2: a fielder is controlled from the first frame after contact while t
   expect(f.ctrl()).toBe(0)
   f.nextFrame(); f.padFor('CF')
   expect(f.ctrl()).not.toBe(0)
+})
+
+// ---- step 1: the first pick after contact ----
+// At contact P (and C) are nearest the ball, so a pick by distance to the ball itself starts on them and the
+// hysteresis kept them 20-73 frames in the emulator. A grounder heading out is picked against where it crosses the
+// infielders' depth (U 180), and for the first frames after contact the pick switches with no hysteresis.
+const S1 = ['P', 'C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF']
+function firstPick(ball, human = true) {
+  const w = world({ human, ball: { state: 3, ...ball }, fielders: ALLC(...S1) })
+  w.contact()
+  const seq = []
+  for (let i = 1; i <= 8; i++) { w.nextFrame(); w.padFor('SS', 0x08); seq.push(w.ctrl()) }
+  return { w, seq }
+}
+
+test('step 1: grounder through the SS-3B hole is SS from the first frame (not P, though P is nearest)', () => {
+  expect(firstPick({ u: 99, h: 384, du: 1.2, dh: -1.0 }).seq).toEqual(Array(8).fill(10))
+})
+
+test('step 1: grounder toward 2B is 2B, one up the middle-left is SS, a slow roller is still P or C', () => {
+  expect(firstPick({ u: 99, h: 384, du: 1.5, dh: 0.6 }).seq.at(-1)).toBe(8)
+  expect(firstPick({ u: 99, h: 384, du: 1.0, dh: -0.3 }).seq.at(-1)).toBe(10)
+  expect([5, 6]).toContain(firstPick({ u: 99, h: 384, du: 0.3, dh: 0.1 }).seq.at(-1))
+})
+
+test('step 1: the computer still steers to the ball itself on the ground (the crossing point only picks)', () => {
+  const { w } = firstPick({ u: 99, h: 384, du: 1.2, dh: -1.0 }, false)
+  expect([w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]).toEqual([99, 384])
+})
+
+test('step 1: no hysteresis in the first 12 frames after contact, then the usual 20 frames', () => {
+  // A ball standing between P and SS, moved by hand: early moves switch at once, later ones wait for HOLD 20.
+  const w = world({ ball: { state: 5, u: 130, h: 384 }, fielders: ALLC('P', 'SS', '3B') })
+  w.contact(); w.nextFrame(); w.padFor('SS')
+  expect(w.ctrl()).toBe(5)
+  w.mem[0x0452] = 190; w.mem[0x0454] = 340 & 255; w.mem[0x0455] = 1
+  w.nextFrame(); w.padFor('SS')
+  expect(w.ctrl()).toBe(10)
+  w.mem[0x0452] = 130; w.mem[0x0454] = 384 & 255
+  w.nextFrame(); w.padFor('SS')
+  expect(w.ctrl()).toBe(5)
+  for (let i = 0; i < 12; i++) { w.nextFrame(); w.padFor('SS') }
+  w.mem[0x0452] = 190; w.mem[0x0454] = 340 & 255
+  w.nextFrame(); w.padFor('SS')
+  expect(w.ctrl()).toBe(5) // past the window: waits for HOLD 20
+})
+
+test('step 1: a grounder that leaves the bat with a small hop is still picked where it reaches the infielders', () => {
+  // In the air the pick starts from the landing point (short of the infield here) and goes on along the ball's line.
+  expect(firstPick({ u: 99, h: 384, du: 1.2, dh: -1.0, z: 2, dz: 0.25 }).seq).toEqual(Array(8).fill(10))
 })

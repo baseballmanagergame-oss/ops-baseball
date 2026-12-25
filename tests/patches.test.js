@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest'
-import { FIXES, buildPatches, PATCHABLE_CRC, isOn, fixPatches } from '../src/patches/index.js'
+import { FIXES, MENU_FIXES, buildPatches, PATCHABLE_CRC, isOn, fixPatches } from '../src/patches/index.js'
 import { glue } from '../src/patches/bank3.js'
 import { applyPatches } from '../src/rom-patcher.js'
 import { ARC_ROUTINE_OFFSET, ARC_ROUTINE_END } from '../src/patches/throw-arc.js'
@@ -143,7 +143,7 @@ test('a sub-fix is on only when it and its parent are on; unlisted fixes count a
 test('an id that is not a fix is off, while a real fix missing from enabled is on', () => {
   expect(isOn({}, 'no-such-fix')).toBe(false)
   expect(isOn({ 'no-such-fix': true }, 'no-such-fix')).toBe(false)
-  for (const f of FIXES) expect(isOn({}, f.id)).toBe(true)
+  for (const f of FIXES) expect(isOn({}, f.id)).toBe(!f.experimental)
   expect(isOn({ 'throw-arc': true }, 'faster-runners')).toBe(true)
 })
 
@@ -152,10 +152,23 @@ test('assisted fielding: "Aim ahead of the ball" sits right after its parent and
   expect(ids.indexOf('assist-lead')).toBe(ids.indexOf('assist') + 1)
   expect(byId('assist-lead')).toMatchObject({ requires: 'assist', label: 'Aim ahead of the ball', patches: [] })
   const features = (enabled) => buildPatches(PATCHABLE_CRC, enabled).find((x) => x.offset === 0x6010)
-  expect(features({})).toEqual({ offset: 0x6010, bytes: [1] })
+  expect(features({ 'assist-lead': true })).toEqual({ offset: 0x6010, bytes: [1] })
   expect(features({ 'assist-lead': false })).toEqual({ offset: 0x6010, bytes: [0] })
-  expect(features({ assist: false })).toBeUndefined()
-  expect(isOn({ assist: false }, 'assist-lead')).toBe(false)
+  expect(features({ assist: false, 'assist-lead': true })).toBeUndefined()
+  expect(isOn({ assist: false, 'assist-lead': true }, 'assist-lead')).toBe(false)
+})
+
+test('experimental fixes (assist-lead until the owner signs it off) are off unless explicitly on, and not in the menu', () => {
+  expect(byId('assist-lead').experimental).toBe(true)
+  expect(isOn({}, 'assist-lead')).toBe(false)
+  expect(isOn({ 'assist-lead': true }, 'assist-lead')).toBe(true)
+  // Defaults: FEATURES = 0 (step 1 only)
+  expect(buildPatches(PATCHABLE_CRC, {}).find((x) => x.offset === 0x6010)).toEqual({ offset: 0x6010, bytes: [0] })
+  expect(MENU_FIXES.map((f) => f.id)).toEqual(FIXES.filter((f) => f.id !== 'assist-lead').map((f) => f.id))
+  withFixes([{ id: 'exp-x', label: 'X', experimental: true, patches: [{ offset: 0x300, bytes: [1] }] }], () => {
+    expect(buildPatches(PATCHABLE_CRC, {})).not.toContainEqual({ offset: 0x300, bytes: [1] })
+    expect(buildPatches(PATCHABLE_CRC, { 'exp-x': true })).toContainEqual({ offset: 0x300, bytes: [1] })
+  })
 })
 
 test('build(on) shapes a fix by its switches', () => {

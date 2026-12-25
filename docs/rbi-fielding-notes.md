@@ -1048,7 +1048,9 @@ Checked in the disassembler (terminal only) for plan 2, Task 4 (step 1). Impleme
 
 ## Assisted fielding, step 2: intercept pick (implementation facts)
 
-Switch `assist-lead` ("Aim ahead of the ball", needs `assist`), FEATURES bit 0. Code in `src/patches/assist-fielding.js`
+Switch `assist-lead` ("Aim ahead of the ball", needs `assist`), FEATURES bit 0. Marked `experimental` until the
+owner signs it off: off unless explicitly switched on (feel-measure `?fixes=assist,assist-lead`), not in the app menu,
+so with default settings FEATURES is 0. Code in `src/patches/assist-fielding.js`
 (`update2` and below); with the bit clear step 1 runs unchanged.
 
 - **Scoring.** For each candidate the ball's ground line is walked in 8-frame steps (up to 16) from T0 (0 on the
@@ -1110,4 +1112,41 @@ who makes the play only 20-73 frames later (hysteresis: 20 frames and 20 better)
 delay" the owner noticed. `assist` + `assist-lead` before the provisional pick: CTRL 0 for 4-7 frames, first move at
 7-11; with it: CTRL from frame 1 (frame 0 is the landing-simulation frame when the ball leaves the bat with some
 height), first move at frame 4, switch to the intercept pick at frame 7.
+
+## Assisted fielding, step 1: first pick after contact (fix)
+
+Cause of the owner's "slight delay before I can control the fielder": step 1 picked by distance to the ball itself,
+and at contact the ball is at home plate, so the first pick was P, C or 1B; on a grounder the nearest fielder stays
+P or C for 20-30 frames of the roll, and the hysteresis (HOLD 20, margin 20) then kept him longer still. In a 1P game
+(human fielding, pad held) control reached the fielder who goes for the ball only 20-73 frames after contact in 6 of
+8 plays. The pad itself responds 3 frames after contact with assist, 2 without.
+
+A no-hysteresis window alone would not help: by step 1's own score P or C stays nearest for those 20-30 frames
+(worked out for grounders at 1.0-1.8 px/frame). So the fix has two parts:
+
+- **Pick point (`aim`).** The pick is made against the point where the ball's line reaches the infielders' depth,
+  U 180, for a ball moving out (dU > 0): from the ball on the ground, or from the landing point of a hop or blooper
+  that comes down short of it; 8-frame steps of the ball's velocity, at most 16 (fractions of 8 x dU / dH dropped; a
+  ball slower than 1/8 px a frame in U stays put, so bunts still go to P or C). Only the pick uses it: the computer's
+  CTRL still steers to the ball (TGT). Step 2's provisional pick uses the same point.
+- **Window.** For frames 1-11 after contact (`WINDOW` = 12, contact frame kept in `$06F6`, which step 2 uses only as
+  its landing frame) the pick switches with no hysteresis.
+
+After (1P, 14 plays): the first pick was the fielder going for the ball (1B, 2B, SS, 3B or an outfielder) at the
+contact frame in every play, never P except on a foul behind the plate (C); no flicker in the window. Cost: a steady
+frame with 5 chasers is about 4,970 cycles (was 4,790). Code is 4,064 bytes, 16 bytes short of `$B000`.
+
+**Lag frames, re-measured** (WATCH mode from a fresh load, paused and single-stepped for 250 frames from each of the
+first contacts; frames where `$01` did not advance while the ball was in play). The game replays the same plays from a
+fresh load, so the first plays are the same in each build:
+
+| Build | Play 1 | Play 2 | Play 3 | Play 4 |
+|---|---|---|---|---|
+| No assist | 12 of 250 | 18 of 250 | 10 of 250 | 8 of 250 |
+| `assist` before this fix | 13 of 168 | 17 of 239 | 66 of 250 | 24 of 239 |
+| `assist` with this fix | 12 of 166 | 18 of 239 | 67 of 250 | |
+
+Step 1 does not add lag on some plays and adds a lot on others (play 3: about 26% of frames against 4%); this fix
+does not change it. A second run of the fixed build that did not start from a fresh load gave 59 of 164, 63, 34 and
+46 of 250.
 

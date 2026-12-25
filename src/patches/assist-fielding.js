@@ -40,6 +40,7 @@ BZ     = $0459        ; ball height, px (low byte)
 BZH    = $045A        ; ball height, high byte (the game keeps 24 bits and clamps at 0)
 POSTAB = $D9FB        ; start spots: 6-byte rows by code - 5: U lo, U hi, H lo, H hi, speed, arm
 FEATURES = ${ASSIST.FEATURES} ; bit 0: step 2 (intercept pick)
+WINDOW = 12           ; step 1: frames after contact in which the pick switches with no hysteresis
 
 ; ---- our state, $06E0-$06F7 (initialised by CONTACT) ----
 CTRL   = ${ASSIST.CTRL}       ; code of the controlled fielder, 0 = none
@@ -56,6 +57,7 @@ AIRF   = ${ASSIST.AIRF}       ; 1 = TGT holds the landing point of the current f
 RR     = ${ASSIST.RR}       ; step 2: slot (code - 5) evaluated last by the round robin
 PEND   = ${ASSIST.PEND}       ; step 2: 1 = a change came in a frame that ran the landing simulation: re-pick next frame
 LANDF  = ${ASSIST.LANDF}       ; step 2: frame counter value when the current flight comes down (valid while AIRF <> 0)
+CFRAME = ${ASSIST.LANDF}       ; step 1 (same byte, step 2 does not use it this way): frame counter at contact
 
 ; ---- scratch, spare RAM $06C0-$06DF (only meaningful inside one call) ----
 SAVPTR = $06C0        ; 2: the game's $36/$37 while UPDATE walks the fielders
@@ -353,12 +355,18 @@ up_same: STX CHG
          BCC up_s1
          JMP update2           ; step 2: intercept pick
 up_s1:   JSR target
-         JSR pick
+         JSR aim
+         JSR pickat
          INC HOLD              ; hysteresis
          BNE up_h1
          DEC HOLD
 up_h1:   LDA CHG
          BNE up_sw             ; ball state or direction changed: re-pick at once
+         SEC
+         LDA FRAME
+         SBC CFRAME
+         CMP #WINDOW
+         BCC up_sw             ; the first frames after contact: no hysteresis
          LDA FLAGS
          AND #1
          BEQ up_sw             ; CTRL is 0 or no longer a candidate
@@ -774,9 +782,11 @@ mu_sh:   ASL MA
 mu_ret:  RTS
 
 ; =====================================================================================================
-; pick: score every chaser (state 2 or 3, code 5..13) against TGT. Out: BEST / BESTS (BEST = 0 if none),
-; SCORE[code - 5] (255 for non-candidates), FLAGS bit 0 = CTRL is a candidate. Leaves ($36) on the last fielder.
-pick:    LDA TGTU
+; aim: SU/SH = the point the pick is made against: TGT (the ball, or its landing point in the air), carried on along
+; the ball's line while that is short of the infielders' depth (U 180) and dU > 0 (a grounder, or a hop or blooper
+; coming down short of the infield): 8-frame steps of the ball's velocity, at most 16 (fractions of 8 x dU / dH dropped; a ball slower than 1/8 px a frame in U stays put). This
+; only picks; the computer's CTRL still steers to TGT. Uses T, T+1, T+2.
+aim:     LDA TGTU
          STA SU
          LDA TGTU+1
          STA SU+1
@@ -784,6 +794,63 @@ pick:    LDA TGTU
          STA SH
          LDA TGTH+1
          STA SH+1
+         LDA VU+1
+         BMI am_r
+         LDA VU                ; T = 8 x dU, whole px (dU >= 0): the 16-bit dU / 32
+         STA T
+         LDA VU+1
+         LDX #5
+am_s1:   LSR A
+         ROR T
+         DEX
+         BNE am_s1
+         TAX
+         BNE am_r              ; 8 px a frame or more: not a real grounder
+         LDA VH                ; T+1 = 8 x dH, whole px, signed (arithmetic shift)
+         STA T+1
+         LDA VH+1
+         LDX #5
+am_s2:   CMP #$80
+         ROR A
+         ROR T+1
+         DEX
+         BNE am_s2
+         LDA #16
+         STA T+2
+am_lp:   LDA SU+1
+         BNE am_r
+         LDA SU
+         CMP #180
+         BCS am_r
+         ADC T                 ; (carry clear)
+         STA SU
+         BCC am_h
+         INC SU+1
+am_h:    LDA T+1
+         BMI am_hn
+         CLC
+         ADC SH
+         STA SH
+         BCC am_nx
+         INC SH+1
+         BCS am_nx
+am_hn:   CLC
+         ADC SH
+         STA SH
+         BCS am_nx
+         LDA SH+1
+         BEQ am_h0             ; below 0: stop at 0
+         DEC SH+1
+         BCC am_nx
+am_h0:   STA SH
+         BEQ am_r
+am_nx:   DEC T+2
+         BNE am_lp
+am_r:    RTS
+
+; pickat: score every chaser (state 2 or 3, code 5..13) against SU/SH (from aim). Out: BEST / BESTS (BEST = 0 if
+; none), SCORE[code - 5] (255 for non-candidates), FLAGS bit 0 = CTRL is a candidate. Leaves ($36) on the last fielder.
+pickat:
          LDA #0
          STA BEST
          STA FLAGS
@@ -1156,8 +1223,7 @@ u2_keep: LDA AIRF              ; ball in the air: TGT keeps the landing point
          JSR eval              ; just picked: work out his point now
 u2_tgt:  JSR settgt
 u2_done: JMP up_done
-; prov: provisional CTRL while the first re-pick after contact runs: step 1's pick (score1) to the ball, or to the
-; landing point while it is in the air (TGT holds it then). On the ground TGT = the ball.
+; prov: provisional CTRL while the first re-pick after contact runs: step 1's pick (score1, against aim's point). On the ground TGT = the ball.
 prov:    LDA AIRF
          BNE pv_go
          LDA BU
@@ -1170,7 +1236,8 @@ prov:    LDA AIRF
          STA TGTH+1
 pv_go:   LDA DS                ; (pick's BEST shares DS's byte)
          PHA
-         JSR pick
+         JSR aim
+         JSR pickat
          LDA BEST
          STA CTRL
          PLA
@@ -1850,6 +1917,7 @@ contact: LDA #1
          LDA #$FF
          STA LASTBS
          LDA FRAME
+         STA CFRAME
          SEC
          SBC #1
          STA LASTF
