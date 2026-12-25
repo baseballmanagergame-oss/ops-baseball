@@ -1305,3 +1305,36 @@ Two sub-switches of 'assist', in the menu and on by default; both act only for a
   run. Autorun's pads go through the pad cache like any other (the human CTRL's nibble is steered every second frame
   while he runs on his own, then set to "the pad" when touched), so the bank-7 fast path is unchanged.
 - Cost: about 60 cycles per update; round robin max 6,537 (was 6,421).
+
+Emulator check (1P, human side fielding). The 26 pitch savestates hp* gave different contacts on every replay
+(the pitch timing is not deterministic), so snapshots were taken a few frames before contact (after the pitch input) and
+replayed in every build: identical contacts. Scripted player: A for the pitch; nothing for R frames after contact
+(R = 15 or 45, the reaction time; with autorun his first direction press is the "touch"); then he steers CTRL (the
+chaser with the earliest intercept when unpatched, where the pad moves every chaser) to 6 U below the first point on
+the ball's straight line he can reach at about 1 px a frame; after a pickup, right + A (throw to first).
+
+| Build (with throw-arc and faster-runners) | R | Picked up / 26 | Median frames to pickup | Caught before a bounce | Switches on 15-16 outfield balls |
+|---|---|---|---|---|---|
+| Unpatched game AI | 15 / 45 | 23 / 23 | 139 / 135 | 6 / 6 | none (no CTRL) |
+| assist (e7b7dfe) | 15 / 45 | 22 / 22 | 168 / 132 | 5 / 7 | 26 / 23 |
+| assist + autorun + lock | 15 / 45 | 22 / 23 | 134 / 126 | 6 / 8 | 21 / 17 |
+
+70 ms lag check (assist + autorun + lock, plays 0, 3, 4, 12, 5, 7): 9, 5, 0, 8, 1, 1 = 24 frames (was 27).
+
+**Infield grounders (owner: "routine ground balls right at fielders where runner beat them out").** 40 grounder
+snapshots (12 human side, 28 computer side from WATCH), each replayed in four builds; logged contact, pickup, release,
+throw caught at first, batter-runner reaching first (112 H from home). Margin = frames the runner still needed when
+first base caught the ball.
+- Release: 13 frames after pickup (scripted human), 16 (computer) in every build: no change.
+- Throws and runners (+19% runners, 2.5 arm): every infield out kept, margins 20-25 frames smaller than unpatched;
+  smallest 20 frames (unpatched 45). No infield hit came from the balance.
+- Human side: with the intercept script the same infielder fielded the same balls at the same frame (within 2) in
+  every build. (A first script that chased the ball's current point lost three 2B grounders in the assisted build:
+  the player, not the patch.)
+- Computer side, step 1 (assist): two balls the unpatched game fields became hits and one was fielded late: a ball
+  hit back at the pitcher went to CF (step 1 picks against the ball's line carried out to the infielders' depth, so the
+  SS, not the pitcher in the way, was CTRL); a grounder to 1B's right went through (CTRL is steered at the ball's
+  current point, so he walked down toward it while it rolled past across him); a comebacker the pitcher took at
+  frame 31 unpatched was taken at 126 (margin 11 frames, unpatched 128). Two balls went the other way (fielded by 3B
+  and 1B, hits unpatched). With step 2 ('assist-lead', intercept pick and steering) all three were fielded on time
+  (pitcher at 37 and 34, 1B at 62).
