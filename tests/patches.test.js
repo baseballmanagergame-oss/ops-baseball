@@ -147,9 +147,15 @@ test('an id that is not a fix is off, while a real fix missing from enabled is o
   expect(isOn({ 'throw-arc': true }, 'faster-runners')).toBe(true)
 })
 
-test('assisted fielding step 1: FEATURES byte is 0 while the step 2-4 switches do not exist', () => {
-  const p = buildPatches(PATCHABLE_CRC, {}).find((x) => x.offset === 0x6010)
-  expect(p).toEqual({ offset: 0x6010, bytes: [0] })
+test('assisted fielding: "Aim ahead of the ball" sits right after its parent and sets FEATURES bit 0', () => {
+  const ids = FIXES.map((f) => f.id)
+  expect(ids.indexOf('assist-lead')).toBe(ids.indexOf('assist') + 1)
+  expect(byId('assist-lead')).toMatchObject({ requires: 'assist', label: 'Aim ahead of the ball', patches: [] })
+  const features = (enabled) => buildPatches(PATCHABLE_CRC, enabled).find((x) => x.offset === 0x6010)
+  expect(features({})).toEqual({ offset: 0x6010, bytes: [1] })
+  expect(features({ 'assist-lead': false })).toEqual({ offset: 0x6010, bytes: [0] })
+  expect(features({ assist: false })).toBeUndefined()
+  expect(isOn({ assist: false }, 'assist-lead')).toBe(false)
 })
 
 test('build(on) shapes a fix by its switches', () => {

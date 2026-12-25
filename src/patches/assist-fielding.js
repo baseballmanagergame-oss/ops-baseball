@@ -13,7 +13,7 @@ import { stub, bank3Patch } from './bank3.js'
 
 export const ASSIST = {
   CTRL: 0x06e0, HOLD: 0x06e1, LASTF: 0x06e2, PLAY: 0x06e3, TGTU: 0x06e4, TGTH: 0x06e6, LASTBS: 0x06e8, LASTV: 0x06e9,
-  MANUAL: 0x06ea, SCORE: 0x06eb, AIRF: 0x06f4, FEATURES: 0xa000, CODE: 0xa010,
+  MANUAL: 0x06ea, SCORE: 0x06eb, AIRF: 0x06f4, RR: 0x06f5, LANDF: 0x06f6, PEND: 0x06f7, FEATURES: 0xa000, CODE: 0xa010,
 }
 
 const SRC = `
@@ -39,6 +39,7 @@ BZF    = $0458        ; ball height fraction
 BZ     = $0459        ; ball height, px (low byte)
 BZH    = $045A        ; ball height, high byte (the game keeps 24 bits and clamps at 0)
 POSTAB = $D9FB        ; start spots: 6-byte rows by code - 5: U lo, U hi, H lo, H hi, speed, arm
+FEATURES = ${ASSIST.FEATURES} ; bit 0: step 2 (intercept pick)
 
 ; ---- our state, $06E0-$06F7 (initialised by CONTACT) ----
 CTRL   = ${ASSIST.CTRL}       ; code of the controlled fielder, 0 = none
@@ -52,6 +53,9 @@ LASTV  = ${ASSIST.LASTV}      ; sign bits of ball dU (bit 7) and dH (bit 6) at t
 MANUAL = ${ASSIST.MANUAL}     ; (later steps)
 SCORE  = ${ASSIST.SCORE}      ; 9 scores by code - 5 (255 = not a candidate)
 AIRF   = ${ASSIST.AIRF}       ; 1 = TGT holds the landing point of the current flight; 2 = its 255-frame cap was hit
+RR     = ${ASSIST.RR}       ; step 2: slot (code - 5) evaluated last by the round robin
+PEND   = ${ASSIST.PEND}       ; step 2: 1 = a change came in a frame that ran the landing simulation: re-pick next frame
+LANDF  = ${ASSIST.LANDF}       ; step 2: frame counter value when the current flight comes down (valid while AIRF <> 0)
 
 ; ---- scratch, spare RAM $06C0-$06DF (only meaningful inside one call) ----
 SAVPTR = $06C0        ; 2: the game's $36/$37 while UPDATE walks the fielders
@@ -80,6 +84,26 @@ UA     = $06D5        ; 3 (Z): U accumulator in land's drag path (after the heig
 V4     = $06D2        ; 3 (D): 4 x dU in land's drag path
 BKU    = $06D5        ; 2 (Z, Z+1): backup point for outfielders, made at the end of UPDATE (after land) and
 BKH    = $06D7        ; 2 (Z+2, MA): read by AUTO for the rest of the frame
+; Step 2 (update2 and what it calls; laid over step 1's bytes where their uses never meet; land runs first):
+SVU    = $06C3        ; 3 (SU, SH lo): the walk's U step, 2 x 8 x dU, 1/256 px, signed (dead once the walk ends)
+SVH    = $06C6        ; 3 (SH hi, DU): H step, 8 x dH
+RS     = $06C9        ; 2 (DH): reach growth per step, 8 x speed, 8.8 px
+LU     = $06CB        ; 2 (BITU, BITH): fence limit for RU (whole px)
+LH     = $06CD        ; 2 (T): fence limit for RH
+FL     = $06CF        ; (T+2) bit 7: check U; bit 6: H rising (check the high side); bit 0: walk stopped at the fence
+T0     = $06D0        ; (W) frames before the ball can be caught (0 on the ground)
+EVS    = $06D1        ; (W+1) slot scored last in this UPDATE ($FF = none)
+RU     = $06D2        ; 3 (D): 2 x (ball U - his U) at the walk's point, 1/256 px, signed
+RH     = $06D5        ; 3 (Z): ball H - his H
+RAD    = $06D8        ; 2 (MA): his reach + 8 px, 8.8 px
+K      = $06DA        ; (MA+2) step number
+DS     = $06DB        ; (P) drop of the U step per step from the drag, 32 x DRAG (0 = none)
+TA     = $06DC        ; (P+1) temporary (pass: the round robin's next slot)
+TB     = $06DD        ; (P+2) temporary
+BEST2  = $06C9        ; (RS) pass's results, after the walks: best code,
+BESTS2 = $06CA        ; its effective score,
+CTRLS  = $06CB        ; CTRL's effective score,
+OTH    = $06CC        ; non-zero when someone other than P and C can reach the ball
 
 ; =====================================================================================================
 ; PADSEL: called instead of the chase code's read of the pad, once per chasing fielder per frame.
@@ -324,7 +348,11 @@ up_same: STX CHG
          BCC up_off
          CMP #6
          BCS up_off
-         JSR target
+         LDA FEATURES
+         LSR A
+         BCC up_s1
+         JMP update2           ; step 2: intercept pick
+up_s1:   JSR target
          JSR pick
          INC HOLD              ; hysteresis
          BNE up_h1
@@ -951,6 +979,863 @@ qc_lo:   SEC
          RTS
 
 ; =====================================================================================================
+; STEP 2 (FEATURES bit 0): pick and steer by intercept time. Same entry conditions as step 1's part of UPDATE.
+; Every candidate (state 2/3) has a score in SCORE: 8 x the first 8-frame step at which he can reach the ball's
+; ground line (0..120) + 8 - his position bias, or, if he can't within 16 steps, $B0 + step 1's score to the walk's
+; last point / 4 ($FD: stopped early, cannot beat the bound it was scored under; 255: not a candidate). One
+; candidate is re-scored per frame (round robin); all of them on a change (contact, ball state or direction, take-off
+; or landing). TGT is CTRL's intercept point while the ball is on the ground; in the air it stays the landing point.
+update2: JSR target2
+         LDA #$FF
+         STA EVS
+         LDA CHG
+         BEQ u2_nc
+         LDA PEND
+         BEQ u2_st
+         ORA #$80              ; a change during a re-pick: another one when it is done
+         STA PEND
+         BNE u2_nc
+u2_st:   LDA #1                ; a change: re-pick
+         STA PEND
+u2_nc:   BCC u2_nl             ; (carry from target2)
+         JMP u2_done           ; the landing simulation ran: nothing more in this (heavy) frame
+u2_nl:   LDA PEND
+         BEQ u2_np
+         JMP repick
+u2_np:   INC HOLD
+         BNE u2_h
+         DEC HOLD
+u2_h:    JMP u2_rr
+; Re-pick (after a change): score every candidate, one a frame, in the order 1B..RF, P, C, then switch to the best at
+; once. Meanwhile CTRL and TGT stay as they are. Branch and bound: HOLD holds the best effective score so far, and a
+; candidate stops walking once he cannot beat it (score $FD). PEND: 1 + the next position in the order; $40 once
+; anyone other than P and C can reach the ball; $80 = another re-pick after this one; 0 = none going on.
+repick:  AND #$0F
+         CMP #1
+         BNE rp_lp
+         LDA CTRL              ; start. Nobody controlled yet (just after contact): step 1's pick meanwhile, so the
+         BNE rp_s0             ; pad works from the first frame; the scoring starts next frame (PEND stays 1)
+         JSR prov
+         JMP u2_done
+rp_s0:   LDA #$FF
+         STA HOLD
+rp_lp:   LDA PEND
+         AND #$0F
+         CMP #8
+         BNE rp_1
+         LDA HOLD              ; after 1B..RF: does anyone other than P and C reach it?
+         CMP #$B0
+         BCS rp_1
+         LDA PEND
+         ORA #$40
+         STA PEND
+rp_1:    LDA PEND
+         AND #$0F
+         CMP #10
+         BCS rp_done
+         TAY
+         LDX order-1,Y
+         INC PEND
+         JSR iscand
+         BEQ rp_c
+         LDA #$FF              ; not a candidate
+         STA SCORE,X
+         BNE rp_lp
+rp_c:    LDA PEND              ; FLAGS: anyone other than P and C reaches it (for P's and C's penalty)
+         AND #$40
+         STA FLAGS
+         LDA HOLD              ; bound: the best so far (minus P's and C's penalty)
+         CPX #2
+         BCS rp_b
+         LDY FLAGS
+         BEQ rp_b
+         SEC
+         SBC #8
+         BCS rp_b
+         LDA #0
+rp_b:    JSR eval
+         LDX EVS
+         JSR effx
+         CMP HOLD
+         BCS rp_nx
+         STA HOLD              ; new best so far
+rp_nx:   LDA PEND
+         AND #$0F
+         CMP #10
+         BCS rp_done
+         JMP u2_done
+rp_done: LDA PEND              ; all scored: start the next re-pick if one is due, and switch to the best now
+         AND #$80
+         BEQ rp_d1
+         LDA #1
+rp_d1:   STA PEND
+         JSR scan
+         JMP u2_sw
+; Round robin: score the next candidate after RR (slots met on the way that are no longer candidates get 255). If he
+; is not CTRL, he matters only if he could beat CTRL by the margin, so his walk is bounded by CTRL's effective score
+; minus the margin (P's and C's penalty counted for CTRL).
+u2_rr:   LDA #9
+         STA K
+         LDX RR
+rr_lp:   INX
+         CPX #9
+         BCC rr_1
+         LDX #0
+rr_1:    JSR iscand
+         BEQ rr_ok
+         LDA #$FF
+         STA SCORE,X
+         DEC K
+         BNE rr_lp
+         BEQ u2_sel            ; no candidate at all
+rr_ok:   STX RR
+         LDA #$FF
+         LDY CTRL
+         BEQ u2_ev
+         TXA
+         CLC
+         ADC #5
+         CMP CTRL
+         BEQ u2_bf             ; CTRL himself: no bound
+         LDX CTRL
+         LDA SCORE-5,X
+         CPX #7
+         BCS u2_b2
+         CMP #$B0
+         BCS u2_b2
+         ADC #8                ; P or C as CTRL: count the penalty
+u2_b2:   STA TB
+         JSR human
+         BEQ u2_bh
+         LDA #24
+         BNE u2_bm
+u2_bh:   LDA #40
+u2_bm:   STA TA
+         SEC
+         LDA TB
+         SBC TA
+         BCS u2_bx
+         LDA #0
+u2_bx:   LDX RR
+         JMP u2_ev
+u2_bf:   LDA #$FF
+u2_ev:   JSR eval
+u2_sel:  JSR scan
+         LDA FLAGS
+         AND #1
+         BEQ u2_sw             ; CTRL is 0 or no longer a candidate
+         LDA HOLD
+         CMP #20
+         BCC u2_keep
+         JSR human
+         BEQ u2_mh
+         LDA #24               ; computer side margin, frames
+         BNE u2_mm
+u2_mh:   LDA #40               ; human side margin
+u2_mm:   CLC
+         ADC BESTS2
+         BCS u2_keep
+         CMP CTRLS
+         BCS u2_keep           ; best + margin >= CTRL's: keep him
+u2_sw:   LDA BEST2
+         STA CTRL
+         LDA #0
+         STA HOLD
+u2_keep: LDA AIRF              ; ball in the air: TGT keeps the landing point
+         BNE u2_done
+         LDA CTRL
+         BEQ u2_done
+         SEC
+         SBC #5
+         CMP EVS
+         BEQ u2_tgt            ; scored this frame: his point is in SU/SH
+         TAX
+         LDA HOLD
+         BNE u2_done           ; same CTRL as before: TGT is still his point
+         LDA #$FF
+         JSR eval              ; just picked: work out his point now
+u2_tgt:  JSR settgt
+u2_done: JMP up_done
+; prov: provisional CTRL while the first re-pick after contact runs: step 1's pick (score1) to the ball, or to the
+; landing point while it is in the air (TGT holds it then). On the ground TGT = the ball.
+prov:    LDA AIRF
+         BNE pv_go
+         LDA BU
+         STA TGTU
+         LDA BU+1
+         STA TGTU+1
+         LDA BH
+         STA TGTH
+         LDA BH+1
+         STA TGTH+1
+pv_go:   LDA DS                ; (pick's BEST shares DS's byte)
+         PHA
+         JSR pick
+         LDA BEST
+         STA CTRL
+         PLA
+         STA DS
+         RTS
+settgt:  LDA SU
+         STA TGTU
+         LDA SU+1
+         STA TGTU+1
+         LDA SH
+         STA TGTH
+         LDA SH+1
+         STA TGTH+1
+         RTS
+; effx: A = the effective score of slot X: SCORE, plus 8 for P and C with a reach when FLAGS <> 0. Keeps X.
+effx:    LDA SCORE,X
+         CPX #2
+         BCS ef_r
+         CMP #$B0
+         BCS ef_r
+         LDY FLAGS
+         BEQ ef_r
+         ADC #8                ; (carry clear)
+ef_r:    RTS
+
+; target2: as target, but on the ground TGT is left alone (it is CTRL's intercept point) and the walk starts at the
+; ball; a take-off or a landing counts as a change. Out: T0, DS, carry set when the landing simulation ran; in the
+; air TGT = landing point, LANDF.
+target2: LDA #0                ; DS = 32 x DRAG while dU >= 0 (the game's drag: DRAG/256 off dU every 4th frame)
+         LDX DRAG
+         BEQ t2_d1
+         LDX VU+1
+         BMI t2_d1
+         LDA DRAG
+         ASL A
+         ASL A
+         ASL A
+         ASL A
+         ASL A
+t2_d1:   STA DS
+         LDA BST
+         CMP #3
+         BNE t2_gnd
+         LDA BZH
+         BNE t2_air
+         LDA BZ
+         CMP #12
+         BCS t2_air
+         LDA VZ+1
+         BMI t2_gnd
+         ORA VZ
+         BEQ t2_gnd
+t2_air:  LDA AIRF
+         BNE t2_a1
+         INC CHG               ; took off
+         BNE t2_sim
+t2_a1:   LDX CHG
+         BNE t2_sim
+         CMP #2
+         BNE t2_t0
+         LDA FRAME             ; capped flight: again every 8 frames, as in target
+         AND #7
+         BNE t2_t0
+t2_sim:  LDA #1
+         STA AIRF
+         JSR land
+         CLC
+         LDA FRAME
+         ADC NN
+         STA LANDF
+         JSR t2_t0
+         SEC
+         RTS
+t2_t0:   SEC                   ; T0 = frames until it comes down
+         LDA LANDF
+         SBC FRAME
+         LDX AIRF
+         CPX #2
+         BEQ t2_t1
+         CMP #$F0
+         BCC t2_t1
+         LDA #0                ; past the predicted frame (it comes down a frame or two late): now
+t2_t1:   STA T0
+         CLC
+         RTS
+t2_gnd:  LDA AIRF
+         BEQ t2_g1
+         INC CHG               ; came down: re-pick
+t2_g1:   LDA #0
+         STA AIRF
+         STA T0
+         CLC
+         RTS
+
+; iscand: Z set when slot X is a candidate: its record has code X + 5 and state 2 or 3. Sets PTR. Keeps X.
+iscand:  TXA
+         ASL A
+         TAY
+         LDA FPTRS,Y
+         STA PTR
+         LDA FPTRS+1,Y
+         STA PTR+1
+         TXA
+         CLC
+         ADC #5
+         LDY #0
+         CMP (PTR),Y
+         BNE ic_r
+         INY
+         LDA (PTR),Y
+         AND #$FE
+         CMP #2
+ic_r:    RTS
+
+; eval: score candidate slot X (SCORE) and leave his point in SU/SH. A = bound: his effective score matters only if
+; it is below A ($B0 and up: no bound); a walk stopped by the bound scores $FD. Walks the ball's ground line from the base point
+; (ball, or landing point in the air) in 8-frame steps: 16 points, the ball's step shrinking with the drag and the
+; walk stopping before the fence box. His reach starts at speed x T0 / 256 + 8 px and grows 8 x speed / 256 a step;
+; he reaches step k when octile(|RU|, |RH|) <= reach. Uses PTR (UPDATE restores it).
+eval:    STX EVS
+         LDY #0                ; FL bit 1: scored under a bound
+         CMP #$B0              ; CUR = KM, the last step worth walking: 15, or fewer under a bound A
+         BCS ev_k15
+         LDY #2
+         ADC bias2,X           ; (carry clear) A + bias - 9 >= 0 ?
+         SEC
+         SBC #9
+         BCS ev_k1
+         LDA #$FD              ; cannot beat the bound even at step 0
+         STA SCORE,X
+         RTS
+ev_k1:   LSR A
+         LSR A
+         LSR A
+         CMP #15
+         BCC ev_k2
+ev_k15:  LDA #15
+ev_k2:   STA CUR               ; (CUR is set again before score1)
+         STY FL
+         TXA
+         ASL A
+         TAY
+         LDA FPTRS,Y
+         STA PTR
+         LDA FPTRS+1,Y
+         STA PTR+1
+         LDY #2                ; RU = 2 x (base U - his U), RH = base H - his H; base: the ball, or in the air
+         LDA AIRF              ; the landing point (and half a pixel)
+         BEQ ev_gnd
+         LDA #$80
+         STA RU
+         STA RH
+         SEC
+         LDA TGTU
+         SBC (PTR),Y
+         STA RU+1
+         INY
+         LDA TGTU+1
+         SBC (PTR),Y
+         STA RU+2
+         INY
+         SEC
+         LDA TGTH
+         SBC (PTR),Y
+         STA RH+1
+         INY
+         LDA TGTH+1
+         JMP ev_rel
+ev_gnd:  LDA BUF
+         STA RU
+         LDA BHF
+         STA RH
+         SEC
+         LDA BU
+         SBC (PTR),Y
+         STA RU+1
+         INY
+         LDA BU+1
+         SBC (PTR),Y
+         STA RU+2
+         INY
+         SEC
+         LDA BH
+         SBC (PTR),Y
+         STA RH+1
+         INY
+         LDA BH+1
+ev_rel:  SBC (PTR),Y
+         STA RH+2
+         ASL RU
+         ROL RU+1
+         ROL RU+2
+         LDY #9                ; speed
+         LDA (PTR),Y
+         STA TA
+         STA RS                ; RS = 8 x speed
+         LDA #0
+         STA RS+1
+         STA K
+         ASL RS
+         ROL RS+1
+         ASL RS
+         ROL RS+1
+         ASL RS
+         ROL RS+1
+         STA RAD               ; RAD = speed x T0 + 8 px (saturating)
+         LDA #8
+         STA RAD+1
+         LDA T0
+         STA TB
+ev_m:    LDA TB
+         BEQ ev_v
+         LSR TB
+         BCC ev_ms
+         CLC
+         LDA RAD
+         ADC TA
+         STA RAD
+         LDA RAD+1
+         ADC K
+         STA RAD+1
+         BCC ev_ms
+         LDA #$FF
+         STA RAD
+         STA RAD+1
+         BNE ev_v
+ev_ms:   ASL TA
+         ROL K
+         JMP ev_m
+ev_v:    LDA #0
+         STA K
+         LDA VU                ; SVU = 16 x dU at T0 (the drag of the flight so far taken off)
+         STA SVU
+         LDA VU+1
+         STA SVU+1
+         LDA DS
+         BEQ ev_v1
+         LDA T0
+         LSR A
+         LSR A
+         STA TB                ; drag steps so far: T0 / 4, each DRAG
+         LDX DRAG
+ev_dr:   SEC
+         LDA SVU
+         SBC TB
+         STA SVU
+         LDA SVU+1
+         SBC #0
+         STA SVU+1
+         BCS ev_d1
+         LDA #0                ; would turn negative: 0
+         STA SVU
+         STA SVU+1
+         BEQ ev_v1
+ev_d1:   DEX
+         BNE ev_dr
+ev_v1:   LDA SVU+1             ; x 16 by nibbles: top = hi >> 4 (signed), mid = hi << 4 | lo >> 4, low = lo << 4
+         CMP #$80
+         ROR A
+         CMP #$80
+         ROR A
+         CMP #$80
+         ROR A
+         CMP #$80
+         ROR A
+         STA SVU+2
+         LDA SVU+1
+         ASL A
+         ASL A
+         ASL A
+         ASL A
+         STA TB
+         LDA SVU
+         LSR A
+         LSR A
+         LSR A
+         LSR A
+         ORA TB
+         STA SVU+1
+         LDA SVU
+         ASL A
+         ASL A
+         ASL A
+         ASL A
+         STA SVU
+         LDA VH+1              ; SVH = 8 x dH: top = hi >> 5 (signed), mid = hi << 3 | lo >> 5, low = lo << 3
+         CMP #$80
+         ROR A
+         CMP #$80
+         ROR A
+         CMP #$80
+         ROR A
+         CMP #$80
+         ROR A
+         CMP #$80
+         ROR A
+         STA SVH+2
+         LDA VH+1
+         ASL A
+         ASL A
+         ASL A
+         STA TB
+         LDA VH
+         LSR A
+         LSR A
+         LSR A
+         LSR A
+         LSR A
+         ORA TB
+         STA SVH+1
+         LDA VH
+         ASL A
+         ASL A
+         ASL A
+         STA SVH
+         LDA SVU+2             ; fence box, relative to him: LU = 2 x (361 - U); LH = 621 - H rising, 150 - H falling
+         BMI ev_f1             ; not moving up the field: no U check
+         ORA SVU+1
+         ORA SVU
+         BEQ ev_f1
+         LDA FL
+         ORA #$80
+         STA FL
+         LDY #2
+         SEC
+         LDA #<361
+         SBC (PTR),Y
+         STA LU
+         INY
+         LDA #>361
+         SBC (PTR),Y
+         STA LU+1
+         ASL LU
+         ROL LU+1
+ev_f1:   LDY #4
+         LDA SVH+2
+         BMI ev_f2
+         LDA FL
+         ORA #$40
+         STA FL
+         SEC
+         LDA #<621
+         SBC (PTR),Y
+         STA LH
+         INY
+         LDA #>621
+         SBC (PTR),Y
+         STA LH+1
+         JMP wk_lp
+ev_f2:   SEC
+         LDA #<150
+         SBC (PTR),Y
+         STA LH
+         INY
+         LDA #>150
+         SBC (PTR),Y
+         STA LH+1
+wk_lp:   LDX RU+1              ; |RU| whole px, if under 256
+         LDA RU+2
+         BEQ wk_u
+         CMP #$FF
+         BNE wk_fu
+         TXA
+         BEQ wk_far
+         EOR #$FF
+         ADC #0                ; carry is set (CMP #$FF matched): negate
+         TAX
+wk_u:    STX TA
+         LDX RH+1              ; |RH|
+         LDA RH+2
+         BEQ wk_h
+         CMP #$FF
+         BNE wk_fh2
+         TXA
+         BEQ wk_far
+         EOR #$FF
+         ADC #0
+         TAX
+wk_h:    TXA                   ; octile: max + min/4 + min/8
+         CMP TA
+         BCS wk_o1
+         LDX TA
+         STA TA
+         TXA
+wk_o1:   STA TB                ; max
+         LDA TA                ; min
+         LSR A
+         LSR A
+         STA TA
+         LSR A
+         CLC
+         ADC TA
+         ADC TB
+         BCS wk_far
+         CMP RAD+1
+         BEQ wk_hj
+         BCS wk_far
+wk_hj:   JMP wk_hit            ; within his reach
+wk_l2:   JMP wk_lp
+; 256 px or more away on one axis (his reach never gets that far). Under a bound only a reach matters, so stop if
+; that axis can no longer close: the walk is stopped at the fence, or the ball moves away on it (U only without drag).
+wk_fu:   EOR SVU+2
+         TAY
+         LDA FL
+         AND #2
+         BEQ wk_far
+         LDA FL
+         LSR A
+         BCS wk_nv
+         TYA
+         BMI wk_far            ; the ball comes back toward him
+         LDA DS
+         BEQ wk_nv
+         BNE wk_far
+wk_fh2:  EOR SVH+2
+         TAY
+         LDA FL
+         AND #2
+         BEQ wk_far
+         LDA FL
+         LSR A
+         BCS wk_nv
+         TYA
+         BMI wk_far
+wk_nv:   JMP wk_nev
+wk_far:  LDA K
+         CMP CUR
+         BNE wk_k
+         JMP wk_none           ; no reach up to step KM
+wk_k:    INC K
+         CLC                   ; his reach grows
+         LDA RAD
+         ADC RS
+         STA RAD
+         LDA RAD+1
+         ADC RS+1
+         STA RAD+1
+         BCC wk_r
+         LDA #$FF
+         STA RAD
+         STA RAD+1
+wk_r:    LDA FL
+         LSR A
+         BCS wk_l2             ; stopped at the fence: only the reach grows
+         CLC                   ; the ball's next point
+         LDA RU
+         ADC SVU
+         STA RU
+         LDA RU+1
+         ADC SVU+1
+         STA RU+1
+         LDA RU+2
+         ADC SVU+2
+         STA RU+2
+         CLC
+         LDA RH
+         ADC SVH
+         STA RH
+         LDA RH+1
+         ADC SVH+1
+         STA RH+1
+         LDA RH+2
+         ADC SVH+2
+         STA RH+2
+         BIT FL
+         BPL wk_fh
+         LDA RU+1
+         CMP LU
+         LDA RU+2
+         SBC LU+1
+         BPL wk_out            ; RU >= LU: past U 360
+wk_fh:   BIT FL
+         BVC wk_flo
+         LDA RH+1
+         CMP LH
+         LDA RH+2
+         SBC LH+1
+         BPL wk_out            ; RH >= LH: past H 620
+         BMI wk_in
+wk_flo:  LDA RH+1
+         CMP LH
+         LDA RH+2
+         SBC LH+1
+         BMI wk_out            ; RH < LH: below H 150
+wk_in:   LDA DS                ; drag on the next step, while the U step is not negative
+         BEQ wk_j
+         LDA SVU+2
+         BMI wk_j
+         SEC
+         LDA SVU
+         SBC DS
+         STA SVU
+         LDA SVU+1
+         SBC #0
+         STA SVU+1
+         LDA SVU+2
+         SBC #0
+         STA SVU+2
+wk_j:    JMP wk_lp
+wk_out:  SEC                   ; outside the box: back to the last point inside and stop there
+         LDA RU
+         SBC SVU
+         STA RU
+         LDA RU+1
+         SBC SVU+1
+         STA RU+1
+         LDA RU+2
+         SBC SVU+2
+         STA RU+2
+         SEC
+         LDA RH
+         SBC SVH
+         STA RH
+         LDA RH+1
+         SBC SVH+1
+         STA RH+1
+         LDA RH+2
+         SBC SVH+2
+         STA RH+2
+         LDA FL
+         ORA #1
+         STA FL
+         JMP wk_lp
+wk_hit:  LDA K                 ; reached at step K: score 8 x K + 8 - bias
+         ASL A
+         ASL A
+         ASL A
+         LDX EVS
+         CLC
+         ADC #8
+         SEC
+         SBC bias2,X
+         STA SCORE,X
+         JMP ev_pt
+wk_none: LDA FL
+         AND #2
+         BEQ wk_n15
+wk_nev:  LDA #$FD              ; under a bound and no reach: cannot beat it
+         LDX EVS
+         STA SCORE,X
+         RTS
+wk_n15:  JSR ev_pt             ; out of reach: step 1's score to the last point
+         LDA EVS
+         CLC
+         ADC #5
+         STA CUR
+         JSR score1
+         LSR A
+         LSR A
+         CLC
+         ADC #$B0
+         LDX EVS
+         STA SCORE,X
+         RTS
+; ev_pt: SU/SH = his position + (RU / 2, RH): the walk's point; below 0 counts as 0.
+ev_pt:   LDA RU+2
+         CMP #$80
+         ROR A
+         STA TA
+         LDA RU+1
+         ROR A
+         LDY #2
+         CLC
+         ADC (PTR),Y
+         STA SU
+         INY
+         LDA TA
+         ADC (PTR),Y
+         STA SU+1
+         BPL ev_p1
+         LDA #0
+         STA SU
+         STA SU+1
+ev_p1:   INY
+         CLC
+         LDA RH+1
+         ADC (PTR),Y
+         STA SH
+         INY
+         LDA RH+2
+         ADC (PTR),Y
+         STA SH+1
+         BPL ev_p2
+         LDA #0
+         STA SH
+         STA SH+1
+ev_p2:   RTS
+
+; scan: FLAGS bit 0 = CTRL is still a candidate (if not, his SCORE becomes 255). Then the lowest effective score in
+; the order 1B..RF, P, C (ties to the earlier; P and C + 8 when anyone else can reach the ball): BEST2 (code, 0 =
+; none), BESTS2; CTRLS = CTRL's. A best who is no longer a candidate gets 255 and the scan is redone.
+scan:    LDA #0
+         STA FLAGS
+         LDA CTRL
+         BEQ sn_0
+         SEC
+         SBC #5
+         TAX
+         JSR iscand
+         BNE sn_nc
+         INC FLAGS
+         BNE sn_0
+sn_nc:   LDA #$FF
+         STA SCORE,X
+sn_0:    LDA #0
+         STA OTH
+         STA BEST2
+         LDA #$FF
+         STA BESTS2
+         LDY #0
+sn_lp:   LDX order,Y
+         LDA SCORE,X
+         CMP #$B0
+         BCS sn_c
+         CPX #2
+         BCC sn_cp
+         INC OTH               ; someone other than P and C can reach it
+         BCS sn_c
+sn_cp:   LDX OTH
+         BEQ sn_c
+         ADC #8                ; (carry clear)
+sn_c:    CMP BESTS2
+         BCS sn_nx
+         STA BESTS2
+         LDA order,Y
+         STA BEST2
+sn_nx:   INY
+         CPY #9
+         BNE sn_lp
+         LDA BESTS2
+         CMP #$FF
+         BEQ sn_none
+         LDX BEST2             ; slot: still a candidate?
+         TXA
+         CLC
+         ADC #5
+         STA BEST2
+         CMP CTRL
+         BEQ sn_ok
+         JSR iscand
+         BEQ sn_ok
+         LDA #$FF
+         STA SCORE,X
+         JMP sn_0
+sn_none: LDA #0
+         STA BEST2
+sn_ok:   LDA #$FF
+         STA CTRLS
+         LDA FLAGS
+         BEQ sn_r
+         LDX CTRL
+         LDA SCORE-5,X
+         CPX #7
+         BCS sn_cs
+         CMP #$B0
+         BCS sn_cs
+         LDY OTH
+         BEQ sn_cs
+         ADC #8
+sn_cs:   STA CTRLS
+sn_r:    RTS
+order:   .byte 2, 3, 4, 5, 6, 7, 8, 0, 1
+bias2:   .byte 0, 0, 0, 2, 2, 4, 6, 8, 6
+
+; =====================================================================================================
 ; CONTACT: after the game has handed out chase / cover jobs for a new batted ball. Clears our state; the first
 ; chaser's PADSEL then runs a full UPDATE (LASTF is set one behind, LASTBS to an impossible state).
 contact: LDA #1
@@ -960,6 +1845,8 @@ contact: LDA #1
          STA HOLD
          STA MANUAL
          STA AIRF
+         STA RR
+         STA PEND
          LDA #$FF
          STA LASTBS
          LDA FRAME

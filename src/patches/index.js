@@ -13,7 +13,9 @@ import { assist } from './assist-fielding.js'
 import { glue } from './bank3.js'
 
 export const PATCHABLE_CRC = '3C5C81D4'
-export const FIXES = [throwArc, fasterRunners, assist]
+// Sub-switches of assisted fielding: they only shape its FEATURES byte (see assist-fielding.js), no patches of their own.
+const assistLead = { id: 'assist-lead', label: 'Aim ahead of the ball', requires: 'assist', patches: [] }
+export const FIXES = [throwArc, fasterRunners, assist, assistLead]
 const byId = (id) => FIXES.find((f) => f.id === id)
 
 // enabled: { [fixId]: boolean }; a fix that isn't listed counts as on. A fix with `requires` is on only when its

@@ -1020,7 +1020,7 @@ Checked in the disassembler (terminal only) for plan 2, Task 4 (step 1). Impleme
   code is not 5..13.
 - **Scratch.** UPDATE walks the fielders by borrowing `$36/$37` (saved first, put back before returning). Everything
   else is in spare RAM `$06C0-$06DF` (bytes shared where their uses never overlap). Our state is `$06E0-$06F3` as in
-  the plan plus AIRF at `$06F4`; `$06F5-$06F7` stay free.
+  the plan plus AIRF at `$06F4`; step 2 uses `$06F5-$06F7` (round-robin slot, landing frame, re-pick state).
 - **Ball height is 24 bits.** The flight code (6:`CA1A`-`CA43`) adds dZ to `+8/+9` and carries into `+A`, clamping
   the whole height at 0 when it goes negative. High flies go well above 255 px (`+A` = 1), so our in-air test and the
   landing simulation read all three bytes.
@@ -1045,3 +1045,69 @@ Checked in the disassembler (terminal only) for plan 2, Task 4 (step 1). Impleme
   pad, and all 7 throws made with right + A after a catch went to first (`$00DC` = 1).
 - **Pitcher.** After the review the pitcher, when not picked, walks back to his start spot like the other infielders
   instead of holding where he is (owner: nobody stands frozen).
+
+## Assisted fielding, step 2: intercept pick (implementation facts)
+
+Switch `assist-lead` ("Aim ahead of the ball", needs `assist`), FEATURES bit 0. Code in `src/patches/assist-fielding.js`
+(`update2` and below); with the bit clear step 1 runs unchanged.
+
+- **Scoring.** For each candidate the ball's ground line is walked in 8-frame steps (up to 16) from T0 (0 on the
+  ground, else the frames until the landing point, from step 1's landing simulation, cached as a frame-counter value
+  in LANDF). Reach grows by 8 x speed / 256 per step from speed x T0 / 256 + 8; a fielder intercepts when
+  octile(2|dU|, |dH|) <= reach. Score = 8 x steps + 8 - bias (CF 8, LF/RF 6, SS 4, 2B/3B 2); P and C get +8 when anyone
+  else can reach it. Nobody reaches it: `$B0` + step 1's score to the last point / 4, so the nearest one at the end
+  wins. `$FD` = stopped early (cannot beat the bound), `$FF` = not a candidate.
+- **Fence.** The walk stops at a box, not the game's real fence: U > 360, H < 150, H > 620 (the real fence is about
+  U 240 at the foul lines, about 392 in centre, about 304 at H 152 and about 360 at H 240; read in the disassembler,
+  terminal only). On reaching it the ball's position freezes there for the remaining steps.
+- **Drag (`$017E`).** dU at T0 is dU - (T0 / 4) x DRAG / 256 (not below 0), and each 8-frame step takes 2 x DRAG / 256
+  more off dU while it is not negative, the same rate as the game (DRAG/256 every 4th frame). dH has no drag.
+- **Picking.** A change (contact, ball state, velocity sign, take-off, landing) starts a re-pick: one candidate a
+  frame in the order 1B..RF, P, C with branch and bound (a walk stops once it cannot beat the best so far), then
+  control switches to the best at once. Otherwise a round robin re-scores one candidate a frame and switches with
+  hysteresis (HOLD >= 20 and better by 40 on a human side, 24 on a computer side; at once when CTRL stops being a
+  candidate). A frame that runs the landing simulation does nothing else.
+- **Provisional pick.** Right after contact nobody is controlled until the re-pick ends, which left the pad dead for
+  4-7 frames in the emulator. So the first re-pick frame, when CTRL is 0, makes step 1's pick (to the ball, or the
+  landing point in the air) and starts scoring the next frame; the re-pick's winner then takes over (about 7 frames
+  after contact).
+- **TGT.** On the ground: CTRL's intercept point (the computer steers there). In the air it stays the landing point
+  (deviation from the plan, which asks for the intercept point in the air too).
+- **RAM.** `$06F5` round-robin slot, `$06F6` LANDF, `$06F7` re-pick state (position, "someone other than P/C reaches
+  it" bit, "another re-pick due" bit). Scratch in `$06C0-$06DF`, shared with step 1's bytes where uses do not overlap
+  (step 1's pick, used by the provisional pick, keeps BEST in DS's byte, so DS is saved around it).
+- **Cost (test CPU, far call included).** Round-robin frames: max 5,590, mean 3,438 cycles. Re-pick frames 2,700-7,000
+  (the provisional-pick frame 2,700-3,400). Landing-simulation frame about 6,000. The plan's target was under 2,500 per
+  UPDATE; not met. Code is 3,922 bytes, `$A010-$AF61`.
+
+## Assisted fielding: measurements
+
+WATCH mode, CM vs CM, `tools/feel-measure.html` with `throw-arc,faster-runners` plus the setting below, E4's grounder
+definitions (infield grounder: height 0-1 px on two samples 4 frames apart in the first 80 frames at U 108-215, fair;
+attempt: an infielder within 12 px while the ball was low, or fielded it; out: fielded by an infielder). The emulator
+was driven by a message-channel loop instead of requestAnimationFrame (the browser throttles that when the window is
+not in front), with RAM sampled after every emulated frame.
+
+| Setting | Infield grounders | Attempts | Fielded by an infielder |
+|---|---|---|---|
+| E4 baseline (no assist) | 11 | 9 | 7 |
+| `assist` (step 1) | 21 | 13 | 10 |
+| `assist` + `assist-lead` (step 2, before the provisional pick) | 20 | 14 | 10 |
+
+Step 2 is at most slightly better than step 1 here and both are below E4's small baseline. Most misses on both were
+hard grounders through the left side (nearest infielder 19-28 px, then LF fielded it) and balls up the right side
+past 1B/2B. Not tuned further; waiting for a decision.
+
+**Lag frames.** Paused, single-frame-advanced 240-300 frames from a contact, counting frames where the game frame
+counter `$01` did not advance: no assist 17-18 of 300 (the game itself skips frames during plays); `assist` 17 and 40
+of 300; `assist` + `assist-lead` 42 of 240 and 57 of 300. So step 2 roughly doubles to triples the game's own lag
+during plays. (Step 1's earlier "no lag frames" check sampled once per browser frame and could not see them.)
+
+**Delay before the pad moves the fielder (1P game, human fielding, pad held up).** Frames from the contact frame to
+the first frame the controlled fielder moved: no assist 2 (all chasers follow the pad); `assist` 3, but the first
+pick is the fielder nearest the ball at contact, i.e. P, C or 1B in 7 of 8 plays, and control moved to the fielder
+who makes the play only 20-73 frames later (hysteresis: 20 frames and 20 better). That is most likely the "slight
+delay" the owner noticed. `assist` + `assist-lead` before the provisional pick: CTRL 0 for 4-7 frames, first move at
+7-11; with it: CTRL from frame 1 (frame 0 is the landing-simulation frame when the ball leaves the bat with some
+height), first move at frame 4, switch to the intercept pick at frame 7.
+
