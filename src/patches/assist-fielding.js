@@ -217,6 +217,63 @@ id_st:   JSR uprest
          STX LASTF
          RTS
 
+; bclass: A = 0 (Z set) when the ball is loose: state 3, 4, 5, or 14 (dropped: the error); 1 when it is held or
+; thrown (8, 9, 11, 13); 2 for any other state, where the chasers are left to the game's own pad.
+bclass:  LDA BST
+         CMP #14
+         BEQ bc_0
+         CMP #3
+         BCC bc_2
+         CMP #6
+         BCC bc_0
+         CMP #8
+         BEQ bc_1
+         CMP #9
+         BEQ bc_1
+         CMP #11
+         BEQ bc_1
+         CMP #13
+         BEQ bc_1
+bc_2:    LDA #2
+         RTS
+bc_1:    LDA #1
+         RTS
+bc_0:    LDA #0
+         RTS
+
+; grace: carry set when CTRL is a computer side's fielder in a passing state that ends in a chase: the error
+; stumble (0x10/0x11, then state 2), or the short animation (6/7) that goes back to state 2/3 kept in +D. He stays
+; CTRL and no pick runs meanwhile (a human side switches at once, as before). Uses PTR, X, Y.
+grace:   LDA CTRL
+         BEQ gr_n
+         JSR human
+         BEQ gr_n
+         LDA CTRL
+         SEC
+         SBC #5
+         ASL A
+         TAX
+         LDA FPTRS,X
+         STA PTR
+         LDA FPTRS+1,X
+         STA PTR+1
+         LDY #1
+         LDA (PTR),Y
+         AND #$FE
+         CMP #$10
+         BEQ gr_y
+         CMP #6
+         BNE gr_n
+         LDY #$0D
+         LDA (PTR),Y
+         AND #$FE
+         CMP #2
+         BEQ gr_y
+gr_n:    CLC
+         RTS
+gr_y:    SEC
+         RTS
+
 ; human: A = the fielding side's controller type, Z set when it is a human pad. Changes X.
 human:   LDX SIDE
          BNE hu_1
@@ -352,6 +409,19 @@ de_h:    STA DH+1
          STX BITH
          RTS
 
+; steerc: STEER toward a point 6 U below (SU, SH), for a fielder sent to the ball itself. The game picks a ball up
+; only when it is 1-12 U above the fielder (ball U - fielder U), within -5..+6 H and under 12 high, so a fielder
+; steered onto the ball's own point can stop 1-2 U above a ball at rest and never take it; 6 below is the middle of
+; that box (the dead zone keeps him 4-8 below). It also turns a fielder at the fence below the ball diagonally
+; (down and across) instead of straight across into the fence, which the game does not let him move through.
+steerc:  SEC
+         LDA SU
+         SBC #6
+         STA SU
+         BCS sc_1
+         DEC SU+1
+sc_1:    JMP steer
+
 ; STEER: the pad that takes the record at ($36) toward (SU, SH). Out: A = pad bits.
 ;   Both |2 dU| and |dH| <= 4: 0 (there). Else if the larger is more than 2.5 x the smaller: that axis's bit only;
 ;   else both bits (diagonal).
@@ -436,11 +506,12 @@ up_same: STX CHG
          STA LASTV
          LDA BST
          STA LASTBS
-         CMP #3                ; loose only in states 3, 4, 5
-         BCC up_o
-         CMP #6
-         BCC up_on
+         JSR bclass            ; a loose ball only
+         BEQ up_gr
 up_o:    JMP up_off
+up_gr:   JSR grace
+         BCC up_on
+         JMP up_done           ; CTRL stumbling or in a short animation: he stays CTRL, no pick this frame
 up_on:   LDA FEATURES
          LSR A
          BCC up_s1
@@ -1066,7 +1137,16 @@ bias:    .byte 8, 8, 0, -2, -2, -4, -6, -8, -6
 ;   on every switch of CTRL. Fielders run at about half a
 ;   px a frame, so a pad up to 3 frames old overshoots by under 2 px, inside STEER's dead zone (2 px in U, 4 in H):
 ;   nobody dances around his spot. Changes PTR (UPDATE restores it).
-pads:    LDA #0
+pads:    JSR bclass
+         CMP #2
+         BNE pd_go
+         LDA #0                ; a ball state we do not know: every chaser gets the game's own pad (stored EOR $F)
+         LDX #4
+pd_gp:   STA PCACHE,X
+         DEX
+         BPL pd_gp
+         RTS
+pd_go:   LDA #0
          STA FLAGS             ; no backup point yet this frame
          LDA PCTRL
          AND #$7F
@@ -1124,7 +1204,7 @@ pd_cs:   LDA CTRL
          STA SH
          LDA TGTH+1
          STA SH+1
-         JSR steer
+         JSR steerc
          LDX CTRL
          JSR nibsetc
 ; Step 2, computer side, ball on the ground: a second chaser. On odd frames the candidate (other than CTRL) nearest
@@ -1194,7 +1274,7 @@ p2_nx:   INC PSLOT
          STA PTR
          LDA FPTRS+1,X
          STA PTR+1
-         JSR steer             ; (SU/SH still the ball)
+         JSR steerc            ; (SU/SH still the ball)
          LDX SEC2
          JSR nibsetc
          JMP pd_u

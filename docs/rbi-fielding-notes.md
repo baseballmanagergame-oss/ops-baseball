@@ -1241,3 +1241,42 @@ from the next game):
 | `assist` | 28 | 20 (71%) | 13 (46%) |
 | `assist` + `assist-lead` (second chaser) | 23 | 16 (70%) | 16 (70%) |
 
+
+## Assisted fielding: loose balls nobody picked up (fix)
+
+Owner's phone test (assist on, lead off): twice the computer side left a stopped ball lying, once after an error and
+once on a hit to the wall. Two causes, both reproduced in WATCH games (frames at full speed, a "stall" = a loose ball
+not moving for 150 frames):
+
+- **The error.** A dropped batted ball sets the fielder stumbling (state 0x11 seen, `+D` = 3) for 48 frames, then he
+  chases again; the ball state is 14 for one frame, then 5. UPDATE treated only 3-5 as a loose ball, so on the 14
+  frame CTRL went to 0, and the next frame's pick could not take the stumbler (not a candidate): another fielder
+  became CTRL and was steered at the ball's own point (see the pickup box below), while the stumbler, chasing again,
+  got an AUTO pad back to his spot. With the drop chance raised to about 60% (the error byte for every team set to
+  0xA0 in memory, `?patch=DA92:A0...`): before the fix 13 of 15 drops were never picked up (the plays ran 600-970
+  frames and ended without a pickup); after it 18 of 18 were picked up in 2-119 frames.
+- **The pickup box.** The game takes a ball only when it is 1-12 U above the fielder, within -5..+6 H of him and
+  under 12 px high (6:`DD78`, read in the disassembler). The computer's CTRL was steered at the ball's own point
+  and the steering's dead zone (2 U, 4 H) let him stop 1-2 U above a ball at rest, where he never takes it (seen
+  with P behind the mound, RF at the right-field fence, LF at the left-field fence). At the fence there is a second
+  trap: the game stops a fielder from moving further out (U up past the fence, or toward the side line when he is
+  below the foul-side limit), so steering straight across at a ball a little below him can leave him pressing into
+  the fence.
+
+Fix:
+
+- Ball state classes: loose = 3, 4, 5 and 14; held or thrown = 8, 9, 11, 13 (CTRL 0, AUTO pads as before); any other
+  state: every chaser gets the game's own pad (the patch steps aside).
+- A computer side's CTRL and its second chaser are steered at a point 6 U below the ball (the middle of the pickup
+  box), which also makes the approach at the fence diagonal (down and across).
+- Grace: a computer side's CTRL in the error stumble (0x10/0x11), or in the short animation 6/7 that returns to a
+  chase state (record `+D` = 2/3), stays CTRL and no pick runs meanwhile; with state 14 now loose, the fielder who
+  dropped it stayed CTRL through the drop in all 5 drops logged frame by frame. A human side switches at once, as
+  before.
+
+Results (WATCH, assist only): one game with no forced errors had no stalls on balls in states 5/14 (two long waits
+for a slow fielder walking to a ball behind the mound and along the left-field fence were picked up after 35 and 250
+frames). The stalls left are foul balls behind home (ball state 3, nobody chasing) that the unpatched game shows the
+same way. Human side (1P, scripted pad toward the ball, drops forced): 4 of 4 drops picked up. Cost: about 100
+cycles more per update (the class check twice and the grace check); round robin mean about 4,075, full re-pick up to
+about 7,600.

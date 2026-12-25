@@ -227,10 +227,11 @@ test('when the ball is held nobody is controlled and outfielders head back to th
 })
 
 test('STEER: dead zone and 8 directions', () => {
-  // place SS as CTRL on a human side? No: use a computer side so CTRL gets STEER(TGT); move the ball around him.
+  // A computer side's CTRL gets STEER toward 6 U below the ball (where the game lets him pick it up): the ball is
+  // placed 6 U above the offsets.
   const dirs = [[40, 0, 0x08], [-40, 0, 0x04], [0, 40, 0x01], [0, -40, 0x02], [30, 30, 0x09], [30, -30, 0x0a], [-30, 30, 0x05], [-30, -30, 0x06], [1, 2, 0x00]]
   for (const [du, dh, want] of dirs) {
-    const w = world({ human: false, ball: { state: 5, u: 196 + du, h: 338 + dh }, fielders: { SS: { state: 3 } } })
+    const w = world({ human: false, ball: { state: 5, u: 202 + du, h: 338 + dh }, fielders: { SS: { state: 3 } } })
     w.contact(); w.nextFrame()
     expect(w.padFor('SS', 0)).toBe(want)
   }
@@ -239,14 +240,15 @@ test('STEER: dead zone and 8 directions', () => {
 // Extra coverage beyond the plan's list.
 
 test('STEER: 16 directions around a fielder (cardinal only when one axis is over 2.5x the other)', () => {
-  // [dU, dH] offsets of the ball from SS; dU counts double. Cardinal when major > 2*minor + minor/2.
+  // [dU, dH] offsets of the steer point (6 U below the ball) from SS; dU counts double. Cardinal when major >
+  // 2*minor + minor/2.
   const dirs = [
     [40, 0, 0x08], [40, 20, 0x08], [30, 30, 0x09], [10, 40, 0x09], [0, 40, 0x01], [-10, 40, 0x05], [-30, 30, 0x05], [-40, 20, 0x04],
     [-40, 0, 0x04], [-40, -20, 0x04], [-30, -30, 0x06], [-10, -40, 0x06], [0, -40, 0x02], [5, -40, 0x02], [30, -30, 0x0a], [40, -20, 0x08],
     [2, 0, 0x00], [-2, -4, 0x00], [3, 0, 0x08], [0, 5, 0x01],
   ]
   for (const [du, dh, want] of dirs) {
-    const w = world({ human: false, ball: { state: 5, u: 196 + du, h: 338 + dh }, fielders: { SS: { state: 3 } } })
+    const w = world({ human: false, ball: { state: 5, u: 202 + du, h: 338 + dh }, fielders: { SS: { state: 3 } } })
     w.contact(); w.nextFrame()
     expect(w.padFor('SS', 0), `dU ${du} dH ${dh}`).toBe(want)
   }
@@ -563,8 +565,9 @@ test('step 2: cost of the round robin and of a full re-pick', () => {
   console.log(`step 2 cycles: round robin max ${Math.max(...rr)} mean ${mean(rr)}; full re-pick ${full.join(" ")}; fly landing frame ${land}`)
   // (These first calls now also run the pads phase for every chaser, which the chasers' own calls used to do.)
   expect(Math.max(...rr)).toBeLessThan(6500)
-  expect(mean(rr)).toBeLessThan(4000)
-  expect(Math.max(...full)).toBeLessThan(7500) // the last re-pick frame may also work out the new CTRL's point
+  expect(mean(rr)).toBeLessThan(4200) // (was 4000; the loose-ball checks add about 100)
+  // the last re-pick frame may also work out the new CTRL's point (7500 before the loose-ball checks)
+  expect(Math.max(...full)).toBeLessThan(7700)
 })
 
 test('step 2: round robin evaluates one candidate a frame and keeps the pick without a change', () => {
@@ -832,4 +835,67 @@ test('IDLE: a play that never ends (the game-over screen keeps the last ball sta
   expect(n).toBeGreaterThan(3900) // plays seen in WATCH games last up to about 1,200 frames
   expect(n).toBeLessThan(4200)
   expect(w.padFor('SS')).toBe(w.mem[0x0128]) // the game's own pad from then on
+})
+
+// Loose balls. The game picks the ball up only when it is 1-12 U above the fielder (ball U - fielder U in 1..12),
+// within -5..+6 H of him and below 12 high; and a fielder at the fence cannot move further out (U up, or H away from
+// the centre line). Seen in WATCH games: the computer's CTRL stopping 1-2 U above a ball at rest, and RF stuck at
+// the right-field fence steering straight across at a ball a few U below him. Bits: 8 up, 4 down, 1 right, 2 left.
+const DOWN = 4, RIGHT = 1
+test('loose ball at rest: the computer CTRL stops below it, where the game lets him pick it up', () => {
+  const w = world({ human: false, ball: { state: 5, u: 245, h: 516 }, fielders: { RF: { state: 3, at: [247, 516] } } })
+  w.contact(); w.nextFrame(); w.padFor('RF')
+  expect(w.ctrl()).toBe(13)
+  expect(w.padFor('RF')).toBe(DOWN) // was 0: standing 2 U above the ball, which the game never picks up
+  const ok = world({ human: false, ball: { state: 5, u: 245, h: 516 }, fielders: { RF: { state: 3, at: [239, 516] } } })
+  ok.contact(); ok.nextFrame(); ok.padFor('RF')
+  expect(ok.padFor('RF')).toBe(0) // 6 below it: there
+})
+
+test('loose ball at the fence: the computer CTRL comes down and across, not straight across into the fence', () => {
+  const w = world({ human: false, ball: { state: 5, u: 220, h: 657 }, fielders: { RF: { state: 3, at: [222, 645] } } })
+  w.contact(); w.nextFrame(); w.padFor('RF')
+  expect(w.ctrl()).toBe(13)
+  expect(w.padFor('RF')).toBe(DOWN | RIGHT)
+})
+
+// A dropped batted ball: the fielder stumbles (state 0x10/0x11 for 48 frames, then back to chasing); the ball
+// state is 14 for one frame, then 5 (seen in WATCH games with drops forced).
+function dropCase(human) {
+  const w = world({ human, ball: { state: 3, u: 200, h: 340, z: 4 }, fielders: { SS: { state: 3, at: [204, 340] }, '3B': { state: 3 } } })
+  w.contact(); w.nextFrame(); w.padFor('SS')
+  expect(w.ctrl()).toBe(10)
+  w.mem[0x0451] = 14; w.mem[0x0459] = 0
+  const ss = 0x0470 + 5 * 16
+  w.mem[ss + 1] = 0x10
+  const ctrls = []
+  for (let i = 0; i < 48; i++) { if (i === 1) w.mem[0x0451] = 5; w.nextFrame(); w.padFor('3B'); ctrls.push(w.ctrl()) }
+  w.mem[ss + 1] = 3 // back to chasing
+  w.nextFrame()
+  return { w, ctrls, ss: w.padFor('SS', 0x08), b3: w.padFor('3B', 0x08) }
+}
+
+test('an error (ball state 14): the computer keeps the stumbling fielder as CTRL and he then goes to the ball', () => {
+  const { w, ctrls, ss } = dropCase(false)
+  expect(ctrls.every((c) => c === 10)).toBe(true)
+  expect(w.ctrl()).toBe(10)
+  expect(ss & DOWN).toBe(DOWN) // the ball is at U 200, he is at 204: he steps down to pick it up
+})
+
+test('an error on a human side: the pad moves someone who can reach the ball', () => {
+  const { ctrls, ss, b3 } = dropCase(true)
+  expect(ctrls.every((c) => c === 9)).toBe(true) // 3B while SS stumbles
+  expect(b3 === 0x08 || ss === 0x08).toBe(true)
+})
+
+test('a ball state the patch does not know: chasers get the game\'s own pad', () => {
+  const w = world({ human: false, ball: { state: 3, u: 200, h: 340, z: 4 }, fielders: { SS: { state: 3 }, LF: { state: 3 } } })
+  w.contact(); w.nextFrame(); w.padFor('SS')
+  w.mem[0x0451] = 6
+  w.nextFrame()
+  expect(w.padFor('LF', 0x05)).toBe(0x05)
+  expect(w.padFor('SS', 0x06)).toBe(0x06)
+  w.mem[0x0451] = 9 // held: chasers back to AUTO (not the pad)
+  w.nextFrame()
+  expect(w.padFor('LF', 0x05)).not.toBe(0x05)
 })
