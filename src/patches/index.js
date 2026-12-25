@@ -9,17 +9,18 @@
 // (assisted fielding first, then defensive ratings): stub addresses depend on it.
 import { throwArc } from './throw-arc.js'
 import { fasterRunners } from './faster-runners.js'
+import { assist } from './assist-fielding.js'
 import { glue } from './bank3.js'
 
 export const PATCHABLE_CRC = '3C5C81D4'
-export const FIXES = [throwArc, fasterRunners]
+export const FIXES = [throwArc, fasterRunners, assist]
 const byId = (id) => FIXES.find((f) => f.id === id)
 
 // enabled: { [fixId]: boolean }; a fix that isn't listed counts as on. A fix with `requires` is on only when its
-// parent is on too.
+// parent is on too. An id that is not a fix at all is off (a fix may ask about sub-switches that don't exist yet).
 export function isOn(enabled, id) {
   const f = byId(id)
-  return enabled[id] !== false && (!f?.requires || isOn(enabled, f.requires))
+  return !!f && enabled[id] !== false && (!f.requires || isOn(enabled, f.requires))
 }
 
 // The patches one fix contributes when it is on (all switches judged by `on`).

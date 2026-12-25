@@ -104,8 +104,9 @@ test('the runner speed helper returns speed x 1.1875, capped at 0xFF, and keeps 
 })
 
 test('no two fixes patch the same byte', () => {
-  // Everything on, each fix's own build, plus the shared bank-7 glue when any bank-3 fix is active.
-  const on = () => true
+  // Everything on (switches judged as buildPatches does), each fix's own build, plus the shared bank-7 glue when
+  // any bank-3 fix is active.
+  const on = (id) => isOn({}, id)
   const sources = FIXES.map((f) => [f.id, fixPatches(f, on)])
   if (FIXES.some((f) => f.bank3)) sources.push(['bank7-glue', [glue()]])
   expect(sources.flatMap(([, ps]) => ps)).toEqual(buildPatches(PATCHABLE_CRC, {}))
@@ -137,6 +138,18 @@ test('a sub-fix is on only when it and its parent are on; unlisted fixes count a
     expect(buildPatches(PATCHABLE_CRC, { parent: false })).not.toContainEqual(P(0x101))
     expect(buildPatches(PATCHABLE_CRC, { parent: true })).toContainEqual(P(0x101))
   })
+})
+
+test('an id that is not a fix is off, while a real fix missing from enabled is on', () => {
+  expect(isOn({}, 'no-such-fix')).toBe(false)
+  expect(isOn({ 'no-such-fix': true }, 'no-such-fix')).toBe(false)
+  for (const f of FIXES) expect(isOn({}, f.id)).toBe(true)
+  expect(isOn({ 'throw-arc': true }, 'faster-runners')).toBe(true)
+})
+
+test('assisted fielding step 1: FEATURES byte is 0 while the step 2-4 switches do not exist', () => {
+  const p = buildPatches(PATCHABLE_CRC, {}).find((x) => x.offset === 0x6010)
+  expect(p).toEqual({ offset: 0x6010, bytes: [0] })
 })
 
 test('build(on) shapes a fix by its switches', () => {

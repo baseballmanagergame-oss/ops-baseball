@@ -991,3 +991,46 @@ Checked in the disassembler (terminal only) for plan 2, Task 3. Implemented in `
 - **No game bank switches from bank 3.** Bank-3 code must not call game routines that switch R7 through 7:`F28A`/
   `F2AE` (or 7:`F29C`/`F2B4`). A hook can run inside the game's computer-player call, and such a routine would
   overwrite the game's save cell (`$0174`/`$0175`) and break the outer restore.
+
+## Assisted fielding: implementation facts
+
+Checked in the disassembler (terminal only) for plan 2, Task 4 (step 1). Implemented in `src/patches/assist-fielding.js`.
+
+- **H1, 6:`DACC` (file `0xDADC`).** It is the 3-byte absolute read of `$0128` in the chase state, right after the
+  state-2 entry (6:`DAC3`) has stored state 3 and set up the velocity. The record pointer there is the zero-page pair
+  `$36/$37` (the code reads and writes the record with `($36),Y`). After the read the game only masks the low 4 bits
+  of A, branches on zero, and otherwise loads X from A and Y with a constant; no X/Y value from before the read is used
+  afterwards, and FAR keeps the caller's X/Y anyway.
+- **H2, 6:`C997` (file `0xC9A7`).** It is `JSR $EA33` (the "who chases / who covers" routine) in the batted-ball
+  launch. Right after it the game loads `$017C`, so nothing depends on A/flags coming back from the call. At this point
+  the fielders have not yet been put into their chase states (that happens in their state-1 handler on the next
+  updates), so CONTACT only resets our state and the first chaser's PADSEL makes the first pick.
+- **Position table, bank 6 `$D9FB`.** The reset (6:`D973`) takes row = code - 5 (with three alternate rows for the
+  pitcher, 1B and 2B on special plays, chosen by `$BA` / `$B3`) times 6, and copies bytes 0/1 to record `+2/+3`
+  (U lo, hi) and bytes 2/3 to `+4/+5` (H lo, hi). Our "start spot" always uses the normal row (code - 5), so a 1B
+  who started on the alternate (holding) spot walks to his normal spot when he is sent back.
+- **Fielder pointers `$6E-$7F`.** Seen in the emulator during play: P `$0470`, C `$0440`, 1B `$0480`, 2B `$0490`,
+  3B `$04A0`, SS `$04B0`, LF `$04C0`, CF `$04D0`, RF `$04E0`, matching codes 5..13 in order. Around the end of a
+  play some records briefly hold code `$FF` while still in state 3; PADSEL returns the game's pad for any record whose
+  code is not 5..13.
+- **Scratch.** UPDATE walks the fielders by borrowing `$36/$37` (saved first, put back before returning). Everything
+  else is in spare RAM `$06C0-$06DF` and `$06F4-$06F5` (AIRF, pick index); our state is `$06E0-$06F3` as in the plan.
+- **Ball height is 24 bits.** The flight code (6:`CA1A`-`CA43`) adds dZ to `+8/+9` and carries into `+A`, clamping
+  the whole height at 0 when it goes negative. High flies go well above 255 px (`+A` = 1), so our in-air test and the
+  landing simulation read all three bytes.
+- **Landing point.** Height is stepped 8 frames at a time (exact for constant gravity: Z += 8 dZ - 112, dZ -= 32),
+  then the last block frame by frame; U/H = start + velocity x frames (one multiply each). Cached until the ball state
+  or the dU/dH signs change, or the ball takes off again in state 3. A fly that peaks above about 127 px is in the air
+  longer than the plan's 255-frame cap, so the first result is only where the ball will be in 255 frames; while that
+  is so, the simulation is rerun every 8 frames (frame counter & 7 = 0) until it lands inside the cap. Before this
+  (and before reading the height high byte) WATCH mode caught 4 of 7 high flies with assist on; after it, 12 of 15.
+- **Cost (test CPU, including the far call).** First UPDATE of a fly ball about 8,200 cycles (landing simulation, once
+  per flight); a steady frame with 5 chasers (one UPDATE + 5 decisions) about 4,550 cycles, out of about 29,800 per
+  frame. No lag frames were seen in WATCH mode (game frame counter advanced exactly once per displayed frame during
+  plays).
+- **Emulator check (WATCH, step 1).** With assist on, frames where two or more chasers moved in the pad's direction
+  fell from about half of all moving frames (baseline 4,045 of 7,454) to about 3% (635 of 18,716, coincidences such as
+  an outfielder heading in while the pad also points in); the only chasers that stood still for a whole play were the
+  pitcher (holds by design) and infielders already on their start spot. Flies (peak 44 px and up, not home runs) caught:
+  12 of 15 with assist, 6 of 11 without (same tool, same logger). In a 1P game only the picked fielder moved with the
+  pad, and all 7 throws made with right + A after a catch went to first (`$00DC` = 1).
