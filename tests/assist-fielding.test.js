@@ -67,9 +67,13 @@ test('computer side: the picked fielder steers to the target, not the virtual pa
 })
 
 test('shallow fly about equidistant from LF and CF goes to CF (bias)', () => {
-  // lands near (315, 318) after 116 frames: LF octile 79, CF 77 before bias
-  const w = world({ ball: { state: 3, u: 99, h: 384, du: 1.862, dh: -0.569, z: 0, dz: 1.0 }, fielders: { LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 }, SS: { state: 3 } } })
+  // Lands at (315, 316) after 116 frames. Before bias LF is 1 nearer (score 38 vs CF 39); the bias (LF -6, CF -8)
+  // gives it to CF. (The plan's dH -0.569 landed at H 317, a dead tie that passed without the bias.)
+  const w = world({ ball: { state: 3, u: 99, h: 384, du: 1.862, dh: -0.582, z: 0, dz: 1.0 }, fielders: { LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 }, SS: { state: 3 } } })
   w.contact(); w.nextFrame(); w.padFor('CF')
+  expect([w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]).toEqual([315, 316])
+  expect(w.mem[0x06eb + 11 - 5]).toBe(38 - 6) // LF
+  expect(w.mem[0x06eb + 12 - 5]).toBe(39 - 8) // CF
   expect(w.ctrl()).toBe(12)
 })
 
@@ -110,17 +114,77 @@ test('a fly longer than the 255-frame cap gets its real landing point once it is
   expect(Math.abs(tgt()[1] - (land.h >> 8))).toBeLessThanOrEqual(2)
 })
 
+test('ball drag: the landing point follows dU shrinking by DRAG every 4th frame', () => {
+  const [du, dh, dz, drag] = [1.5, 0.3, 1.8, 7]
+  const run = (frame) => {
+    const w = world({ ball: { state: 3, u: 99, h: 384, du, dh, z: 0, dz }, fielders: { LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 } } })
+    w.mem[0x017e] = drag
+    w.mem[0x01] = frame - 1
+    w.contact(); w.nextFrame(); w.padFor('CF')
+    // The game: position += velocity; on frame counter & 3 = 0, dU -= DRAG while dU >= 0 (else DRAG stops); dZ -= 4.
+    let u = 99 * 256, h = 384 * 256, z = 0, vz = Math.round(dz * 256), vu = Math.round(du * 256), d = drag, plain = 99 * 256
+    const vh = Math.round(dh * 256)
+    for (let t = 1; t <= 255; t++) {
+      u += vu; h += vh; z += vz; plain += Math.round(du * 256)
+      if (((frame + t) & 3) === 0) { if (vu >= 0) vu -= d; else d = 0 }
+      vz -= 4
+      if (vz < 0 && z < 12 * 256) break
+    }
+    const tu = w.mem[0x06e4] | (w.mem[0x06e5] << 8), th = w.mem[0x06e6] | (w.mem[0x06e7] << 8)
+    expect((plain >> 8) - (u >> 8)).toBeGreaterThan(30) // without drag the prediction would be far too deep
+    expect(Math.abs(tu - (u >> 8))).toBeLessThanOrEqual(1)
+    expect(Math.abs(th - (h >> 8))).toBeLessThanOrEqual(1)
+  }
+  for (const frame of [0, 1, 2, 3, 6]) run(frame)
+})
+
+test('a landing point off the low H edge is clamped to 0 and steered toward', () => {
+  // Lands at H 60 - 116 < 0: TGTH must be 0, and the computer's LF (picked) heads left, not right.
+  const w = world({ human: false, ball: { state: 3, u: 99, h: 60, du: 1.75, dh: -1.0, z: 0, dz: 1.0 }, fielders: { LF: { state: 3 } } })
+  w.contact(); w.nextFrame()
+  expect(w.padFor('LF')).toBe(0x02)
+  expect(w.mem[0x06e6] | (w.mem[0x06e7] << 8)).toBe(0)
+  expect(w.ctrl()).toBe(11)
+})
+
 test('hysteresis: a slightly better candidate does not take over within 20 frames; a direction change switches at once', () => {
   const w = world({ ball: { state: 5, u: 200, h: 360, du: 0, dh: 0 }, fielders: { SS: { state: 3, at: [196, 338] }, '2B': { state: 3, at: [196, 400] } } })
   w.contact(); w.nextFrame(); w.padFor('SS')
   const first = w.ctrl()
+  expect(first).toBe(10)
   w.mem[0x0454] = 380 & 255 // ball drifts slightly toward 2B
   for (let i = 0; i < 10; i++) { w.nextFrame(); w.padFor('SS') }
   expect(w.ctrl()).toBe(first)
   w.mem[0x013f] = 0xff; w.mem[0x013e] = 0x00 // dH now negative: velocity sign flip
   w.nextFrame(); w.padFor('SS')
-  expect([8, 10]).toContain(w.ctrl()) // re-picked immediately by score (may stay the same fielder, but HOLD reset)
+  expect(w.ctrl()).toBe(8) // re-picked immediately by score: 2B (9) beats SS (18) with no margin
   expect(w.mem[0x06e1]).toBeLessThanOrEqual(1)
+})
+
+// SS at (196, 338) and 2B at (196, 430); a ground ball at U 196 and the given H. Scores: SS (H - 338) / 2 - 4,
+// 2B (430 - H) / 2 - 2. SS is picked first with the ball at H 340, then the ball moves to H.
+function holdCase(human, h) {
+  const w = world({ human, ball: { state: 5, u: 196, h: 340 }, fielders: { SS: { state: 3 }, '2B': { state: 3 } } })
+  w.contact(); w.nextFrame(); w.padFor('SS')
+  expect(w.ctrl()).toBe(10)
+  w.mem[0x0454] = h & 255; w.mem[0x0455] = h >> 8
+  const ctrlAfter = []
+  for (let i = 1; i <= 25; i++) { w.nextFrame(); w.padFor('SS'); ctrlAfter.push(w.ctrl()) }
+  return ctrlAfter
+}
+
+test('hysteresis, human side: a candidate more than 20 better takes over only once HOLD reaches 20', () => {
+  const c = holdCase(true, 428) // SS 41, 2B 0: gap 41
+  expect(c.slice(0, 19)).toEqual(Array(19).fill(10))
+  expect(c[19]).toBe(8)
+  expect(holdCase(true, 402).every((x) => x === 10)).toBe(true) // SS 28, 2B 12: gap 16 is not over 20
+})
+
+test('hysteresis, computer side: the margin is 12', () => {
+  const c = holdCase(false, 402) // gap 16 > 12
+  expect(c.slice(0, 19)).toEqual(Array(19).fill(10))
+  expect(c[19]).toBe(8)
+  expect(holdCase(false, 398).every((x) => x === 10)).toBe(true) // SS 26, 2B 14: gap 12 is not over 12
 })
 
 test('when the ball is held nobody is controlled and outfielders head back to their spots', () => {
@@ -156,12 +220,12 @@ test('STEER: 16 directions around a fielder (cardinal only when one axis is over
   }
 })
 
-test('non-picked chasers never get the human pad; the pitcher holds', () => {
+test('non-picked chasers never get the human pad; the pitcher goes back to his spot', () => {
   const w = world({ ball: { state: 5, u: 190, h: 330 }, fielders: { P: { state: 3, at: [140, 384] }, SS: { state: 3 }, '3B': { state: 3, at: [160, 300] }, LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 } } })
   w.contact(); w.nextFrame()
   for (const pad of [0x01, 0x02, 0x04, 0x08, 0x05, 0x0a]) {
     expect(w.padFor('SS', pad)).toBe(pad)
-    expect(w.padFor('P', pad)).toBe(0)
+    expect(w.padFor('P', pad)).toBe(0x04) // from U 140 back down to 124
     expect(w.padFor('3B', pad)).toBe(0x04)
   }
 })
@@ -211,15 +275,23 @@ test('patch layout: hooks, FEATURES byte and code inside $A010-$A7FF', () => {
 
 test('per-frame cost stays small', () => {
   // A fly in the air with five chasers: the first PADSEL of a frame runs UPDATE, the rest only decide.
-  const w = world({ ball: { state: 3, u: 99, h: 384, du: 1.5, dh: 0.5, z: 0, dz: 2.5 }, fielders: { P: { state: 3 }, SS: { state: 3 }, LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 } } })
-  const contactCycles = w.contact().cycles
-  w.nextFrame()
-  const first = w.cpu.call(ASSIST.padselStub).cycles // UPDATE with the landing simulation
-  w.nextFrame()
-  let frame = 0
-  for (const pos of ['P', 'SS', 'LF', 'CF', 'RF']) { w.mem[0x36] = 0x0470 + Object.keys(CODES).indexOf(pos) * 16 & 255; w.mem[0x37] = 4; frame += w.cpu.call(ASSIST.padselStub).cycles }
-  console.log(`assist cycles: contact ${contactCycles}, first update ${first}, steady frame (5 chasers) ${frame}`)
-  // A frame is about 29,800 CPU cycles. The landing simulation runs once per flight (cached after that).
-  expect(first).toBeLessThan(10000)
-  expect(frame).toBeLessThan(5000)
+  // Long flight (hits the 255-frame cap): the worst case for the landing simulation.
+  const cost = (drag) => {
+    const w = world({ ball: { state: 3, u: 99, h: 384, du: 1.5, dh: 0.5, z: 0, dz: 2.5 }, fielders: { P: { state: 3 }, SS: { state: 3 }, LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 } } })
+    w.mem[0x017e] = drag
+    const contact = w.contact().cycles
+    w.nextFrame()
+    const first = w.cpu.call(ASSIST.padselStub).cycles // UPDATE with the landing simulation
+    w.nextFrame()
+    let frame = 0
+    for (const pos of ['P', 'SS', 'LF', 'CF', 'RF']) { w.mem[0x36] = 0x0470 + Object.keys(CODES).indexOf(pos) * 16 & 255; w.mem[0x37] = 4; frame += w.cpu.call(ASSIST.padselStub).cycles }
+    return { contact, first, frame }
+  }
+  const plain = cost(0), dragged = cost(7)
+  console.log(`assist cycles: contact ${plain.contact}, first update ${plain.first} (with drag ${dragged.first}), steady frame (5 chasers) ${plain.frame}`)
+  // A frame is about 29,800 CPU cycles. The landing simulation runs once per flight (cached after that; a capped
+  // flight reruns it every 8 frames until it lands inside the cap).
+  expect(plain.first).toBeLessThan(10000)
+  expect(dragged.first).toBeLessThan(14000)
+  expect(plain.frame).toBeLessThan(5000)
 })

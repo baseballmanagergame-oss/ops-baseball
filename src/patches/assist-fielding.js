@@ -28,6 +28,8 @@ PAD    = $0128        ; the fielding side's pad (human, or the computer player's
 VU     = $013C        ; ball dU, signed 8.8
 VH     = $013E        ; ball dH
 VZ     = $0140        ; ball dZ
+DRAG   = $017E        ; set at the launch (0, or random 0-7 for balls hit toward the middle of the field): taken off
+                      ; ball dU every 4th frame (frame counter & 3 = 0) while dU >= 0; zeroed once dU is negative
 BST    = $0451        ; ball state: 0/1 between plays, 3 batted (air or rolling), 4 landing, 5 on the ground, ...
 BU     = $0452        ; ball U (16-bit)
 BH     = $0454        ; ball H (16-bit)
@@ -50,7 +52,6 @@ LASTV  = ${ASSIST.LASTV}      ; sign bits of ball dU (bit 7) and dH (bit 6) at t
 MANUAL = ${ASSIST.MANUAL}     ; (later steps)
 SCORE  = ${ASSIST.SCORE}      ; 9 scores by code - 5 (255 = not a candidate)
 AIRF   = ${ASSIST.AIRF}       ; 1 = TGT holds the landing point of the current flight; 2 = its 255-frame cap was hit
-PKX    = $06F5        ; scratch: pick's index into the fielder pointers
 
 ; ---- scratch, spare RAM $06C0-$06DF (only meaningful inside one call) ----
 SAVPTR = $06C0        ; 2: the game's $36/$37 while UPDATE walks the fielders
@@ -73,12 +74,18 @@ FLAGS  = $06DF        ; bit 0: CTRL was seen as a candidate (pick); bit 7: sign 
 BEST   = $06DB        ; (P) best candidate code: pick and the hysteresis, after land/mul are done
 BESTS  = $06DC        ; (P+1) its score
 NN     = $06D0        ; (W) frames to landing: written after the height loop, read by mul
+D4     = $06D1        ; (W+1) 4 x DRAG, in land's drag path (after the height loop)
+PKX    = $06D1        ; (W+1) pick's index into the fielder pointers (pick runs after land)
+UA     = $06D5        ; 3 (Z): U accumulator in land's drag path (after the height loop, before bkpoint)
+V4     = $06D2        ; 3 (D): 4 x dU in land's drag path
 BKU    = $06D5        ; 2 (Z, Z+1): backup point for outfielders, made at the end of UPDATE (after land) and
 BKH    = $06D7        ; 2 (Z+2, MA): read by AUTO for the rest of the frame
 
 ; =====================================================================================================
 ; PADSEL: called instead of the chase code's read of the pad, once per chasing fielder per frame.
 ; In: ($36) = the fielder's record. Out: A = the pad byte this fielder obeys. X/Y are restored by FAR.
+; PLAY is cleared only here, when a chaser runs while the ball state is below 2 (pitch / dead ball). If no chaser
+; runs then, PLAY stays 1 until the next CONTACT resets everything, so nothing goes stale between plays.
 padsel:  LDA BST
          CMP #2
          BCS ps_play
@@ -126,13 +133,9 @@ hu_1:    LDA TYPE1
 ; AUTO: the pad for a chaser who is not controlled. In: ($36) = record, CUR = his code. Out: A = pad.
 ;   outfielders: back up an outfielder who has the play; head toward the play (not more than 48 U in from their
 ;   spot) when an infielder has it; go back to their spot when nobody has it (ball held or thrown).
-;   C and infielders: back to their spot. The pitcher holds.
+;   P, C and infielders: back to their spot.
 auto:    CMP #11
          BCS au_of
-         CMP #5
-         BNE au_spot
-         LDA #0                ; the pitcher holds
-         RTS
 au_spot: JSR startspot
          JMP steer
 au_of:   LDA CTRL
@@ -520,8 +523,10 @@ ld_n:    STX NN
          BNE ld_n1
          LDA #2                ; capped: TGT is only where the ball will be in 255 frames (see target)
          STA AIRF
-ld_n1:
-         LDA VU                ; TGTU = (U.frac + dU x N) / 256
+ld_n1:   LDA DRAG
+         BEQ ld_nod
+         JMP ld_drag           ; dU shrinks during the flight: walk U in 4-frame steps
+ld_nod:  LDA VU                ; TGTU = (U.frac + dU x N) / 256
          STA MA
          LDA VU+1
          STA MA+1
@@ -535,7 +540,7 @@ ld_n1:
          LDA BU+1
          ADC P+2
          STA TGTU+1
-         LDA VH                ; TGTH likewise
+ld_h:    LDA VH                ; TGTH = (H.frac + dH x N) / 256 (no drag on H)
          STA MA
          LDA VH+1
          STA MA+1
@@ -549,7 +554,133 @@ ld_n1:
          LDA BH+1
          ADC P+2
          STA TGTH+1
-         RTS
+         LDA TGTU+1            ; a landing point off the low edge counts as 0 (keeps STEER's unsigned compare right)
+         BPL ld_c1
+         LDA #0
+         STA TGTU
+         STA TGTU+1
+ld_c1:   LDA TGTH+1
+         BPL ld_c2
+         LDA #0
+         STA TGTH
+         STA TGTH+1
+ld_c2:   RTS
+
+; ld_drag: TGTU with the game's drag. Assumes the ball's next update is on frame counter + 1, so drag lands after
+; simulated frame k when (frame counter + k) & 3 = 0. UA = U (24-bit), V4 = 4 x dU (24-bit), D4 = 4 x DRAG.
+; Frames are added in chunks up to each drag step (a whole chunk adds V4), then the rest; H follows at ld_h.
+ld_drag: LDA BUF
+         STA UA
+         LDA BU
+         STA UA+1
+         LDA BU+1
+         STA UA+2
+         LDA VU
+         STA V4
+         LDA VU+1
+         STA V4+1
+         LDY #0
+         AND #$80
+         BEQ ld_r1
+         DEY
+ld_r1:   STY V4+2
+         ASL V4
+         ROL V4+1
+         ROL V4+2
+         ASL V4
+         ROL V4+1
+         ROL V4+2
+         LDA DRAG
+         ASL A
+         ASL A
+         STA D4
+         LDA FRAME             ; first chunk: 4 - (frame counter & 3) frames, then the first drag step
+         AND #3
+         EOR #3
+         CLC
+         ADC #1
+         STA T
+         LDX NN                ; X = frames still to add
+         CPX T
+         BCC ld_rest           ; lands before the first drag step
+         TXA
+         SEC
+         SBC T
+         TAX
+         LDY T
+         JSR uadd
+         JMP ld_drg
+ld_rnx:  CPX #4                ; whole 4-frame chunks, each followed by a drag step
+         BCC ld_rest
+         DEX
+         DEX
+         DEX
+         DEX
+         CLC
+         LDA UA
+         ADC V4
+         STA UA
+         LDA UA+1
+         ADC V4+1
+         STA UA+1
+         LDA UA+2
+         ADC V4+2
+         STA UA+2
+ld_drg:  LDA V4+2              ; drag step: only while dU >= 0, and never again once it is negative
+         BPL ld_dsub
+         LDA #0
+         STA D4
+ld_dsub: SEC
+         LDA V4
+         SBC D4
+         STA V4
+         BCS ld_rnx
+         LDA V4+1
+         SBC #0
+         STA V4+1
+         LDA V4+2
+         SBC #0
+         STA V4+2
+         JMP ld_rnx
+ld_rest: TXA                   ; the last 0-3 frames
+         TAY
+         JSR uadd
+         LDA UA+1
+         STA TGTU
+         LDA UA+2
+         STA TGTU+1
+         JMP ld_h
+; uadd: UA += Y frames of dU (Y = 0..4; V4 is 4 x dU, always a multiple of 4). Changes A, Y, MA.
+uadd:    CPY #0
+         BEQ ua_ret
+         LDA V4                ; MA = V4 / 4
+         STA MA
+         LDA V4+1
+         STA MA+1
+         LDA V4+2
+         STA MA+2
+         CMP #$80
+         ROR MA+2
+         ROR MA+1
+         ROR MA
+         LDA MA+2
+         CMP #$80
+         ROR MA+2
+         ROR MA+1
+         ROR MA
+ua_lp:   CLC
+         LDA UA
+         ADC MA
+         STA UA
+         LDA UA+1
+         ADC MA+1
+         STA UA+1
+         LDA UA+2
+         ADC MA+2
+         STA UA+2
+         DEY
+         BNE ua_lp
+ua_ret:  RTS
 ; ld_down: carry set when W < 0 and Z < 12 px (the ball is coming down inside the catch height).
 ld_down: LDA W+1
          BPL ld_no

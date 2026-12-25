@@ -753,9 +753,13 @@ bytes plus the experiment bytes below, about 17,000 frames over two page loads, 
   AI record `+9/+A`** (pointer to the fielder record). 1:`A87C`-`A95E` then aims the virtual pad (8 ways, `+E`) from
   that fielder to the point, or sets `$EA` = his code when he is within 4 px of a fly ball's spot (7:`E04D` uses `$EA`
   to draw that fielder in the "waiting under it" pose).
-- **Batted balls keep a constant ground speed** until fielded or until they hit the fence (29 plays: rollers stay in
-  ball state 3 with the same speed for up to 300 frames, e.g. 1.2-2.0 and 4.4-5.0 true px/frame). So a straight-line
-  prediction is exact until the fence, which makes an intercept pick cheap and reliable.
+- **Batted balls mostly keep their ground speed** until fielded or until they hit the fence (29 plays: rollers stay in
+  ball state 3 with the same speed for up to 300 frames, e.g. 1.2-2.0 and 4.4-5.0 true px/frame). **Correction (plan 2,
+  Task 4 review):** there is a drag on dU only. At launch 6:`C946`-`C963` sets `$017E` to 0, or to a random 0-7 when
+  the ground direction `$013A` is in 0x34-0x4C (balls hit toward the middle of the field). The flight code
+  (6:`CA48`-`CA6A`) then takes `$017E`/256 off dU every 4th frame (frame counter & 3 = 0) while dU >= 0, and zeroes
+  `$017E` once dU is negative. dH is never slowed. So a straight line in H is exact, but U needs the drag; ignoring it
+  overshoots a long fly by tens of U (over 30 U in our unit test; the review estimated up to about 46).
 
 ### 2. Feasibility experiment (emulator, verified)
 
@@ -906,7 +910,8 @@ spare. The game clears or never touches them, so our code must initialise them a
 - Verified (emulator): one 3-byte hook at 6:`DACC` gives per-fielder control of who follows the pad; non-following
   chasers stand and still catch; the game plays on (two half-innings, about 30 batted balls); AI pick is in AI record
   `+9/+A` and is stale at contact; `$06BE`-`$06FF` unused during play; banks 4/5 (1 for the AI) mapped during play,
-  bank 3 never; per-fielder palette blink from the 7:`E049` tail works; batted balls keep constant ground speed.
+  bank 3 never; per-fielder palette blink from the 7:`E049` tail works; batted balls keep their ground speed in H
+  (dU has a drag for balls hit toward the middle, see 1.).
 - Verified (code only): pad bit meanings; no fielder switching and no A/B use during the chase; throws use `$62/$63`
   and `$0128` independent of any control choice; NMI restores R7; controller type bytes `$C5`/`$C6`.
 - Inferred, not tested: the intercept pick, hysteresis numbers, auto cover/backup behaviour, cost in cycles, effect on
@@ -1014,18 +1019,22 @@ Checked in the disassembler (terminal only) for plan 2, Task 4 (step 1). Impleme
   play some records briefly hold code `$FF` while still in state 3; PADSEL returns the game's pad for any record whose
   code is not 5..13.
 - **Scratch.** UPDATE walks the fielders by borrowing `$36/$37` (saved first, put back before returning). Everything
-  else is in spare RAM `$06C0-$06DF` and `$06F4-$06F5` (AIRF, pick index); our state is `$06E0-$06F3` as in the plan.
+  else is in spare RAM `$06C0-$06DF` (bytes shared where their uses never overlap). Our state is `$06E0-$06F3` as in
+  the plan plus AIRF at `$06F4`; `$06F5-$06F7` stay free.
 - **Ball height is 24 bits.** The flight code (6:`CA1A`-`CA43`) adds dZ to `+8/+9` and carries into `+A`, clamping
   the whole height at 0 when it goes negative. High flies go well above 255 px (`+A` = 1), so our in-air test and the
   landing simulation read all three bytes.
 - **Landing point.** Height is stepped 8 frames at a time (exact for constant gravity: Z += 8 dZ - 112, dZ -= 32),
   then the last block frame by frame; U/H = start + velocity x frames (one multiply each). Cached until the ball state
-  or the dU/dH signs change, or the ball takes off again in state 3. A fly that peaks above about 127 px is in the air
+  or the dU/dH signs change, or the ball takes off again in state 3. When `$017E` is non-zero, U is instead walked in
+  4-frame chunks with the game's drag (drag after simulated frame k when (frame counter + k) & 3 = 0, which assumes the
+  ball's next update is on the next frame counter value; a one-frame phase error moves the point by under 2 px).
+  A landing point below 0 in U or H is clamped to 0 (STEER compares unsigned). A fly that peaks above about 127 px is in the air
   longer than the plan's 255-frame cap, so the first result is only where the ball will be in 255 frames; while that
   is so, the simulation is rerun every 8 frames (frame counter & 7 = 0) until it lands inside the cap. Before this
   (and before reading the height high byte) WATCH mode caught 4 of 7 high flies with assist on; after it, 12 of 15.
-- **Cost (test CPU, including the far call).** First UPDATE of a fly ball about 8,200 cycles (landing simulation, once
-  per flight); a steady frame with 5 chasers (one UPDATE + 5 decisions) about 4,550 cycles, out of about 29,800 per
+- **Cost (test CPU, including the far call).** First UPDATE of a fly ball about 8,200 cycles, or about 13,000 with
+  drag (landing simulation, once per flight, worst case at the 255-frame cap); a steady frame with 5 chasers (one UPDATE + 5 decisions) about 4,550 cycles, out of about 29,800 per
   frame. No lag frames were seen in WATCH mode (game frame counter advanced exactly once per displayed frame during
   plays).
 - **Emulator check (WATCH, step 1).** With assist on, frames where two or more chasers moved in the pad's direction
@@ -1034,3 +1043,5 @@ Checked in the disassembler (terminal only) for plan 2, Task 4 (step 1). Impleme
   pitcher (holds by design) and infielders already on their start spot. Flies (peak 44 px and up, not home runs) caught:
   12 of 15 with assist, 6 of 11 without (same tool, same logger). In a 1P game only the picked fielder moved with the
   pad, and all 7 throws made with right + A after a catch went to first (`$00DC` = 1).
+- **Pitcher.** After the review the pitcher, when not picked, walks back to his start spot like the other infielders
+  instead of holding where he is (owner: nobody stands frozen).
