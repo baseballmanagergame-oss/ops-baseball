@@ -2,6 +2,7 @@ import { test, expect } from 'vitest'
 import { FIXES, buildPatches, PATCHABLE_CRC } from '../src/patches/index.js'
 import { applyPatches } from '../src/rom-patcher.js'
 import { ARC_ROUTINE_OFFSET, ARC_ROUTINE_END } from '../src/patches/throw-arc.js'
+import { Cpu } from './tools/cpu6502.js'
 
 const byId = (id) => FIXES.find((f) => f.id === id)
 
@@ -80,40 +81,14 @@ test('faster-runners comes after throw-arc and touches only its own bytes', () =
   expect(changed).toEqual([...span(0xd156, 4), ...span(0xd16a, 11), ...span(0xeed4, RUNNER_HELPER.length)])
 })
 
-// Run the helper on a tiny 6502 subset to check the arithmetic: speed x 19/16 (s + s/8 + s/16), 0xFF when it
+// Run the helper on the test CPU to check the arithmetic: speed x 19/16 (s + s/8 + s/16), 0xFF when it
 // would reach 0x100, X preserved.
 function runHelper(speed, x = 0x37) {
   const mem = new Uint8Array(0x10000)
   mem.set(RUNNER_HELPER, 0xeec4)
   mem[0x36] = 0x00; mem[0x37] = 0x04; mem[0x0409] = speed
-  let a = 0, y = 0, sp = 0xfd, c = 0, pc = 0xeec4
-  const push = (v) => { mem[0x100 + sp] = v; sp-- }
-  const pull = () => { sp++; return mem[0x100 + sp] }
-  const ind = () => mem[(mem[mem[pc + 1]] | (mem[mem[pc + 1] + 1] << 8)) + y]
-  const adc = (v) => { const r = a + v + c; c = r > 255 ? 1 : 0; a = r & 255 }
-  for (let n = 0; n < 100; n++) {
-    const op = mem[pc]
-    if (op === 0x60) return { a, x }
-    switch (op) {
-      case 0x8a: a = x; pc += 1; break
-      case 0x48: push(a); pc += 1; break
-      case 0xa0: y = mem[pc + 1]; pc += 2; break
-      case 0xb1: a = ind(); pc += 2; break
-      case 0x4a: c = a & 1; a >>= 1; pc += 1; break
-      case 0xba: x = sp; pc += 1; break
-      case 0x18: c = 0; pc += 1; break
-      case 0x7d: adc(mem[(mem[pc + 1] | (mem[pc + 2] << 8)) + x]); pc += 3; break
-      case 0x71: adc(ind()); pc += 2; break
-      case 0x90: pc += 2 + (c ? 0 : mem[pc + 1]); break
-      case 0xa9: a = mem[pc + 1]; pc += 2; break
-      case 0xa8: y = a; pc += 1; break
-      case 0x68: a = pull(); pc += 1; break
-      case 0xaa: x = a; pc += 1; break
-      case 0x98: a = y; pc += 1; break
-      default: throw new Error('unexpected opcode ' + op.toString(16))
-    }
-  }
-  throw new Error('no RTS')
+  const { a, x: xOut } = new Cpu(mem).call(0xeec4, { x })
+  return { a, x: xOut }
 }
 
 test('the runner speed helper returns speed x 1.1875, capped at 0xFF, and keeps X', () => {
