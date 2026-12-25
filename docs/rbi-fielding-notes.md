@@ -1080,7 +1080,7 @@ so with default settings FEATURES is 0. Code in `src/patches/assist-fielding.js`
   (step 1's pick, used by the provisional pick, keeps BEST in DS's byte, so DS is saved around it).
 - **Cost (test CPU, far call included).** Round-robin frames: max 5,590, mean 3,438 cycles. Re-pick frames 2,700-7,000
   (the provisional-pick frame 2,700-3,400). Landing-simulation frame about 6,000. The plan's target was under 2,500 per
-  UPDATE; not met. Code is 3,922 bytes, `$A010-$AF61`.
+  UPDATE; not met. Code was 3,922 bytes then (`$A010-$AF61`); see below for the current size.
 
 ## Assisted fielding: measurements
 
@@ -1125,16 +1125,25 @@ A no-hysteresis window alone would not help: by step 1's own score P or C stays 
 (worked out for grounders at 1.0-1.8 px/frame). So the fix has two parts:
 
 - **Pick point (`aim`).** The pick is made against the point where the ball's line reaches the infielders' depth,
-  U 180, for a ball moving out (dU > 0): from the ball on the ground, or from the landing point of a hop or blooper
-  that comes down short of it; 8-frame steps of the ball's velocity, at most 16 (fractions of 8 x dU / dH dropped; a
-  ball slower than 1/8 px a frame in U stays put, so bunts still go to P or C). Only the pick uses it: the computer's
-  CTRL still steers to the ball (TGT). Step 2's provisional pick uses the same point.
-- **Window.** For frames 1-11 after contact (`WINDOW` = 12, contact frame kept in `$06F6`, which step 2 uses only as
-  its landing frame) the pick switches with no hysteresis.
+  U 180, for a ball moving out (dU > 0): from the ball on the ground, or from the landing point of a hop that comes
+  down short of it; 8-frame steps of the ball's velocity, at most 16 (fractions of 8 x dU / dH dropped, so a dU below
+  1/8 px a frame adds nothing to U and bunts still go to P or C; H still moves by its own steps). Only the pick uses
+  it: the computer's CTRL still steers to the ball (TGT). Step 2's provisional pick uses the same point.
+- **Not for pop-ups.** `aim` leaves the point alone once the ball has been above the catch window (12 px, the
+  height under which a fielder can catch it) this play, and while it rises at dZ >= 0.61 px a frame (with the
+  game's gravity of 1/64 px a frame per frame the peak is 32 x dZ^2, so that is the speed that clears 12 px). A
+  pop-up therefore goes to the fielder nearest where it comes down, and keeps going there when it drops below 12 px.
+  The "been high" flag is bit 6 of `$06EA` (MANUAL, otherwise unused so far), cleared by CONTACT.
+- **Window.** While frame counter - contact frame < 12 (`WINDOW`: the contact frame and the 11 after it; contact
+  frame kept in `$06F6`, which step 2 uses only as its landing frame) the pick switches with no hysteresis. It is
+  one-shot: the first UPDATE past it sets bit 7 of `$06EA`, so it does not open again when the 8-bit difference comes
+  round 256 frames later (it could only if no fielder chased for the whole of frames 12-255 of a play).
 
 After (1P, 14 plays): the first pick was the fielder going for the ball (1B, 2B, SS, 3B or an outfielder) at the
 contact frame in every play, never P except on a foul behind the plate (C); no flicker in the window. Cost: a steady
-frame with 5 chasers is about 4,970 cycles (was 4,790). Code is 4,064 bytes, 16 bytes short of `$B000`.
+frame with 5 chasers is about 4,820 cycles (was 4,790). Code is 4,065 bytes, 15 bytes short of `$B000` (some step-2
+code was tightened to make room: shared loops for shifts, one ball-to-TGT copy, the walk's two early-exit tests
+merged).
 
 **Lag frames, re-measured** (WATCH mode from a fresh load, paused and single-stepped for 250 frames from each of the
 first contacts; frames where `$01` did not advance while the ball was in play). The game replays the same plays from a

@@ -40,7 +40,8 @@ BZ     = $0459        ; ball height, px (low byte)
 BZH    = $045A        ; ball height, high byte (the game keeps 24 bits and clamps at 0)
 POSTAB = $D9FB        ; start spots: 6-byte rows by code - 5: U lo, U hi, H lo, H hi, speed, arm
 FEATURES = ${ASSIST.FEATURES} ; bit 0: step 2 (intercept pick)
-WINDOW = 12           ; step 1: frames after contact in which the pick switches with no hysteresis
+WINDOW = 12           ; step 1: the pick switches with no hysteresis while frame counter - contact frame < 12
+                      ; (the contact frame and the 11 after it), once per play
 
 ; ---- our state, $06E0-$06F7 (initialised by CONTACT) ----
 CTRL   = ${ASSIST.CTRL}       ; code of the controlled fielder, 0 = none
@@ -51,7 +52,8 @@ TGTU   = ${ASSIST.TGTU}       ; target point (landing point of a fly, else the b
 TGTH   = ${ASSIST.TGTH}
 LASTBS = ${ASSIST.LASTBS}     ; ball state at the last UPDATE
 LASTV  = ${ASSIST.LASTV}      ; sign bits of ball dU (bit 7) and dH (bit 6) at the last UPDATE
-MANUAL = ${ASSIST.MANUAL}     ; (later steps)
+MANUAL = ${ASSIST.MANUAL}     ; bit 7: step 1's no-hysteresis window is over; bit 6: the ball went above the catch
+                      ; window this play (a fly or pop-up: aim leaves it alone); the rest for later steps
 SCORE  = ${ASSIST.SCORE}      ; 9 scores by code - 5 (255 = not a candidate)
 AIRF   = ${ASSIST.AIRF}       ; 1 = TGT holds the landing point of the current flight; 2 = its 255-frame cap was hit
 RR     = ${ASSIST.RR}       ; step 2: slot (code - 5) evaluated last by the round robin
@@ -362,12 +364,17 @@ up_s1:   JSR target
          DEC HOLD
 up_h1:   LDA CHG
          BNE up_sw             ; ball state or direction changed: re-pick at once
+         BIT MANUAL
+         BMI up_hy             ; window over for this play
          SEC
          LDA FRAME
          SBC CFRAME
          CMP #WINDOW
          BCC up_sw             ; the first frames after contact: no hysteresis
-         LDA FLAGS
+         LDA MANUAL            ; closed for good (the 8-bit difference would come round again 256 frames on)
+         ORA #$80
+         STA MANUAL
+up_hy:   LDA FLAGS
          AND #1
          BEQ up_sw             ; CTRL is 0 or no longer a candidate
          LDA HOLD
@@ -430,7 +437,7 @@ tg_sim:  LDA #1
          JMP land
 tg_gnd:  LDA #0
          STA AIRF
-         LDA BU
+tgball:  LDA BU                ; TGT = the ball
          STA TGTU
          LDA BU+1
          STA TGTU+1
@@ -783,9 +790,12 @@ mu_ret:  RTS
 
 ; =====================================================================================================
 ; aim: SU/SH = the point the pick is made against: TGT (the ball, or its landing point in the air), carried on along
-; the ball's line while that is short of the infielders' depth (U 180) and dU > 0 (a grounder, or a hop or blooper
-; coming down short of the infield): 8-frame steps of the ball's velocity, at most 16 (fractions of 8 x dU / dH dropped; a ball slower than 1/8 px a frame in U stays put). This
-; only picks; the computer's CTRL still steers to TGT. Uses T, T+1, T+2.
+; the ball's line while that is short of the infielders' depth (U 180) and dU > 0, for a grounder or a hop that stays
+; low: not once the ball has been above the catch window (12 px) this play, nor while it rises at dZ >= 0.61 px a
+; frame (it would go above it: peak = 32 dZ^2 with the game's gravity of 1/64 px a frame per frame). So a pop-up
+; goes to the fielder nearest where it comes down. 8-frame steps of the ball's velocity, at most 16 (fractions of
+; 8 x dU / dH dropped, so below 1/8 px a frame dU adds nothing; H still moves by its own steps). This only picks;
+; the computer's CTRL still steers to TGT. Uses T, T+1, T+2.
 aim:     LDA TGTU
          STA SU
          LDA TGTU+1
@@ -794,27 +804,37 @@ aim:     LDA TGTU
          STA SH
          LDA TGTH+1
          STA SH+1
-         LDA VU+1
+         LDA BZH               ; above the catch window now: mark the play as a fly
+         BNE am_hi
+         LDA BZ
+         CMP #12
+         BCC am_lo
+am_hi:   LDA MANUAL
+         ORA #$40
+         STA MANUAL
+am_lo:   BIT MANUAL
+         BVS mu_ret             ; a fly or pop-up this play
+         LDA VZ+1
+         BMI am_dn
+         BNE mu_ret            ; rising at 1 px a frame or more
+         LDA VZ
+         CMP #$9D
+         BCS mu_ret            ; rising at 0.61 or more: it will go above the catch window
+am_dn:   LDA VU+1
          BMI am_r
-         LDA VU                ; T = 8 x dU, whole px (dU >= 0): the 16-bit dU / 32
-         STA T
-         LDA VU+1
-         LDX #5
-am_s1:   LSR A
-         ROR T
-         DEX
-         BNE am_s1
-         TAX
-         BNE am_r              ; 8 px a frame or more: not a real grounder
-         LDA VH                ; T+1 = 8 x dH, whole px, signed (arithmetic shift)
+         STA T                 ; T = 8 x dU, T+1 = 8 x dH, whole px: the high bytes after 3 left shifts (signed for
+         LDA VH+1              ; dH; real speeds are far below the 32 px a frame that would overflow)
          STA T+1
-         LDA VH+1
-         LDX #5
-am_s2:   CMP #$80
-         ROR A
-         ROR T+1
+         LDA VH
+         STA T+2
+         LDA VU
+         LDX #3
+am_x8:   ASL A
+         ROL T
+         ASL T+2
+         ROL T+1
          DEX
-         BNE am_s2
+         BNE am_x8
          LDA #16
          STA T+2
 am_lp:   LDA SU+1
@@ -1226,14 +1246,7 @@ u2_done: JMP up_done
 ; prov: provisional CTRL while the first re-pick after contact runs: step 1's pick (score1, against aim's point). On the ground TGT = the ball.
 prov:    LDA AIRF
          BNE pv_go
-         LDA BU
-         STA TGTU
-         LDA BU+1
-         STA TGTU+1
-         LDA BH
-         STA TGTH
-         LDA BH+1
-         STA TGTH+1
+         JSR tgball
 pv_go:   LDA DS                ; (pick's BEST shares DS's byte)
          PHA
          JSR aim
@@ -1495,14 +1508,11 @@ ev_dr:   SEC
 ev_d1:   DEX
          BNE ev_dr
 ev_v1:   LDA SVU+1             ; x 16 by nibbles: top = hi >> 4 (signed), mid = hi << 4 | lo >> 4, low = lo << 4
-         CMP #$80
+         LDX #4
+ev_s4:   CMP #$80
          ROR A
-         CMP #$80
-         ROR A
-         CMP #$80
-         ROR A
-         CMP #$80
-         ROR A
+         DEX
+         BNE ev_s4
          STA SVU+2
          LDA SVU+1
          ASL A
@@ -1524,16 +1534,11 @@ ev_v1:   LDA SVU+1             ; x 16 by nibbles: top = hi >> 4 (signed), mid = 
          ASL A
          STA SVU
          LDA VH+1              ; SVH = 8 x dH: top = hi >> 5 (signed), mid = hi << 3 | lo >> 5, low = lo << 3
-         CMP #$80
+         LDX #5
+ev_s5:   CMP #$80
          ROR A
-         CMP #$80
-         ROR A
-         CMP #$80
-         ROR A
-         CMP #$80
-         ROR A
-         CMP #$80
-         ROR A
+         DEX
+         BNE ev_s5
          STA SVH+2
          LDA VH+1
          ASL A
@@ -1639,8 +1644,12 @@ wk_hj:   JMP wk_hit            ; within his reach
 wk_l2:   JMP wk_lp
 ; 256 px or more away on one axis (his reach never gets that far). Under a bound only a reach matters, so stop if
 ; that axis can no longer close: the walk is stopped at the fence, or the ball moves away on it (U only without drag).
-wk_fu:   EOR SVU+2
-         TAY
+wk_fu:   LDX DS                ; (U: with drag the gap may still close)
+         EOR SVU+2
+         JMP wk_fx
+wk_fh2:  LDX #0
+         EOR SVH+2
+wk_fx:   TAY
          LDA FL
          AND #2
          BEQ wk_far
@@ -1649,19 +1658,9 @@ wk_fu:   EOR SVU+2
          BCS wk_nv
          TYA
          BMI wk_far            ; the ball comes back toward him
-         LDA DS
+         TXA
          BEQ wk_nv
          BNE wk_far
-wk_fh2:  EOR SVH+2
-         TAY
-         LDA FL
-         AND #2
-         BEQ wk_far
-         LDA FL
-         LSR A
-         BCS wk_nv
-         TYA
-         BMI wk_far
 wk_nv:   JMP wk_nev
 wk_far:  LDA K
          CMP CUR

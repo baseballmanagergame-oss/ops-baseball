@@ -154,7 +154,8 @@ test('a landing point off the low H edge is clamped to 0 and steered toward', ()
   expect(w.ctrl()).toBe(11)
 })
 
-// Step 1 switches freely (HOLD back to 0) in the frames 1..11 after contact; the hysteresis tests start after that.
+// Step 1 switches freely (HOLD back to 0) in the contact frame and the 11 after it (frame counter - contact < 12);
+// the hysteresis tests start after that.
 function pastWindow(w, pos) { for (let i = 2; i <= 11; i++) { w.nextFrame(); w.padFor(pos) } }
 
 test('hysteresis: a slightly better candidate does not take over within 20 frames; a direction change switches at once', () => {
@@ -635,4 +636,29 @@ test('step 1: no hysteresis in the first 12 frames after contact, then the usual
 test('step 1: a grounder that leaves the bat with a small hop is still picked where it reaches the infielders', () => {
   // In the air the pick starts from the landing point (short of the infield here) and goes on along the ball's line.
   expect(firstPick({ u: 99, h: 384, du: 1.2, dh: -1.0, z: 2, dz: 0.25 }).seq).toEqual(Array(8).fill(10))
+})
+
+test('step 1: the no-hysteresis window is one-shot: 256 frames later the counter wraps but switching still waits', () => {
+  // As holdCase(true, 402): SS 28, 2B 12, a gap of 16, under the human margin of 20, so SS must keep it.
+  const w = world({ ball: { state: 5, u: 196, h: 340 }, fielders: { SS: { state: 3 }, '2B': { state: 3 } } })
+  w.contact()
+  for (let i = 1; i <= 257; i++) { w.nextFrame(); w.padFor('SS') }
+  expect(w.ctrl()).toBe(10)
+  w.mem[0x0454] = 402 & 255; w.mem[0x0455] = 402 >> 8
+  const after = []
+  for (let i = 0; i < 6; i++) { w.nextFrame(); w.padFor('SS'); after.push(w.ctrl()) } // frame counter - contact = 2..7 again
+  expect(after).toEqual(Array(6).fill(10))
+})
+
+test('step 1: an infield pop-up goes to the fielder nearest where it comes down, not where its line meets the infield', () => {
+  // dZ 1.0 px/frame: up about 32 px, down at about (156, 403) some 128 frames on. 1B is nearest there (score 35, 2B
+  // 43, P 43); carried on to U 180 it would be 2B's.
+  expect(firstPick({ u: 99, h: 384, du: 0.45, dh: 0.15, z: 0, dz: 1.0 }).seq).toEqual(Array(8).fill(7))
+  // Coming down: once it has been above the catch window (12 px) it stays a pop-up when it drops below it.
+  const w = world({ ball: { state: 3, u: 150, h: 405, du: 0.45, dh: 0.15, z: 30, dz: -0.5 }, fielders: ALLC(...S1) })
+  w.contact(); w.nextFrame(); w.padFor('1B')
+  expect(w.ctrl()).toBe(7)
+  w.mem[0x0459] = 4
+  for (let i = 0; i < 4; i++) { w.nextFrame(); w.padFor('1B') }
+  expect(w.ctrl()).toBe(7)
 })
