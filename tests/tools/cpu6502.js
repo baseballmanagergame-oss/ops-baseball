@@ -29,6 +29,7 @@ function baseCycles(m, mode) {
 
 export class Cpu {
   constructor(mem) {
+    if (mem.length !== 0x10000) throw new Error(`Cpu needs a 64 KiB memory array, got ${mem.length}`)
     this.mem = mem
     this.a = 0; this.x = 0; this.y = 0; this.sp = 0xfd; this.p = U | I; this.pc = 0
     this.cycles = 0
@@ -161,7 +162,8 @@ export class Cpu {
   }
 
   // Run the routine at addr until it RTSes to a sentinel. Throws on BRK, unknown opcode or too many steps.
-  call(addr, { a = 0, x = 0, y = 0, maxSteps = 200000 } = {}) {
+  call(addr, { a = 0, x = 0, y = 0, p = 0x24, maxSteps = 200000 } = {}) {
+    this.p = (p & 0xff) | U
     this.sp = 0xfd
     // return address $FFFF - 1 (RTS lands on $FFFF); written straight to mem so onWrite only sees the routine's own writes
     this.mem[0x100 + this.sp] = 0xff; this.mem[0x100 + this.sp - 1] = 0xfe; this.sp -= 2

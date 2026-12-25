@@ -104,3 +104,14 @@ test('INC/DEC memory, CPX/CPY, RTI, write hook sees RAM writes', () => {
   const i = load('LDA #$A0\nPHA\nLDA #$0A\nPHA\nLDA #$81\nPHA\nRTI\nRTS')
   expect(i.cpu.call(0xa000).p & 0x81).toBe(0x81)
 })
+
+test('call() resets P each call (option p, default $24); constructor checks memory size', () => {
+  const mem = new Uint8Array(0x10000)
+  mem.set(assemble('SEC\nRTS', 0xa000).bytes, 0xa000)
+  mem.set(assemble('LDA #0\nADC #0\nRTS', 0xa100).bytes, 0xa100)
+  const cpu = new Cpu(mem)
+  cpu.call(0xa000)
+  expect(cpu.call(0xa100).a).toBe(0)
+  expect(cpu.call(0xa100, { p: 0x25 }).a).toBe(1)
+  expect(() => new Cpu(new Uint8Array(100))).toThrow(/64 KiB/)
+})
