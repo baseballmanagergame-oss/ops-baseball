@@ -9,6 +9,13 @@
 //          jumps to FAR.
 // Stub addresses are baked into the hook bytes, so every bank-3 fix module registers its stubs at module load and
 // index.js imports those modules in a fixed order; the glue is then the same whichever fixes are switched on.
+//
+// Usage rules:
+// - A hook that uses FAR must never be reachable from the NMI. SAVEA and TGT are shared RAM, so an NMI-time far
+//   call would clobber a main-loop one in progress; nesting is only safe from the main loop.
+// - Bank-3 code must not call game routines that switch R7 through 7:F28A/F2AE (or F29C/F2B4). A hook can run
+//   inside the game's computer-player call, and such a routine would overwrite the game's own save cell ($0174 or
+//   $0175) and break the outer restore.
 import { assemble } from './asm6502.js'
 
 // RAM $06F8-$06FF is free (never touched by the game); the far call uses the first five bytes.

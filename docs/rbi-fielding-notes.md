@@ -985,3 +985,9 @@ Checked in the disassembler (terminal only) for plan 2, Task 3. Implemented in `
   the game's bank is back afterwards.
 - **Our code in bank 3** may call bank 6/7 routines, but nothing that needs the game's own bank (5, or 1 for the
   computer player) at `$A000`.
+- **Never from the NMI.** A hook that uses the far call must not be reachable from the NMI: `$06F8` (A) and
+  `$06FB/$06FC` (target) are shared RAM, so an NMI-time far call would clobber a main-loop one in progress. Nesting
+  far calls is only safe from the main loop.
+- **No game bank switches from bank 3.** Bank-3 code must not call game routines that switch R7 through 7:`F28A`/
+  `F2AE` (or 7:`F29C`/`F2B4`). A hook can run inside the game's computer-player call, and such a routine would
+  overwrite the game's save cell (`$0174`/`$0175`) and break the outer restore.

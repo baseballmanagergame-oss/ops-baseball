@@ -1,6 +1,7 @@
 import { test, expect } from 'vitest'
 import { Cpu } from './tools/cpu6502.js'
 import { assemble } from '../src/patches/asm6502.js'
+import { fasterRunners, SPEED_HELPER_OFFSET } from '../src/patches/faster-runners.js'
 import { FAR_ADDR, GLUE_END, glue, stub, bank3Patch, resetStubs, RAM, R7_SHADOW } from '../src/patches/bank3.js'
 
 // A tiny MMC3 model: a write to $8000 picks the register (low 3 bits; bits 6/7 are mode bits and must stay 0, as
@@ -108,6 +109,17 @@ test('glue stays inside $EEE1-$EFDB and bank3Patch maps addresses', () => {
   expect(() => bank3Patch(0x9fff, [1])).toThrow()
   expect(() => bank3Patch(0xbfff, [1, 2])).toThrow()
   expect(RAM.SAVEA).toBe(0x06f8)
+})
+
+test('the glue never overlaps the faster-runners helper (bank 7 $EEC4-$EEE0, file 0xEED4-0xEEF0)', () => {
+  resetStubs()
+  for (let i = 0; i < 12; i++) stub('s' + i, 0xa010 + i)
+  const g = glue()
+  const runner = fasterRunners.patches.find((p) => p.offset === SPEED_HELPER_OFFSET)
+  expect(runner.offset).toBe(0xeed4)
+  expect(runner.offset + runner.bytes.length - 1).toBe(0xeef0)
+  expect(g.offset).toBeGreaterThan(runner.offset + runner.bytes.length - 1)
+  resetStubs()
 })
 
 test('stubs are packed after FAR in registration order, and the glue throws when it would pass $EFDB', () => {

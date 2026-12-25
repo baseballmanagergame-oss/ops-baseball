@@ -7,7 +7,7 @@
 <script type="module">
 import { Nostalgist } from 'nostalgist'
 import { applyPatches } from '/src/rom-patcher.js'
-import { FIXES, buildPatches } from '/src/patches/index.js'
+import { FIXES, buildPatches, PATCHABLE_CRC } from '/src/patches/index.js'
 import { identifyRom } from '/src/rom-id.js'
 import { findRamInState, findSequence, parsePatchArg, unrzip } from '/tools/ram-tools.js'
 const params = new URLSearchParams(location.search)
@@ -20,7 +20,9 @@ if (params.has('fixes')) {
   const unknown = list.filter((id) => !FIXES.some((f) => f.id === id))
   if (unknown.length) throw new Error('unknown fixes: ' + unknown.join(', '))
   const enabled = Object.fromEntries(FIXES.map((f) => [f.id, list.includes(f.id)]))
-  const patches = buildPatches(identifyRom(romBytes).crc, enabled)
+  const { crc } = identifyRom(romBytes)
+  if (crc !== PATCHABLE_CRC) console.warn(`?fixes= ignored: ROM CRC ${crc} is not the patchable R.B.I. ROM (${PATCHABLE_CRC})`)
+  const patches = buildPatches(crc, enabled)
   romBytes = applyPatches(romBytes, patches)
   console.log(`fixes: ${list.join(',') || 'none'} -> ${patches.length} patches`)
 }
