@@ -8,6 +8,7 @@
 import { Nostalgist } from 'nostalgist'
 import { applyPatches } from '/src/rom-patcher.js'
 import { FIXES, buildPatches, PATCHABLE_CRC } from '/src/patches/index.js'
+import { RATINGS } from '/src/patches/defense-ratings.js'
 import { identifyRom } from '/src/rom-id.js'
 import { findRamInState, findSequence, parsePatchArg, unrzip } from '/tools/ram-tools.js'
 const params = new URLSearchParams(location.search)
@@ -23,6 +24,19 @@ if (params.has('fixes')) {
   const { crc } = identifyRom(romBytes)
   if (crc !== PATCHABLE_CRC) console.warn(`?fixes= ignored: ROM CRC ${crc} is not the patchable R.B.I. ROM (${PATCHABLE_CRC})`)
   const patches = buildPatches(crc, enabled)
+  // ?ratingsOverride=<teamSlot>:<rosterSlot>:err=255[,speed=-16,arm=8][;...] edits the built ratings tables
+  // (defensive-ratings fix) before patching. Local tool only, for checks such as "every catch by him is a drop".
+  for (const item of (params.get('ratingsOverride') || '').split(';').filter(Boolean)) {
+    const [team, slot, sets] = item.split(':')
+    for (const kv of sets.split(',')) {
+      const [k, v] = kv.split('=')
+      const cpu = { speed: RATINGS.SPEED, arm: RATINGS.ARM, err: RATINGS.ERR }[k]
+      const p = cpu && patches.find((x) => x.offset === 0x6010 + (cpu - 0xa000))
+      if (!p) throw new Error('ratingsOverride: no ratings table for ' + k)
+      p.bytes = p.bytes.slice(); p.bytes[+team * 16 + +slot] = +v & 255
+      console.log(`ratingsOverride: ${k}[${+team * 16 + +slot}] = ${+v & 255}`)
+    }
+  }
   romBytes = applyPatches(romBytes, patches)
   console.log(`fixes: ${list.join(',') || 'none'} -> ${patches.length} patches`)
 }

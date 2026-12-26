@@ -11,6 +11,7 @@
 import { throwArc } from './throw-arc.js'
 import { fasterRunners } from './faster-runners.js'
 import { assist } from './assist-fielding.js'
+import { ratings } from './defense-ratings.js'
 import { glue } from './bank3.js'
 
 export const PATCHABLE_CRC = '3C5C81D4'
@@ -23,7 +24,7 @@ const assistLock = { id: 'assist-lock', label: 'Keep control while steering', re
 // Human side: a new B press in the chase gives control to the next fielder; no automatic switch then (FEATURES bit 1).
 const assistSwitch = { id: 'assist-switch', label: 'B switches fielder', requires: 'assist', patches: [] }
 const assistCover = { id: 'assist-cover', label: 'Pitcher covers first', requires: 'assist', experimental: true, patches: [] } // P too slow to the bag (notes, step 4)
-export const FIXES = [throwArc, fasterRunners, assist, assistLead, assistSwitch, assistCover, assistAutorun, assistLock]
+export const FIXES = [throwArc, fasterRunners, assist, assistLead, assistSwitch, assistCover, assistAutorun, assistLock, ratings]
 // The fixes the app shows and stores settings for.
 export const MENU_FIXES = FIXES.filter((f) => !f.experimental)
 const byId = (id) => FIXES.find((f) => f.id === id)

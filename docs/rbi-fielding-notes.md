@@ -1609,3 +1609,69 @@ Two local-only scripts build the committed data; neither file holds names or ROM
   delta +1.9, arm +0.9 before the step), so the rounded average (speed 2, arm 1) is subtracted from every hitter.
   After it the 80 starters average -0.07 speed and -0.15 arm; error bytes average 7.7 (team bytes in the game: 4-12).
 - Ranges over the 120 hitters: speed -16..+14, arm -8..+7, error 3..20. Pitchers are 0/0/0 (game values).
+
+## Defensive ratings: implementation facts (Task 13)
+
+Fix `ratings` ("Defensive ratings (real players)", on by default, in the menu), `src/patches/defense-ratings.js`.
+The Task 7 design moved to bank 3 (bank-7 space went to the far-call glue):
+
+| Bank 3 | Size | Content |
+|---|---|---|
+| `$B800`-`$B84F` | 80 | POSMAP: per team, batting spot of C, 1B, 2B, 3B, SS, LF, CF, RF |
+| `$B850`-`$B8EF` | 160 | SPEED delta (signed), index team x 16 + roster slot |
+| `$B8F0`-`$B98F` | 160 | ARM delta (signed) |
+| `$B990`-`$BA2F` | 160 | ERROR byte, 0 = team value |
+| `$BA30`-`$BB04` | 213 (limit `$BBFF`) | code: RATE, ERRCHK, FIND, TEAM |
+
+Two more bank-7 stubs (RATE `$EF78`, ERRCHK `$EF88`, after assist's three); the glue now ends at `$EF97` (68 bytes
+left before `$EFDB`). `defense-ratings.js` imports `assist-fielding.js` first so the stub order cannot change.
+
+**Hook facts (disassembler, terminal only).**
+- RATE: 6:`D9D8`-`D9E5` is 14 bytes: Y = 9, load `$D9FF,X`, store at `($36),Y`; Y = 10, load `$DA00,X`, store. X =
+  row x 6 (computed at 6:`D9AD`-`D9B3` from the code, or the alternate rows 9-11). 6:`D9E6` reloads Y and A, and
+  nothing from there to the `JMP $DA43` reads X; `$DA43` sets X itself before using it. The record pointer is `$36/$37`
+  (the same one the whole reset routine writes through). `$23` is scratch here (6:`D9AD`).
+- ERRCHK: 6:`DDDE`-`DDEC` puts the fielding team in X (`$0117` when `$0115` = 0, else `$0116`), calls the random
+  routine (7:`EE67`, A = random byte), then 6:`DDEF` compares with `$DA82,X` and 6:`DDF2` branches on carry (set =
+  clean catch). The catching fielder's record is at `($36)` (6:`DDFB` writes his state through it).
+- Bank 6 sits at `$C000` for the far call (only R7 is switched), so RATE reads the position tables at run time,
+  including the arm bytes the throw-arc fix changed (0x28 infield/catcher, 0x24 outfield). Speed table: 0x80
+  infield/catcher, 0x90 outfield, alternate rows the same.
+
+**What it does.** RATE does the replaced copy, skips the pitcher (code 5), then FIND: p = code - 5, team as above,
+spot = POSMAP[team x 8 + p - 1] (9 for P), scan the fielding half of `$0640` (offset `$0115` XOR `$10`) for the spot.
+Found: `+9` = clamp(`+9` + SPEED, 0x40, 0xF0), `+A` = clamp(`+A` + ARM, 0x1C, 0x40) (signed add with overflow handled).
+Not found, or a team byte over 9: the table values stay. ERRCHK keeps the random byte, takes the team byte, swaps in
+the player's ERR byte when FIND finds him and it is not 0, and ends with `CMP`; the far call returns the carry. With
+the data's arm range (-8..+7) every arm stays inside the clamp: infield 0x20-0x2F, outfield 0x1C-0x2B.
+
+**Feel-measure option** (local tool only): `?ratingsOverride=<teamSlot>:<rosterSlot>:err=255[,arm=8,speed=..][;...]`
+edits the built tables before patching.
+
+### Emulator check (own Vite on 5237, all default fixes on)
+
+A page logger read every fielder's `+9`/`+A` 3 and 60 frames after each contact and compared them with table value +
+his delta worked out in the page from `$0640`/`$0650`, `$0115`-`$0117` and the JSON (clamps included).
+
+- **Values.** WATCH games, Ca vs Dt: a fresh game (34 plays, 522 fielder checks), the c0 savestate run to the end
+  (15 plays, 252 checks; by then both lineups showed substitutions: players taken out (`$FF`) and a new man in spot
+  9), 40
+  other savestates (53 plays, 936 checks), and a fresh game with overrides (56 plays, 864 checks). Both half-innings in
+  every run. **0 mismatches.**
+- **Not a fielder play.** A foul ball that is not played (ball state 3 then straight back to 0) leaves the record
+  pointers `$6E`-`$7F` on other objects (runner records, codes that are draw-order numbers); the logger skips those
+  plays (5-6 a game). Nothing of ours runs then.
+- **Arms.** With the real data the strongest throw seen was 0x2F (Dt) at speed 0x2F0 (bonus included): caught in the
+  air (ball still 6 px up at the catch). With an override of arm +8 for all 16 starters (0x30 infield, 0x2C
+  outfield): throws at 0x300 and 0x320 (3.125 px/frame with the bonus), all 8 throws of that run caught in the air (4-7
+  px up). In the 56-play run 37 of 39 throws were caught, the other 2 still in flight when the play ended; none bounced.
+- **Errors.** `?ratingsOverride=2:0:err=255;2:1:err=255;2:2:err=255;2:3:err=255` (four Dt starters): all 5 of their
+  pre-bounce catches were drops; the other 30 pre-bounce catches gave 1 drop (Ca's pitcher, who uses the team byte).
+  An earlier run with two of them overridden: 1 catch by them, a drop; 2 by others, clean. (The dropper is the
+  fielder nearest the ball on the frame before ball state 14.)
+- **Lag** (70 ms check, c0/3/4/12/5/7, same session): default fixes without ratings 36 (9, 9, 4, 11, 2, 1); with
+  ratings 37 (9, 9, 5, 9, 3, 2). RATE runs once per fielder per play and ERRCHK once per catch, so no change was
+  expected.
+- **Loose balls** (56-play run): 10 loose stretches over 300 frames, longest 510 (the earlier check: 514).
+- Not seen: a pinch hitter in a field position (the unit test covers it). In WATCH runs at full speed the page's
+  frame counts are not reliable while the tab is not being scripted; the numbers above are plays and catches.

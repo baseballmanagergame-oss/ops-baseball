@@ -161,7 +161,7 @@ test('assisted fielding: "Aim ahead of the ball" sits right after its parent and
 
 test('assisted fielding: "Fielder starts running on his own" (bit 3) and "Keep control while steering" (bit 4) are menu sub-switches, on by default', () => {
   const ids = FIXES.map((f) => f.id)
-  expect(ids.slice(ids.indexOf('assist'))).toEqual(['assist', 'assist-lead', 'assist-switch', 'assist-cover', 'assist-autorun', 'assist-lock'])
+  expect(ids.slice(ids.indexOf('assist'))).toEqual(['assist', 'assist-lead', 'assist-switch', 'assist-cover', 'assist-autorun', 'assist-lock', 'ratings'])
   expect(byId('assist-cover')).toMatchObject({ requires: 'assist', label: 'Pitcher covers first', patches: [] })
   expect(byId('assist-switch')).toMatchObject({ requires: 'assist', label: 'B switches fielder', patches: [] })
   expect(byId('assist-autorun')).toMatchObject({ requires: 'assist', label: 'Fielder starts running on his own', patches: [] })
