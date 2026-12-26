@@ -609,7 +609,8 @@ bp_e0:   CLC
 ; fielding it and P covers first; P is last, so 1B takes first whenever he can). Never: CTRL, a fielder in any other
 ; state (cover states included), one whose +E is set (in a cover state that means "has the ball"), the computer's
 ; second chaser (SEC2) while the ball is loose, or special plays ($BA, $BB, $011A: bunt rows). See the notes,
-; "Step 4: covering open bases". In: A = bclass. Uses PTR (UPDATE restores it), X, Y.
+; "Step 4: covering open bases". Runs on frames whose counter is a multiple of 8. In: A = bclass. Uses PTR (UPDATE
+; restores it), X, Y.
 SPBA   = $BA
 SPBB   = $BB
 SP11A  = $011A
@@ -621,6 +622,9 @@ cover:   TAX
          LDA FEATURES
          AND #4
          BEQ cv_r
+         LDA FRAME             ; one frame in 8 (a pass every frame cost lag frames in the 70 ms check)
+         AND #7
+         BNE cv_r
          LDA SPBA
          ORA SPBB
          ORA SP11A
@@ -689,7 +693,9 @@ cvptr:   SEC
          LDA FPTRS+1,Y
          STA PTR+1
          RTS
-; covered: Z clear when some fielder's state is CVS or CVS + 1. Changes A, X, Y, PTR.
+; covered: Z clear when some fielder's state is CVS or CVS + 1, or he has the ball (4/5) or is throwing it (6/7) and
+; was in one of them when he caught it (the catch keeps the state in +D, and the throw goes back to it: he took the
+; throw at the base). Changes A, X, Y, PTR.
 covered: LDX #16
 cd_lp:   LDA FPTRS,X
          STA PTR
@@ -700,7 +706,15 @@ cd_lp:   LDA FPTRS,X
          AND #$FE
          CMP CVS
          BEQ cd_y
-         DEX
+         AND #$FC              ; 4/5 has the ball, 6/7 throw animation (both go back to the state in +D)
+         CMP #4
+         BNE cd_nx
+         LDY #$0D
+         LDA (PTR),Y
+         AND #$FE
+         CMP CVS
+         BEQ cd_y
+cd_nx:   DEX
          DEX
          BPL cd_lp
          LDA #0

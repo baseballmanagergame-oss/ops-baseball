@@ -1499,8 +1499,59 @@ Each hit was then read in context. Findings:
   - A fielder in a cover state is never changed, and CTRL is never converted.
 - **Computer side, ball loose:** the second chaser (SEC2, step 2) is left chasing. The grounder study showed he
   turns hits into outs. He covers once the ball is held.
+- **A base is also covered** by a fielder who has the ball (4/5) or is throwing it (6/7) when `+D` holds that base's
+  cover state. The catch saves the state in `+D`, and the throw animation returns to it.
+  - Without this, the receiver of a throw at a base counted as gone. The emulator showed 2B sent to second while SS
+    held the ball there.
+  - It also showed P sent to first while 1B threw on to second in a double play.
+- **The pass runs one frame in 8.** Every frame cost lag frames in the 70 ms check (see below).
 - **Costs:**
-  - 25 cycles a frame with bit 2 off.
-  - With it on, one pass over six fielders. A base check reads nine states, only for an eligible chaser.
-  - The 45-frame test play's worst frame went from 8,797 to 8,821 cycles.
-- **Code:** ends $B792, 109 bytes below the $B7FF limit.
+  - About 25 cycles a frame with bit 2 off, and the same on 7 frames in 8 with it on.
+  - On the eighth frame, one pass over six fielders. A base check reads nine states, only for an eligible chaser.
+- **Code:** ends $B7A9, 86 bytes below the $B7FF limit.
+
+### Emulator check (WATCH and 1P, own Vite on 5237)
+
+**The game already covers every base.** The job table (`$0092-$0097` after contact, read in the emulator) for the
+six normal hit directions gives these jobs (P, C, 1B, 2B, 3B, SS; 0 chase, 1-4 cover 1st / 2nd / 3rd / home):
+
+| Hit direction | P | C | 1B | 2B | 3B | SS |
+|---|---|---|---|---|---|---|
+| zones 0-1 | 0 | 4 | 0 | 1 | 3 | 2 |
+| zone 2 | 0 | 4 | 1 | 0 | 3 | 2 |
+| zone 3 | 0 | 4 | 1 | 2 | 3 | 0 |
+| zone 4 | 0 | 4 | 1 | 2 | 0 | 3 |
+| zone 5 | 4 | 0 | 1 | 2 | 0 | 3 |
+
+On every row, all four bases get a coverer, and the chasing infielder's own base is covered by someone else. On a
+ball where 1B chases, 2B covers first. So step 4 has nothing to do on a normal play. It acts only in odd cases: a
+coverer who fields a ball and bobbles it (he becomes a chaser), or a chaser whose base nobody took.
+
+Our AUTO pads never touch a fielder in a cover state, because cover states don't call PADSEL. So there is no
+interference with the game's own covering.
+
+**Counts.** Plays were run from saved states, with the throws and outs logged. "Uncovered" means a throw to a base
+with nobody in its cover states at release or in flight.
+
+| Set | Config | Plays | Outs | Double plays | Throws | Uncovered | Conversions |
+|---|---|---|---|---|---|---|---|
+| WATCH grounders wg1-28 | unpatched | 28 | 8 | 0 | 18 | 0 | - |
+| WATCH grounders wg1-28 | 27 (shipping) | 28 | 11 | 0 | 19 | 0 | - |
+| WATCH grounders wg1-28 | 31 | 28 | 10 | 0 | 20 | 0 | 0 |
+| WATCH c0-c17 | 31 | 18 | 7 | 1 | 11 | 0 | 1 (before the `+D` fix: P to first during the DP) |
+| WATCH c0-c17 + wg (not 14) | 31, final | 45 | 18 | 1 | 29 | 0 | 0 |
+| WATCH c0-c17, forced fly errors | 31 | 18 | 2 | 1 | 11 | 0 | 0 |
+| 1P ha1-26 + hg1-12, scripted throw to first | 31, final | 38 | 21 | 2 | 41 | 0 | 0 |
+
+- Outs vary by about 1 between runs of the same states. The cycle count shifts the lag frames and so the random
+  numbers.
+- wg14 ends with a throw stuck in flight (ball state 11) for 2,500 frames in every config, unpatched included:
+  game behaviour, not ours.
+- The 1P "long" plays are the script holding the ball at first after the out. The other one is a ball out of the
+  park (state 7).
+
+**Lag (70 ms check, c0/3/4/12/5/7, same session):**
+- 27: 36 (9, 9, 4, 11, 2, 1).
+- 31 with the pass every frame: 50 (12, 13, 6, 15, 3, 1).
+- 31 with the pass one frame in 8: 39 (11, 9, 4, 12, 2, 1).
+- The earlier session measured 27 at 28, so these session-to-session numbers move by several frames.

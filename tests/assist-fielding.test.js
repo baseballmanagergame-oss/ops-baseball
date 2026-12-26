@@ -1367,10 +1367,24 @@ test('step 4: nothing is converted when bit 2 is clear, on special plays, or for
 
 test('step 4: past the infield (ball U > 220) the open base is covered at once, without the HOLD wait', () => {
   const w = coverCase({ ball: { state: 5, u: 240, h: 430 }, fielders: { CF: { state: 3, at: [250, 420] } } })
-  w.run(3, 'CF')
+  w.run(10, 'CF')
   expect(w.ctrl()).toBe(12)
   expect(stateOf(w, '2B')).toBe(0x0a) // 2B (before SS in the order) is a chaser too, so he takes second
   expect(stateOf(w, 'SS')).toBe(3)
+})
+
+test('step 4: a fielder who caught the ball at his base (state 4/5, +D his cover state) still covers it', () => {
+  const w = coverCase({ ball: { state: 9, u: 200, h: 384 }, fielders: { SS: { state: 4 }, '2B': { state: 3 }, '1B': { state: 3 }, P: { state: 3 } } })
+  w.mem[recAt('SS') + 0x0d] = 0x0b // he was waiting at second (the catch keeps the state in +D)
+  w.mem[recAt('1B') + 0x0d] = 0x09 // a stale +D on a chaser means nothing
+  w.run(8, 'P')
+  expect(stateOf(w, '2B')).toBe(3)
+  expect(stateOf(w, '1B')).toBe(8)
+  // 1B took a throw at first and is now throwing on to second (state 7, back to 9 after): P stays off first
+  const t = coverCase({ ball: { state: 13, u: 151, h: 491 }, fielders: { '1B': { state: 7 }, '2B': { state: 0x0b }, P: { state: 3 } } })
+  t.mem[recAt('1B') + 0x0d] = 0x09
+  t.run(8, 'P')
+  expect(stateOf(t, 'P')).toBe(3)
 })
 
 test('step 4: when the ball is picked up before COMMIT, the open bases are covered then', () => {
@@ -1379,7 +1393,7 @@ test('step 4: when the ball is picked up before COMMIT, the open bases are cover
   expect(stateOf(w, 'SS')).toBe(3)
   w.mem[0x0451] = 9 // held
   w.mem[recAt('2B') + 1] = 4 // 2B has it
-  w.run(1, 'P')
+  w.run(8, 'P')
   expect(stateOf(w, 'SS')).toBe(0x0a)
 })
 
@@ -1392,7 +1406,7 @@ test('step 4, computer side: the second chaser (SEC2) is left chasing while the 
   expect(w.mem[0x06be]).toBe(9) // 3B is the second chaser
   expect(stateOf(w, '3B')).toBe(3)
   w.mem[0x0451] = 9; w.mem[recAt('SS') + 1] = 4 // SS has it: now 3B covers third
-  w.nextFrame(); w.padFor('LF')
+  for (let i = 0; i < 8; i++) { w.nextFrame(); w.padFor('LF') } // (the pass runs one frame in 8)
   expect(stateOf(w, '3B')).toBe(0x0c)
 })
 
