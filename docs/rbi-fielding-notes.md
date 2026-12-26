@@ -1483,34 +1483,64 @@ Each hit was then read in context. Findings:
   the ball". So a fielder is converted only with `+E` = 0.
 - Special plays: 7:`EA33` uses its 7th row when `$BA`, `$BB` or `$011A` is non-zero. No conversion then.
 
-### What step 4 does (FEATURES bit 2, `assist-cover`, "Infielders cover open bases", on by default: 31)
+### First version (superseded): covering open bases
 
-- **COMMIT** (every frame of a play), when any of these holds:
-  - the ball is loose, CTRL is set, and HOLD >= 20 or the ball's U > 220;
-  - the ball is held or thrown (ball class 1).
-- The second case is an addition to the plan: a grounder is often picked up before HOLD reaches 20. In step 1 HOLD
-  only starts counting when the 12-frame window closes, so the earliest COMMIT on an infield ball is about frame 32,
-  and the bases are needed for the throw that follows.
-- **Pass, in order C, 1B, 2B, 3B, SS, P.** A non-CTRL chaser (state 2/3, `+E` = 0) whose base has nobody in its two
-  cover states gets the "start covering" state.
-  - Bases: C home, 1B first, 2B and SS second, 3B third.
-  - P covers first only. He comes last, so 1B takes first whenever he can. When 1B is fielding a ball to the right
-    side and first is open, P covers it: the owner's note.
-  - A fielder in a cover state is never changed, and CTRL is never converted.
-- **Computer side, ball loose:** the second chaser (SEC2, step 2) is left chasing. The grounder study showed he
-  turns hits into outs. He covers once the ball is held.
-- **A base is also covered** by a fielder who has the ball (4/5) or is throwing it (6/7) when `+D` holds that base's
-  cover state. The catch saves the state in `+D`, and the throw animation returns to it.
-  - Without this, the receiver of a throw at a base counted as gone. The emulator showed 2B sent to second while SS
-    held the ball there.
-  - It also showed P sent to first while 1B threw on to second in a double play.
-- **The pass runs one frame in 8.** Every frame cost lag frames in the 70 ms check (see below).
-- **Costs:**
-  - About 25 cycles a frame with bit 2 off, and the same on 7 frames in 8 with it on.
-  - On the eighth frame, one pass over six fielders. A base check reads nine states, only for an eligible chaser.
-- **Code:** ends $B7A9, 86 bytes below the $B7FF limit.
+The first build gave any non-CTRL infield chaser whose base had no coverer the game's "start covering" state. In
+about 100 measured plays it converted nobody: the game's job table always covers every base (table below). It also
+showed that a fielder holding the ball at a base, or throwing on from it, must still count as covering it. That
+check (`+D` holds the cover state) is kept as `covered`. Owner decision: replace it with "the pitcher covers first".
 
-### Emulator check (WATCH and 1P, own Vite on 5237)
+### What step 4 does now (FEATURES bit 2, `assist-cover`, "Pitcher covers first"; experimental, off by default: P is too slow to the bag, see below)
+
+The trigger: a loose ball, CTRL is 1B (code 7) and has been for HOLD >= 4 frames, and no special play. This is the
+same on both sides. Then:
+- **P** (chasing, `+E` clear) gets "start covering first" (`+1` = 8, `+C` = 0).
+- **2B**, once P covers first, if he is covering first himself (`+E` clear), leaves it:
+  - **to second** when nobody covers second;
+  - **otherwise back to the chase state** (2), where AUTO takes him toward his own spot, as for any non-CTRL
+    infielder.
+  - On a ball to the right side (zones 0-1) the game already has SS on second, so in practice 2B goes back toward
+    his spot. That is the safe choice: it is a state R.B.I. gives 2B itself on zone-2 balls, and second stays
+    covered by SS.
+- **Side effect:** 2B is a pick candidate again. With a better intercept he can become CTRL: a ball between 1B and
+  2B. If CTRL moves off 1B, P keeps covering first.
+- Anyone else fielding the ball (P, 2B, ...): unchanged.
+- Runs every frame. It returns at once unless CTRL is 1B, and does the work once per play.
+- Code ends at $B784.
+
+### Emulator check, "Pitcher covers first" (own Vite on 5237)
+
+The sample is every saved play where the game gave 1B a chase job (zones 0-1, jobs P C 1B 2B 3B SS = 0 4 0 1 3 2):
+- WATCH: wg9, 13, 17, 20, 23, 28 and c2;
+- 1P: hg1, 5, 6, 8 and ha14. The script lets autorun field, then throws to first 8 frames after the pickup.
+
+Frames are counted from contact.
+
+| | 27 (shipping) | 31 (step 4 on) |
+|---|---|---|
+| P switched to cover first | - | frame 3-4 (CTRL is 1B from frame 1-2) |
+| P on the bag | - | frames 203-229 |
+| 2B on the bag (cover first) | never seen within a play; his start (216, 432) is about 285 frames from first at the game's speed | back toward his spot from frame 4-5; SS stayed on second in every play |
+| 1B fields the ball | frames 48-72 | the same |
+| WATCH outs (7 plays) | 3 | 2 (wg17 went to RF instead; single plays diverge between configs through the random numbers) |
+| WATCH, 1B fields | he runs to first himself (out at about frame 78) | the same |
+| 1P throws to first (scripted, about frame 67-91) | ball lands at an empty base (state 4), no out | the same: P gets there about 120 frames later |
+| Lag (70 ms check, 6 plays) | 36 (9, 9, 4, 11, 2, 1) | 36 (9, 9, 4, 11, 2, 1) |
+| Loose-ball run, forced fly errors, 40,000 frames | 31 plays, longest loose stretch 514 frames | 37 plays; one 617-frame "loose" stretch was the half-inning screen (stale ball state 3, fielder pointers off page 4), not a ball in play |
+
+**Conclusions:**
+- **Second stays covered.** P covers first, and 2B leaves first only after P covers it. SS keeps covering second.
+- **No new throws to an empty base**, but P is too slow. He reaches first about 3.5 s after contact. A routine
+  grounder to 1B is fielded at about 1 s and can be thrown at about 1.2 s. So on a quick throw first is still empty,
+  as it is today with 2B, who is slower still.
+- **Not tuned** (owner rule: no speed changes without asking). Options:
+  - a faster run for a covering pitcher;
+  - P starting for first at contact on any zone 0-1 ball, which gains about 3 frames only;
+  - 1B taking it to the bag himself. The computer already does this, and a human can press B and right.
+- **No runner-on-first sample.** No saved state has a runner on first with a ball to 1B. The logic never leaves
+  second open: 2B goes there when nobody covers it.
+
+### Emulator check of the first version (WATCH and 1P, own Vite on 5237)
 
 **The game already covers every base.** The job table (`$0092-$0097` after contact, read in the emulator) for the
 six normal hit directions gives these jobs (P, C, 1B, 2B, 3B, SS; 0 chase, 1-4 cover 1st / 2nd / 3rd / home):

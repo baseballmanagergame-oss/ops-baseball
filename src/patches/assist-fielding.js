@@ -601,88 +601,81 @@ bp_e0:   CLC
          RTS
 
 ; =====================================================================================================
-; COVER (step 4, FEATURES bit 2): infielders cover open bases. Once the pick has settled (CTRL set and HOLD >= 20, or
-; the ball past the infield, U > 220), or as soon as the ball is held or thrown, each non-CTRL chaser of C, 1B, 2B, 3B,
-; SS and then P (in that order) whose base has nobody in its two cover states (8/9 first, A/B second, C/D third, E/F
-; home) is given the game's own "start covering" state, as the job hand-out at contact does (6:DA43: +1 = 8/A/C/E,
-; +C = 0). Bases: C home, 1B first, 2B and SS second, 3B third; P first only (on a ball to the right side 1B is
-; fielding it and P covers first; P is last, so 1B takes first whenever he can). Never: CTRL, a fielder in any other
-; state (cover states included), one whose +E is set (in a cover state that means "has the ball"), the computer's
-; second chaser (SEC2) while the ball is loose, or special plays ($BA, $BB, $011A: bunt rows). See the notes,
-; "Step 4: covering open bases". Runs on frames whose counter is a multiple of 8. In: A = bclass. Uses PTR (UPDATE
-; restores it), X, Y.
+; COVER (step 4, FEATURES bit 2): the pitcher covers first when 1B plays the ball (owner decision, real baseball).
+; R.B.I.'s jobs for a ball to the right side send P and 1B after it and 2B to cover first. While the ball is loose and
+; CTRL has been 1B for 4 frames (HOLD >= 4: the pick has settled), on either side:
+;   - P, if chasing with +E clear, gets the game's "start covering first" state (+1 = 8, +C = 0, as the job hand-out
+;     at contact does);
+;   - then, once P is covering first, 2B, if covering first with +E clear, leaves it: to cover second when nobody
+;     covers it, else back to the chase state, where AUTO takes him toward his own spot (as for any other infielder
+;     who is not CTRL).
+; Nothing on special plays ($BA, $BB, $011A: bunt rows) or when CTRL is anyone else. See the notes, "Step 4". In: A =
+; bclass. Uses PTR (UPDATE restores it), X, Y.
 SPBA   = $BA
 SPBB   = $BB
 SP11A  = $011A
-CVB    = $06D2        ; (D) bclass, during cover only
-CVK    = $06D3        ; (D+1) index into cvord
-CVS    = $06D4        ; (D+2) the cover state being looked for
+CVS    = $06D4        ; (D+2) the cover state being looked for, during cover only
 cv_r:    RTS
 cover:   TAX
+         BNE cv_r              ; the ball is loose only
          LDA FEATURES
          AND #4
          BEQ cv_r
-         LDA FRAME             ; one frame in 8 (a pass every frame cost lag frames in the 70 ms check)
-         AND #7
+         LDA CTRL
+         CMP #7
          BNE cv_r
+         LDA HOLD
+         CMP #4
+         BCC cv_r
          LDA SPBA
          ORA SPBB
          ORA SP11A
          BNE cv_r
-         CPX #1
-         BEQ cv_go             ; held or thrown
-         BCS cv_r              ; any other ball state
-         LDA CTRL
-         BEQ cv_r
-         LDA HOLD
-         CMP #20
-         BCS cv_go
-         LDA BU+1
-         BNE cv_go
-         LDA BU
-         CMP #221
-         BCC cv_r
-cv_go:   STX CVB
-         LDX #5
-cv_lp:   STX CVK
-         LDA cvord,X
-         CMP CTRL
-         BEQ cv_nx
-         LDY CVB
-         BNE cv_s2
-         CMP SEC2
-         BEQ cv_nx
-cv_s2:   JSR cvptr
-         LDY #0
-         LDA cvord,X
-         CMP (PTR),Y
-         BNE cv_nx
-         INY
+         LDA #5                ; P
+         JSR cvptr
+         LDY #1
          LDA (PTR),Y
          AND #$FE
          CMP #2
-         BNE cv_nx             ; not chasing
+         BNE cv_p
          LDY #$0E
          LDA (PTR),Y
-         BNE cv_nx
-         LDA cvst,X
-         STA CVS
-         JSR covered
-         BNE cv_nx
-         LDX CVK
-         LDA cvord,X
+         BNE cv_r
+         LDA #8
+         JSR cvset
+cv_p:    LDY #1                ; P covering first (now or already)?
+         LDA (PTR),Y
+         AND #$FE
+         CMP #8
+         BNE cv_r
+         LDA #8                ; 2B covering first?
          JSR cvptr
          LDY #1
-         LDA CVS
+         LDA (PTR),Y
+         AND #$FE
+         CMP #8
+         BNE cv_r
+         LDY #$0E
+         LDA (PTR),Y
+         BNE cv_r
+         LDA #$0A
+         STA CVS
+         JSR covered
+         PHP
+         LDA #8
+         JSR cvptr
+         PLP
+         BNE cv_ch
+         LDA #$0A              ; second open: he covers it
+         BNE cvset
+cv_ch:   LDA #2                ; second covered: back to the chase
+; cvset: +1 = A, +C = 0 for the record at PTR.
+cvset:   LDY #1
          STA (PTR),Y
          LDY #$0C
          LDA #0
          STA (PTR),Y
-cv_nx:   LDX CVK
-         DEX
-         BMI cv_x
-         JMP cv_lp
-cv_x:    RTS
+         RTS
 ; cvptr: PTR = the record of code A. Changes A, Y.
 cvptr:   SEC
          SBC #5
@@ -721,8 +714,6 @@ cd_nx:   DEX
          RTS
 cd_y:    LDA #1
          RTS
-cvord:   .byte 5, 10, 9, 8, 7, 6          ; P, SS, 3B, 2B, 1B, C (read from the end: C first, P last)
-cvst:    .byte 8, $0A, $0C, $0A, 8, $0E  ; their bases' "start covering" states
 
 ; human: A = the fielding side's controller type, Z set when it is a human pad. Changes X.
 human:   LDX SIDE
