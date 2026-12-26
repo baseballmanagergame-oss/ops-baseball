@@ -1207,7 +1207,7 @@ test('step 3: cost of the B frame (UPDATE with the re-order and, with step 2, hi
     w.nextFrame(); w.mem[0x012a] = 0x40; w.padFor('LF'); costs.push(w.cycles); w.mem[0x012a] = 0
   }
   console.log('step 3 B frame cycles (step 1, step 2):', costs.join(', '))
-  expect(Math.max(...costs)).toBeLessThan(15000) // under the contact frame with drag (about 15,400)
+  expect(Math.max(...costs)).toBeLessThan(15000) // B is ignored on the contact frame (about 15,400 with drag), so a B frame never adds to it
 })
 
 test('step 3, step 2: B on a fly (the landing point) moves control and the play goes on normally', () => {
@@ -1222,7 +1222,7 @@ test('step 3, step 2: B on a fly (the landing point) moves control and the play 
   expect([w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]).toEqual([315, 316]) // still the landing point
 })
 
-// Early B (review): ordered against the pick's own point, ignored before the first pick, no lock in the window.
+// Early B (review): ordered against the pick's own point, ignored before the first pick, locks like any B.
 for (const [name, on] of [['step 1', SW], ['step 2', SWLEAD]]) {
   test(`step 3, ${name}: B on the contact frame (nobody picked yet) is ignored`, () => {
     const w = world({ on, ball: { state: 3, u: 99, h: 384, du: 1.2, dh: -1.0 }, fielders: ALLC(...S1) })
@@ -1232,33 +1232,59 @@ for (const [name, on] of [['step 1', SW], ['step 2', SWLEAD]]) {
     expect(w.ctrl()).toBe(10) // the hole grounder is still SS's, as without B
   })
 
-  test(`step 3, ${name}: B early on the hole grounder goes SS -> 3B (not LF) and does not lock`, () => {
+  test(`step 3, ${name}: B early on the hole grounder goes SS -> 3B (not LF) and locks`, () => {
     const w = world({ on, ball: { state: 3, u: 99, h: 384, du: 1.2, dh: -1.0 }, fielders: ALLC(...S1) })
     w.contact()
     for (let i = 0; i < 4; i++) { w.nextFrame(); w.padFor('SS') }
     expect(w.ctrl()).toBe(10)
     w.nextFrame(); w.mem[0x012a] = 0x40; w.padFor('SS'); w.mem[0x012a] = 0
     expect(w.ctrl()).toBe(9)
-    expect(w.mem[0x06ea] & 1).toBe(0)
+    expect(w.mem[0x06ea] & 1).toBe(1)
   })
 }
 
-test('step 3 + autorun: a fielder chosen with an early B (no lock) also follows the pad at once', () => {
+for (const [name, on] of [['step 1', SW], ['step 2', SWLEAD], ['shipping (27)', ALL5]]) {
+  test(`step 3, ${name}: an early B on the hole grounder holds the B choice for 40+ frames`, () => {
+    const w = world({ on, ball: { state: 3, u: 99, h: 384, du: 1.2, dh: -1.0 }, fielders: ALLC(...S1) })
+    w.contact()
+    for (let i = 0; i < 4; i++) { w.nextFrame(); w.padFor('SS') }
+    w.nextFrame(); w.mem[0x012a] = 0x40; w.padFor('SS'); w.mem[0x012a] = 0
+    const chosen = w.ctrl()
+    expect(chosen).toBe(9)
+    for (let i = 0; i < 45; i++) { w.nextFrame(); w.padFor('3B', 0); expect(w.ctrl(), `frame ${i}`).toBe(chosen) }
+  })
+
+  test(`step 3, ${name}: repeated B reaches every one of 4 candidates (no 2-fielder toggle)`, () => {
+    const w = world({ on, ball: { state: 5, u: 140, h: 330 }, fielders: ALLC('2B', '3B', 'SS', 'LF') })
+    w.contact()
+    for (let i = 0; i < 14; i++) { w.nextFrame(); w.padFor('SS') }
+    w.pressB = () => { w.nextFrame(); w.mem[0x012a] = 0x40; w.padFor('SS'); w.mem[0x012a] = 0; return w.ctrl() }
+    const seen = new Set([w.ctrl()])
+    const seq = [w.ctrl()]
+    for (let i = 0; i < 8; i++) { const c = w.pressB(); seq.push(c); seen.add(c) }
+    expect([...seen].sort((a, b) => a - b), seq.join(' ')).toEqual([8, 9, 10, 11])
+  })
+}
+
+test('step 3 + autorun: a fielder chosen with an early B also follows the pad at once', () => {
   const w = world({ on: ALL5, ball: { state: 3, u: 99, h: 384, du: 1.2, dh: -1.0 }, fielders: ALLC(...S1) })
   w.contact()
   for (let i = 0; i < 4; i++) { w.nextFrame(); w.padFor('SS') }
   w.nextFrame(); w.mem[0x012a] = 0x40; w.padFor('SS', 0x40); w.mem[0x012a] = 0 // B pressed ($0128 shows it held)
   w.nextFrame(); w.padFor('SS', 0x40) // still held a frame later
   expect(w.ctrl()).toBe(9)
-  expect(w.mem[0x06ea] & 3).toBe(2) // touched, not locked
+  expect(w.mem[0x06ea] & 3).toBe(3) // locked and touched
   w.nextFrame()
   expect(w.padFor('3B', 0)).toBe(0)
 })
 
-test('step 3: B from a fielder who is not the best goes to the best first', () => {
-  const w = bCase(SW)
-  const first = w.ctrl()
-  const other = w.pressB() // now the worse of the two, locked
-  expect(other).not.toBe(first)
-  expect(w.pressB()).toBe(first) // from the worse one: back to the best (the wrap and "best first" agree here)
+test('step 3, step 2: B does not reset HOLD while the re-pick is pending', () => {
+  const w = world({ on: SWLEAD, ball: { state: 3, u: 99, h: 384, du: 1.2, dh: -1.0 }, fielders: ALLC(...S1) })
+  w.contact()
+  let i = 0
+  for (; i < 30 && !(w.mem[0x06f7] & 0x0f); i++) { w.nextFrame(); w.padFor('SS') }
+  expect(w.mem[0x06f7] & 0x0f).not.toBe(0)
+  w.mem[0x06e1] = 7
+  w.nextFrame(); w.mem[0x012a] = 0x40; w.padFor('SS'); w.mem[0x012a] = 0
+  expect(w.mem[0x06f7] & 0x0f ? w.mem[0x06e1] : 7).not.toBe(0)
 })

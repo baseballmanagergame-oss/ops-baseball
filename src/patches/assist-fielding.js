@@ -534,8 +534,10 @@ bp_nx:   LDX BK
          INX
          CPX #9
          BNE bp_lp
-         LDA BM                ; CTRL not the best (e.g. the provisional pick at contact): the best first
-         BEQ bp_n0
+         LDA BM                ; the first B of the early phase (step 1's window open, or step 2's contact re-pick
+         BEQ bp_n0             ; pending) from a CTRL that is not the best (the provisional pick at contact): the
+         JSR bp_ear            ; best first. Later presses go next after CTRL, so repeated B reaches everyone.
+         BCC bp_n0
          LDA BS0
          CMP BMS
          BEQ bp_n0
@@ -548,32 +550,23 @@ bp_n0:   LDA BN                ; else the next after him, wrapping round to the 
          BNE bp_set
          RTS                   ; nobody else
 bp_set:  STA CTRL
-         LDA #0
+         LDA FEATURES          ; HOLD restarts, except while step 2's re-pick is pending (it is counting there)
+         LSR A
+         BCC bp_h0
+         LDA PEND
+         AND #$0F
+         BNE bp_h1
+bp_h0:   LDA #0
          STA HOLD
-         LDA FEATURES          ; early in the play (step 1's window, step 2's contact re-pick): a switch, no lock;
-         LSR A                 ; the window / free re-pick ends, so the usual hysteresis and margin then apply
-         BCS bp_e2
-         BIT MANUAL
-         BMI bp_lk
-         SEC
-         LDA FRAME
-         SBC CFRAME
-         CMP #WINDOW
-         BCS bp_lk
-         LDA MANUAL
-         ORA #$80
+bp_h1:   LDA MANUAL            ; every B locks (the owner prefers player control), and ends the early phase:
+         ORA #$81              ; step 1's window closes, step 2's contact re-pick loses its free switch
          STA MANUAL
-         BNE bp_2
-bp_e2:   LDA PEND
-         AND #$20
-         BEQ bp_lk
+         LDA FEATURES
+         LSR A
+         BCC bp_2
          LDA PEND
          AND #$DF
          STA PEND
-         JMP bp_2
-bp_lk:   LDA MANUAL
-         ORA #1
-         STA MANUAL
 bp_2:    LDA FEATURES          ; step 2 on the ground: his intercept point now (a real step-2 score for him too)
          LSR A
          BCC bp_x
@@ -587,6 +580,25 @@ bp_2:    LDA FEATURES          ; step 2 on the ground: his intercept point now (
          JSR eval
          JMP settgt
 bp_x:    RTS
+bp_ear:  LDA FEATURES          ; carry set: the early phase (see bp_set)
+         LSR A
+         BCS bp_e2
+         BIT MANUAL
+         BMI bp_e0
+         SEC
+         LDA FRAME
+         SBC CFRAME
+         CMP #WINDOW           ; carry clear inside the window
+         ROL A                 ; (carry out of here: flip it)
+         EOR #1
+         LSR A
+         RTS
+bp_e2:   LDA PEND
+         AND #$20
+         CMP #$20              ; carry set when bit 5 is set
+         RTS
+bp_e0:   CLC
+         RTS
 
 ; human: A = the fielding side's controller type, Z set when it is a human pad. Changes X.
 human:   LDX SIDE
@@ -1284,7 +1296,7 @@ aim:     LDA TGTU
          STA SH
          LDA TGTH+1
          STA SH+1
-aim_su:  LDA BZH               ; (entry with SU/SH already set: bpress)               ; above the catch window now: mark the play as a fly
+aim_su:  LDA BZH               ; (bpress enters here with SU/SH set) above the catch window now: mark the play as a fly
          BNE am_hi
          LDA BZ
          CMP #12

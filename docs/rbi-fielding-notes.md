@@ -1405,16 +1405,17 @@ is now 27 (lead + switch + autorun + lock).
   infielders' depth, or the fielder it meets first), or the landing point in the air. Measuring to the ball itself
   put the fielders nearest home first: on the contact frame B gave P, and on an SS-3B hole grounder it went SS > LF.
   Scoring every candidate with step 2's walks, unbounded, on a B frame would cost about 9 walks; not done.
-- **Early B.**
+- **Early B (revised after the second review).**
   - B is ignored until the contact frame's first pick (CTRL 0).
-  - Inside step 1's 12-frame window, or while step 2's contact re-pick is still running, B switches but does not
-    set MANUAL bit 0. Instead the window closes (MANUAL bit 7), or the re-pick loses its free switch (PEND bit 5).
-    So the B choice then stands under the usual hysteresis and margin, and only a clearly better fielder takes over.
-  - A switch made while B is held counts as touched for autorun, with or without the lock bit. It tests $0128, not
-    $012A, because the pads phase can come a frame after the press.
-  - If CTRL is not the best by this order, B goes to the best first. In the emulator, at contact the provisional pick
-    is P (CTRL 5) on frame 1, before the landing point is known. B then went to RF, the next after P by the
-    landing-point order. It now goes to the best, 2B. Step 2's SCORE holds walks cut short by a bound ($FD), which are not real times. So the B order
+  - Every B after that locks (MANUAL bit 0); the owner prefers player control throughout. It also ends the early
+    phase: step 1's window closes (MANUAL bit 7) and step 2's contact re-pick loses its free switch (PEND bit 5).
+  - Only the first B of the early phase goes to the best first, when CTRL is not the best by B's order. In the
+    emulator the provisional pick at contact is P (CTRL 5, frame 1, before the landing point is known); next after
+    P went to RF, and the best is 2B. Applying best-first to every press made B a two-fielder toggle (9 10 9 10),
+    so later presses go next after CTRL, wrapping to the best, and repeated B reaches every candidate.
+  - HOLD is not reset by B while step 2's re-pick is pending (PEND low nibble), because it is counting there.
+  - A switch made while B is held counts as touched for autorun. It tests $0128, not $012A, because the pads
+    phase can come a frame after the press. Step 2's SCORE holds walks cut short by a bound ($FD), which are not real times. So the B order
   is worked out apart and SCORE is left alone. With step 2 on the ground, the new CTRL's intercept walk runs at once
   (TGT = his point), and the rest of that frame's UPDATE is skipped unless a change came the same frame.
 - **While MANUAL bit 0 is set**, no automatic switch happens:
