@@ -567,7 +567,7 @@ test('step 2: cost of the round robin and of a full re-pick', () => {
   expect(Math.max(...rr)).toBeLessThan(6600) // (6500 before padwatch / lock)
   expect(mean(rr)).toBeLessThan(4200) // (was 4000; the loose-ball checks add about 100)
   // the last re-pick frame may also work out the new CTRL's point (7500 before the loose-ball checks)
-  expect(Math.max(...full)).toBeLessThan(7700)
+  expect(Math.max(...full)).toBeLessThan(8100)
 })
 
 test('step 2: round robin evaluates one candidate a frame and keeps the pick without a change', () => {
@@ -698,14 +698,37 @@ test('step 1: grounder through the SS-3B hole is SS from the first frame (not P,
 })
 
 test('step 1: grounder toward 2B is 2B, one up the middle-left is SS, a slow roller is still P or C', () => {
-  expect(firstPick({ u: 99, h: 384, du: 1.5, dh: 0.6 }).seq.at(-1)).toBe(8)
-  expect(firstPick({ u: 99, h: 384, du: 1.0, dh: -0.3 }).seq.at(-1)).toBe(10)
+  expect(firstPick({ u: 99, h: 384, du: 1.5, dh: 1.0 }).seq.at(-1)).toBe(8) // passes P 17 H off, out of his reach
+  expect(firstPick({ u: 99, h: 384, du: 1.0, dh: -0.8 }).seq.at(-1)).toBe(10) // passes P 20 H off at 25 frames: SS
+  expect(firstPick({ u: 99, h: 384, du: 1.0, dh: -0.3 }).seq.at(-1)).toBe(5) // 8 H off: P fields it
   expect([5, 6]).toContain(firstPick({ u: 99, h: 384, du: 0.3, dh: 0.1 }).seq.at(-1))
 })
 
-test('step 1: the computer still steers to the ball itself on the ground (the crossing point only picks)', () => {
+test('step 1: the computer steers CTRL at the crossing point when it is nearer to him than the ball', () => {
   const { w } = firstPick({ u: 99, h: 384, du: 1.2, dh: -1.0 }, false)
-  expect([w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]).toEqual([99, 384])
+  expect([w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]).toEqual([180, 312])
+  expect(w.padFor('SS', 0)).toBe(0x06) // SS (196, 338): down and left, toward (174, 312), not at the ball near home
+})
+
+test('step 1: a comebacker that will reach the pitcher is his, not the fielder behind him (aim stops at P)', () => {
+  // P at (124, 384); the ball meets his U 16 frames on, 5 H off: in his reach. Unpatched, P fields these.
+  const r = firstPick({ u: 99, h: 384, du: 1.6, dh: 0.3 })
+  expect(r.seq.at(-1)).toBe(5)
+  // A ball that goes by him wider (about 21 H) is left to the infielder behind.
+  expect(firstPick({ u: 99, h: 384, du: 1.6, dh: 1.3 }).seq.at(-1)).toBe(8)
+})
+
+test('step 1: a grounder to 1B\'s right: 1B is steered to where the ball crosses his depth, not down at the ball', () => {
+  const w = world({ human: false, ball: { state: 3, u: 104, h: 394, du: 1.1, dh: 1.8, z: 2 }, fielders: { '1B': { state: 3, at: [159, 478] }, '2B': { state: 3 }, RF: { state: 3 }, P: { state: 3, at: [137, 384] } } })
+  w.contact(); w.nextFrame(); w.padFor('1B')
+  expect(w.ctrl()).toBe(7)
+  const t = [w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]
+  expect(t[0]).toBe(159)
+  expect(t[1]).toBeGreaterThanOrEqual(484) // the line at U 159 is at H 484; the 8-frame step can carry it up to 14 H on
+  expect(t[1]).toBeLessThanOrEqual(498)
+  w.nextFrame()
+  expect(w.padFor('1B', 0) & 0x04).toBe(0x04) // down a little (to 6 U below the point), never up
+  expect(w.padFor('1B', 0) & 0x02).toBe(0) // and not left toward the ball
 })
 
 test('step 1: no hysteresis in the first 12 frames after contact, then the usual 20 frames', () => {
@@ -1003,4 +1026,67 @@ test('lock does not touch the window after contact: steering there still lets th
   w.mem[0x0452] = 330 & 255; w.mem[0x0453] = 330 >> 8; w.mem[0x0454] = 380 & 255; w.mem[0x0455] = 380 >> 8
   w.mem[0x012a] = 0; w.nextFrame(); w.padFor('SS', 1)
   expect(w.ctrl()).toBe(12)
+})
+
+// Step 2 with autorun: the human CTRL running on his own gets step 2's intercept point, as a computer CTRL does.
+const SHIP = (id) => ['assist-lead', 'assist-autorun', 'assist-lock'].includes(id) // the shipping config: FEATURES 25
+const LEADRUN = (id) => ['assist-lead', 'assist-autorun'].includes(id)
+
+test('step 2 + autorun: the autorunning human CTRL is steered at his intercept point, not at the ball', () => {
+  const w = world({ on: LEADRUN, ball: { state: 5, u: 99, h: 384, du: 1.2, dh: -1.0 }, fielders: ALLC(...INF) })
+  w.contact(); repick(w, 'SS')
+  expect(w.ctrl()).toBe(10)
+  expect([w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]).toEqual([185, 312])
+  w.nextFrame(); w.nextFrame()
+  expect(w.padFor('SS', 0)).toBe(0x06) // down and left toward (185, 312) with no pad; at the ball would be down only
+})
+
+test('step 1 + autorun: the autorunning human CTRL is steered at the crossing point too', () => {
+  const w = world({ on: AUTORUN, ball: { state: 3, u: 99, h: 384, du: 1.2, dh: -1.0 }, fielders: ALLC(...S1) })
+  w.contact(); w.nextFrame(); w.padFor('SS', 0); w.nextFrame()
+  expect(w.ctrl()).toBe(10)
+  expect(w.padFor('SS', 0)).toBe(0x06)
+})
+
+test('shipping config (FEATURES 25): a stick held through contact autoruns to the intercept point; a touch takes over', () => {
+  expect(assist.build(SHIP)[3].bytes).toEqual([25])
+  const w = world({ on: SHIP, ball: { state: 5, u: 99, h: 384, du: 1.2, dh: -1.0 }, fielders: ALLC(...INF) })
+  w.mem[0x012a] = 0
+  w.contact()
+  let n = 0 // down held from before contact, never newly pressed; until the contact re-pick is done
+  do { w.nextFrame(); w.padFor('SS', 0x04); n++ } while (w.mem[0x06f7] !== 0 && n < 12)
+  w.nextFrame(); w.padFor('SS', 0x04)
+  expect(w.ctrl()).toBe(10)
+  w.nextFrame()
+  expect(w.padFor('SS', 0x04)).toBe(0x06) // autorun: down-left to the intercept point, not the held down
+  expect(w.mem[0x06ea] & 0x38).toBe(0) // a held stick autorun ignores does not lock
+  w.nextFrame(); w.mem[0x012a] = 0x01; w.padFor('SS', 0x05) // presses right: a touch
+  w.mem[0x012a] = 0; w.nextFrame()
+  expect(w.padFor('SS', 0x05)).toBe(0x05) // he follows the pad now
+  expect(w.mem[0x06ea] & 0x38).not.toBe(0) // and steering locks
+})
+
+// Lock with step 2: SS picked on a ball at rest, then the ball moved toward 2B (a change: re-pick with the margin).
+function lockCase2(h, steerFrames, on) {
+  const w = world({ on, ball: { state: 5, u: 196, h: 340 }, fielders: { SS: { state: 3 }, '2B': { state: 3 } } })
+  w.contact(); repick(w, 'SS'); pastWindow(w, 'SS')
+  expect(w.ctrl()).toBe(10)
+  w.mem[0x0454] = h & 255; w.mem[0x0455] = h >> 8
+  const c = []
+  for (let i = 1; i <= 40; i++) {
+    const pad = i <= steerFrames ? 0x01 : 0
+    w.mem[0x012a] = i === 1 ? pad : 0
+    w.nextFrame(); w.padFor('SS', pad); c.push(w.ctrl())
+  }
+  return c
+}
+
+test('shipping config: lock keeps control on a gap that switches without it, and lets go after release', () => {
+  let h = 360
+  while (h < 470 && !lockCase2(h, 40, LEADRUN).includes(8)) h += 2 // the smallest move that switches unlocked
+  expect(h).toBeLessThan(470)
+  expect(lockCase2(h, 40, SHIP).every((x) => x === 10)).toBe(true) // steering the whole time: kept
+  const rel = lockCase2(h, 20, SHIP) // released after 20 frames: the normal rules switch soon after
+  expect(rel.slice(0, 20).every((x) => x === 10)).toBe(true)
+  expect(rel.slice(20)).toContain(8)
 })

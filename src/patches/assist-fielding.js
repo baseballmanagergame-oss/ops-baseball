@@ -90,6 +90,12 @@ D      = $06D2        ; 3: 8-frame height step (8 x dZ - 112)
 Z      = $06D5        ; 3: simulated height, 1/256 px, signed
 MA     = $06D8        ; 3: multiplicand (absolute)
 P      = $06DB        ; 3: product
+AEU    = $06C7        ; aim's stop list: 2 entries of 3 bytes (U, H lo, H hi), during aim only (DU..BITH)
+AEH    = $06C8
+AOLD   = $06DB        ; aim: SU before the step (BEST, written by pickat after aim)
+ATMP   = $06DD        ; aim: temporary (PK, pads phase only)
+ATHR   = $06D0        ; aim: reach for the stop list (W: land is done by then)
+AS1    = $06D0        ; s1tgt: CTRL's score to aim's point; $06D1-$06D4: the point (after land and pickat)
 CHG    = $06DE        ; 1 = ball state or velocity signs changed this frame
 FLAGS  = $06DF        ; bit 0: CTRL was seen as a candidate (pick); bit 7: sign (mul); in the pads phase
                       ; bit 7: the backup point is made this frame
@@ -346,6 +352,49 @@ locked:  LDA FEATURES
          LDA MANUAL
          AND #$38
 lk_r:    RTS
+
+; s1tgt (step 1, end of UPDATE): on the ground, steer CTRL at aim's point (where the ball's line reaches the
+; infielders' depth, or the fielder it meets first) when that is nearer to him than the ball, else at the ball: TGT.
+s1tgt:   LDA AIRF
+         BNE s1t_r
+         LDA CTRL
+         BEQ s1t_r
+         LDX #3                ; aim's point is TGT (not carried): nothing to do
+s1t_eq:   LDA SU,X
+         CMP TGTU,X
+         BNE s1t_go
+         DEX
+         BPL s1t_eq
+s1t_r:    RTS
+s1t_go:   LDA CTRL
+         STA CUR
+         SEC
+         SBC #5
+         ASL A
+         TAX
+         LDA FPTRS,X
+         STA PTR
+         LDA FPTRS+1,X
+         STA PTR+1
+         JSR score1
+         STA AS1
+         LDX #3
+s1t_sv:   LDA SU,X              ; aim's point aside; SU/SH = the ball (TGT)
+         STA AS1+1,X
+         LDA TGTU,X
+         STA SU,X
+         DEX
+         BPL s1t_sv
+         JSR score1
+         CMP AS1
+         BCC s1t_r
+         BEQ s1t_r              ; the ball is as near: keep it
+         LDX #3
+s1t_cp:   LDA AS1+1,X
+         STA TGTU,X
+         DEX
+         BPL s1t_cp
+         RTS
 
 ; human: A = the fielding side's controller type, Z set when it is a human pad. Changes X.
 human:   LDX SIDE
@@ -613,7 +662,7 @@ up_hy:   LDA FLAGS
          BNE up_mg             ; ball state or direction changed: no HOLD wait, but the margin still applies
          LDA HOLD
          CMP #20
-         BCC up_done
+         BCC s1_end
 up_mg:   JSR human
          BEQ up_mh
          LDA #12               ; computer side margin
@@ -625,15 +674,15 @@ up_mh:   JSR locked
 up_m20:  LDA #20               ; human side margin
 up_mm:   CLC
          ADC BESTS
-         BCS up_done
+         BCS s1_end
          LDX CTRL
          CMP SCORE-5,X
-         BCS up_done           ; best + margin >= score(CTRL): keep him
+         BCS s1_end           ; best + margin >= score(CTRL): keep him
 up_sw:   LDA BEST
          STA CTRL
          LDA #0
          STA HOLD
-         BEQ up_done
+s1_end:  JMP s1tgt
 up_off:  LDA #0                ; ball held, thrown, ...: nobody is controlled
          STA CTRL
 up_done: RTS
@@ -1051,7 +1100,7 @@ am_lo:   BIT MANUAL
          CMP #$9D
          BCS mu_ret            ; rising at 0.61 or more: it will go above the catch window
 am_dn:   LDA VU+1
-         BMI am_r
+         BMI mu_ret
          STA T                 ; T = 8 x dU, T+1 = 8 x dH, whole px: the high bytes after 3 left shifts (signed for
          LDA VH+1              ; dH; real speeds are far below the 32 px a frame that would overflow)
          STA T+1
@@ -1065,13 +1114,25 @@ am_x8:   ASL A
          ROL T+1
          DEX
          BNE am_x8
+         LDA #5                ; the fielders the ball may meet first: P, and 1B or 3B on its side (dH sign)
+         LDX #0
+         JSR aent
+         LDA #7
+         LDY T+1
+         BPL am_e2
+         LDA #9
+am_e2:   LDX #3
+         JSR aent
          LDA #16
          STA T+2
+         BNE am_lp
+am_q:    RTS
 am_lp:   LDA SU+1
-         BNE am_r
+         BNE am_q
          LDA SU
          CMP #180
-         BCS am_r
+         BCS am_q
+         STA AOLD
          ADC T                 ; (carry clear)
          STA SU
          BCC am_h
@@ -1094,9 +1155,92 @@ am_hn:   CLC
          BCC am_nx
 am_h0:   STA SH
          BEQ am_r
-am_nx:   DEC T+2
+am_nx:   LDX #0                ; a candidate the line has just reached: stop at his U (aim returns from across)
+         JSR across
+         LDX #3
+         JSR across
+         DEC T+2
          BNE am_lp
 am_r:    RTS
+; aent: entry X (0 or 3) of aim's stop list = fielder code A: his U (0 = none) and H, if he is a candidate (state 2/3)
+; with U < 256 and U above the ball's. Uses PTR (pickat sets it again).
+aent:    STX AOLD
+         SEC
+         SBC #5
+         ASL A
+         TAY
+         LDA FPTRS,Y
+         STA PTR
+         LDA FPTRS+1,Y
+         STA PTR+1
+         LDX AOLD
+         LDA #0
+         STA AEU,X
+         LDY #1
+         LDA (PTR),Y
+         AND #$FE
+         CMP #2
+         BNE ae_r
+         LDY #3
+         LDA (PTR),Y
+         BNE ae_r
+         DEY
+         LDA (PTR),Y
+         CMP SU
+         BCC ae_r
+         BEQ ae_r
+         STA AEU,X
+         LDY #4
+         LDA (PTR),Y
+         STA AEH,X
+         INY
+         LDA (PTR),Y
+         STA AEH+1,X
+ae_r:    RTS
+; across: entry X of the stop list. If this step took the line from below his U (AOLD) to it or past it, with the line
+; within his reach (6 H + 4 H per step before this one: 0.5 H a frame), SU/SH = his U and the line's H here, and aim returns (two return addresses dropped).
+across:  LDA AEU,X
+         BEQ ac_r
+         CMP AOLD
+         BCC ac_r
+         BEQ ac_r
+         LDY SU+1
+         BNE ac_h
+         CMP SU
+         BEQ ac_h
+         BCS ac_r              ; not reached yet
+ac_h:    LDA T+2               ; reach: the pickup box (6 H) + 4 H per whole 8-frame step before this one (k = 17 - T+2)
+         ASL A
+         ASL A
+         STA ATMP
+         LDA #70
+         SEC
+         SBC ATMP
+         STA ATHR
+         SEC
+         LDA SH
+         SBC AEH,X
+         STA ATMP
+         LDA SH+1
+         SBC AEH+1,X
+         BEQ ac_p
+         CMP #$FF
+         BNE ac_r
+         LDA #0                ; the line is left of him: the distance is -diff
+         SEC
+         SBC ATMP
+         STA ATMP
+ac_p:    LDA ATMP
+         CMP ATHR
+         BEQ ac_hit
+         BCS ac_r
+ac_hit:  LDA AEU,X
+         STA SU
+         LDA #0
+         STA SU+1
+         PLA
+         PLA
+ac_r:    RTS
 
 ; pickat: score every chaser (state 2 or 3, code 5..13) against SU/SH (from aim). Out: BEST / BESTS (BEST = 0 if
 ; none), SCORE[code - 5] (255 for non-candidates), FLAGS bit 0 = CTRL is a candidate. Leaves ($36) on the last fielder.
