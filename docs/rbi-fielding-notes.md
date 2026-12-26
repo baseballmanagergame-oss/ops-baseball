@@ -1447,3 +1447,60 @@ Emulator check (1P, FEATURES 27, snapshots before contact, B held for 4 frames 2
   432) to (211, 385); P from (139, 383) to (171, 383)).
 - **70 ms lag check** (assist, lead, switch, autorun, lock): 8, 8, 1, 8, 2, 1 = 28 (shipping config 30, unpatched
   game 34).
+
+## Assisted fielding, step 4: covering open bases
+
+### Audit: who reads a fielder's state (`+1`)
+
+Method: a linear sweep of every bank, looking for indirect reads with Y = 1 and indexed or absolute reads of the
+record `+1` bytes. It also listed every read of the fielder pointers `$6E-$7F` and of the job bytes `$0092-$0097`.
+Each hit was then read in context. Findings:
+
+- **Bank 6 and bank 7 never read the fielder pointers.** Their `($36)`, `+1` reads are each object's own handler
+  reading its own state: the fielder state machine (6:`DA8C` dispatch), the direction set-up (6:`DBD0`, own state at
+  least 8 = covering), and the catch (6:`DDCA`, saves own state into `+D` for after the animation). The other pointer
+  reads (`$62` holder, `$64` ball, `$66-$6C` batter and runners, `$23`/`$38`/`$2B` sprite tables) are not fielders.
+  The runner code works from `$0184` (the base being thrown to), the holder and the ball, not from fielder states.
+- **Bank 1 (computer player):**
+  - The fielding AI's candidate loop (1:`A80F`-`A871` into 1:`A966`) keeps only fielders in state 3. A chaser turned
+    into a cover state simply drops out, exactly like the fielders the game itself sends to cover at contact.
+  - 1:`A150`, `A1E9`, `A205`, `A487` and `A496` read only the pitcher's state (`($6E)`). They sit in the batting and
+    pitching AI (entries 1:`A003` / `A009`, called from the pre-pitch handler 7:`F926`). The in-play handler
+    7:`FAA5` calls the runner AI (1:`A00F`) and the fielding AI (1:`A015`) instead.
+  - The runner AI (1:`A4CA` on) reads runner records, the ball, the holder and `$0184`, never fielders.
+- **Bank 5 (pitching)** reads the pitcher's state only (`($6E)`, 5:`99BE`/`99C8`).
+- **Job bytes `$0092-$0097`** are written by 7:`EA33` and read only by the job hand-out 6:`DA4F`.
+- **Cover states.**
+  - State 8/A/C/E aims at the base, then becomes 9/B/D/F (run there and wait).
+  - When he gets there with `+E` set, he becomes "has the ball" (state 4, `+C` = $14). This is the B-and-direction
+    run of the holder.
+  - Otherwise he waits, using a special catch test (6:`DD33`/`DD05`) when his base is the throw's target
+    (6:`DFC1`, X = base 5-8 against `$0184`), or the normal one (6:`DD78`).
+  - `+E` is set when a fielder takes the ball (6:`DE85`) and cleared at reset (6:`D979`) and after the throw
+    (6:`DEC5`). A chaser who never had the ball has `+E` = 0.
+- **Verdict: no reader breaks.** Converting a chaser mid-play writes the same two bytes the game writes at contact
+  (6:`DA43`: `+1` = 8/A/C/E, `+C` = 0). The only new hazard found is `+E`: a fielder with `+E` set would "arrive with
+  the ball". So a fielder is converted only with `+E` = 0.
+- Special plays: 7:`EA33` uses its 7th row when `$BA`, `$BB` or `$011A` is non-zero. No conversion then.
+
+### What step 4 does (FEATURES bit 2, `assist-cover`, "Infielders cover open bases", on by default: 31)
+
+- **COMMIT** (every frame of a play), when any of these holds:
+  - the ball is loose, CTRL is set, and HOLD >= 20 or the ball's U > 220;
+  - the ball is held or thrown (ball class 1).
+- The second case is an addition to the plan: a grounder is often picked up before HOLD reaches 20. In step 1 HOLD
+  only starts counting when the 12-frame window closes, so the earliest COMMIT on an infield ball is about frame 32,
+  and the bases are needed for the throw that follows.
+- **Pass, in order C, 1B, 2B, 3B, SS, P.** A non-CTRL chaser (state 2/3, `+E` = 0) whose base has nobody in its two
+  cover states gets the "start covering" state.
+  - Bases: C home, 1B first, 2B and SS second, 3B third.
+  - P covers first only. He comes last, so 1B takes first whenever he can. When 1B is fielding a ball to the right
+    side and first is open, P covers it: the owner's note.
+  - A fielder in a cover state is never changed, and CTRL is never converted.
+- **Computer side, ball loose:** the second chaser (SEC2, step 2) is left chasing. The grounder study showed he
+  turns hits into outs. He covers once the ball is held.
+- **Costs:**
+  - 25 cycles a frame with bit 2 off.
+  - With it on, one pass over six fielders. A base check reads nine states, only for an eligible chaser.
+  - The 45-frame test play's worst frame went from 8,797 to 8,821 cycles.
+- **Code:** ends $B792, 109 bytes below the $B7FF limit.

@@ -564,7 +564,7 @@ test('step 2: cost of the round robin and of a full re-pick', () => {
   const mean = (a) => Math.round(a.reduce((x, y) => x + y) / a.length)
   console.log(`step 2 cycles: round robin max ${Math.max(...rr)} mean ${mean(rr)}; full re-pick ${full.join(" ")}; fly landing frame ${land}`)
   // (These first calls now also run the pads phase for every chaser, which the chasers' own calls used to do.)
-  expect(Math.max(...rr)).toBeLessThan(6600) // (6500 before padwatch / lock)
+  expect(Math.max(...rr)).toBeLessThan(6650) // (6500 before padwatch / lock; 6600 before step 4's call, about 25 with bit 2 off)
   expect(mean(rr)).toBeLessThan(4300) // (was 4000; the loose-ball checks add about 100)
   // the last re-pick frame may also work out the new CTRL's point (7500 before the loose-ball checks)
   expect(Math.max(...full)).toBeLessThan(8100)
@@ -1287,4 +1287,123 @@ test('step 3, step 2: B does not reset HOLD while the re-pick is pending', () =>
   w.mem[0x06e1] = 7
   w.nextFrame(); w.mem[0x012a] = 0x40; w.padFor('SS'); w.mem[0x012a] = 0
   expect(w.mem[0x06f7] & 0x0f ? w.mem[0x06e1] : 7).not.toBe(0)
+})
+
+// ---- Step 4 (FEATURES bit 2): infielders cover open bases ----
+const COVER = (id) => id === 'assist-cover'
+const ALL6 = (id) => ['assist-switch', 'assist-lead', 'assist-autorun', 'assist-lock', 'assist-cover'].includes(id) // 31
+const recAt = (pos) => 0x0470 + Object.keys(CODES).indexOf(pos) * 0x10
+const stateOf = (w, pos) => w.mem[recAt(pos) + 1]
+// A grounder sitting near 2B (he is CTRL); 1B covers first, 3B third, C home (the game's jobs); SS and P chase.
+function coverCase({ on = COVER, human = true, ball = { state: 5, u: 186, h: 424 }, fielders = {} } = {}) {
+  const base = { P: { state: 3 }, C: { state: 0x0f }, '1B': { state: 9 }, '2B': { state: 3 }, '3B': { state: 0x0d }, SS: { state: 3 }, LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 } }
+  const w = world({ human, on, ball, fielders: { ...base, ...fielders } })
+  w.contact()
+  w.run = (n, who = '2B') => { for (let i = 0; i < n; i++) { w.nextFrame(); w.padFor(who) } }
+  return w
+}
+
+test('step 4: with 2B as CTRL and SS chasing, after COMMIT (HOLD 20) SS covers second (state $0A, +C cleared)', () => {
+  const w = coverCase()
+  w.mem[recAt('SS') + 0x0c] = 0x55 // SS's +C: the game's DA43 clears it with the job; so do we
+  w.run(30)
+  expect(w.ctrl()).toBe(8)
+  expect(w.mem[0x06e1]).toBeLessThan(20)
+  expect(stateOf(w, 'SS')).toBe(3) // not before HOLD 20 on an infield ball (HOLD counts from the end of the window)
+  w.run(5)
+  expect(stateOf(w, 'SS')).toBe(0x0a)
+  expect(w.mem[recAt('SS') + 0x0c]).toBe(0)
+  expect(stateOf(w, 'P')).toBe(3) // first is covered by 1B: P is left alone
+  expect(stateOf(w, '2B')).toBe(3) // never CTRL
+})
+
+test('step 4: a base already covered is not covered twice; cover states are never changed', () => {
+  const w = coverCase({ fielders: { '1B': { state: 3 }, P: { state: 3 }, SS: { state: 0x0b } } }) // 1B chasing, SS at second
+  w.run(40)
+  expect(stateOf(w, '1B')).toBe(8) // first was open: 1B (before P) takes it
+  expect(stateOf(w, 'P')).toBe(3)
+  expect(stateOf(w, 'SS')).toBe(0x0b)
+  expect(stateOf(w, '3B')).toBe(0x0d)
+  expect(stateOf(w, 'C')).toBe(0x0f)
+})
+
+test('step 4: with 1B as CTRL on a ball to the right side, the pitcher covers first; P never covers another base', () => {
+  const w = coverCase({ ball: { state: 5, u: 160, h: 462 }, fielders: { '1B': { state: 3 }, '2B': { state: 0x0b }, SS: { state: 3 }, '3B': { state: 3 }, C: { state: 3 } } })
+  w.run(40, '1B')
+  expect(w.ctrl()).toBe(7)
+  expect(stateOf(w, 'P')).toBe(8)
+  expect(stateOf(w, '1B')).toBe(3)
+  expect(stateOf(w, '3B')).toBe(0x0c)
+  expect(stateOf(w, 'C')).toBe(0x0e)
+  expect(stateOf(w, 'SS')).toBe(3) // second covered by 2B
+})
+
+test('step 4: the pitcher is not converted while 1B can take first, nor to any other base', () => {
+  const w = coverCase({ fielders: { '1B': { state: 0x0f }, C: { state: 0x0f }, '3B': { state: 0x0d }, SS: { state: 0x0b } } }) // first open, 1B elsewhere
+  w.run(40)
+  expect(stateOf(w, 'P')).toBe(8) // first open and nobody else to take it
+  const w2 = coverCase({ fielders: { '1B': { state: 9 }, SS: { state: 0x0b }, '3B': { state: 3 }, C: { state: 3 } } })
+  w2.run(40)
+  expect(stateOf(w2, 'P')).toBe(3) // third and home open: P never goes there
+  expect(stateOf(w2, '3B')).toBe(0x0c)
+  expect(stateOf(w2, 'C')).toBe(0x0e)
+})
+
+test('step 4: nothing is converted when bit 2 is clear, on special plays, or for a fielder whose +E is set', () => {
+  const w = coverCase({ on: SW })
+  w.run(40)
+  expect(stateOf(w, 'SS')).toBe(3)
+  for (const [a, v] of [[0xba, 1], [0xbb, 1], [0x011a, 1]]) { // (the game sets them before contact)
+    const s = coverCase()
+    s.mem[a] = v
+    s.run(40)
+    expect(stateOf(s, 'SS'), `special ${a.toString(16)}`).toBe(3)
+  }
+  const e = coverCase()
+  e.mem[recAt('SS') + 0x0e] = 1
+  e.run(40)
+  expect(stateOf(e, 'SS')).toBe(3)
+})
+
+test('step 4: past the infield (ball U > 220) the open base is covered at once, without the HOLD wait', () => {
+  const w = coverCase({ ball: { state: 5, u: 240, h: 430 }, fielders: { CF: { state: 3, at: [250, 420] } } })
+  w.run(3, 'CF')
+  expect(w.ctrl()).toBe(12)
+  expect(stateOf(w, '2B')).toBe(0x0a) // 2B (before SS in the order) is a chaser too, so he takes second
+  expect(stateOf(w, 'SS')).toBe(3)
+})
+
+test('step 4: when the ball is picked up before COMMIT, the open bases are covered then', () => {
+  const w = coverCase()
+  w.run(5)
+  expect(stateOf(w, 'SS')).toBe(3)
+  w.mem[0x0451] = 9 // held
+  w.mem[recAt('2B') + 1] = 4 // 2B has it
+  w.run(1, 'P')
+  expect(stateOf(w, 'SS')).toBe(0x0a)
+})
+
+test('step 4, computer side: the second chaser (SEC2) is left chasing while the ball is loose', () => {
+  const w = world({ human: false, on: (id) => ['assist-lead', 'assist-cover'].includes(id), ball: { state: 5, u: 99, h: 384, du: 1.2, dh: -1.0 }, fielders: { P: { state: 1 }, C: { state: 0x0f }, '1B': { state: 9 }, '2B': { state: 0x0b }, '3B': { state: 3 }, SS: { state: 3 }, LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 } } })
+  w.contact()
+  for (let i = 0; i < 45; i++) { w.nextFrame(); w.padFor('SS') }
+  expect(w.ctrl()).toBe(10)
+  expect(w.mem[0x06e1]).toBeGreaterThanOrEqual(20) // past COMMIT
+  expect(w.mem[0x06be]).toBe(9) // 3B is the second chaser
+  expect(stateOf(w, '3B')).toBe(3)
+  w.mem[0x0451] = 9; w.mem[recAt('SS') + 1] = 4 // SS has it: now 3B covers third
+  w.nextFrame(); w.padFor('LF')
+  expect(stateOf(w, '3B')).toBe(0x0c)
+})
+
+test('step 4: cost of the cover pass (shipping 31 against 27, same play)', () => {
+  const costs = {}
+  for (const [name, on] of [['27', ALL5], ['31', ALL6]]) {
+    const w = coverCase({ on, fielders: { '1B': { state: 3 }, '3B': { state: 3 }, C: { state: 3 } } })
+    let max = 0
+    for (let i = 0; i < 45; i++) { w.nextFrame(); w.padFor('2B'); max = Math.max(max, w.cycles) }
+    costs[name] = max
+  }
+  console.log('step 4 frame cycles, max over 45 frames (27, 31):', costs['27'], costs['31'])
+  expect(costs['31'] - costs['27']).toBeLessThan(1500)
 })

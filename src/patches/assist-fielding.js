@@ -600,6 +600,116 @@ bp_e2:   LDA PEND
 bp_e0:   CLC
          RTS
 
+; =====================================================================================================
+; COVER (step 4, FEATURES bit 2): infielders cover open bases. Once the pick has settled (CTRL set and HOLD >= 20, or
+; the ball past the infield, U > 220), or as soon as the ball is held or thrown, each non-CTRL chaser of C, 1B, 2B, 3B,
+; SS and then P (in that order) whose base has nobody in its two cover states (8/9 first, A/B second, C/D third, E/F
+; home) is given the game's own "start covering" state, as the job hand-out at contact does (6:DA43: +1 = 8/A/C/E,
+; +C = 0). Bases: C home, 1B first, 2B and SS second, 3B third; P first only (on a ball to the right side 1B is
+; fielding it and P covers first; P is last, so 1B takes first whenever he can). Never: CTRL, a fielder in any other
+; state (cover states included), one whose +E is set (in a cover state that means "has the ball"), the computer's
+; second chaser (SEC2) while the ball is loose, or special plays ($BA, $BB, $011A: bunt rows). See the notes,
+; "Step 4: covering open bases". In: A = bclass. Uses PTR (UPDATE restores it), X, Y.
+SPBA   = $BA
+SPBB   = $BB
+SP11A  = $011A
+CVB    = $06D2        ; (D) bclass, during cover only
+CVK    = $06D3        ; (D+1) index into cvord
+CVS    = $06D4        ; (D+2) the cover state being looked for
+cv_r:    RTS
+cover:   TAX
+         LDA FEATURES
+         AND #4
+         BEQ cv_r
+         LDA SPBA
+         ORA SPBB
+         ORA SP11A
+         BNE cv_r
+         CPX #1
+         BEQ cv_go             ; held or thrown
+         BCS cv_r              ; any other ball state
+         LDA CTRL
+         BEQ cv_r
+         LDA HOLD
+         CMP #20
+         BCS cv_go
+         LDA BU+1
+         BNE cv_go
+         LDA BU
+         CMP #221
+         BCC cv_r
+cv_go:   STX CVB
+         LDX #5
+cv_lp:   STX CVK
+         LDA cvord,X
+         CMP CTRL
+         BEQ cv_nx
+         LDY CVB
+         BNE cv_s2
+         CMP SEC2
+         BEQ cv_nx
+cv_s2:   JSR cvptr
+         LDY #0
+         LDA cvord,X
+         CMP (PTR),Y
+         BNE cv_nx
+         INY
+         LDA (PTR),Y
+         AND #$FE
+         CMP #2
+         BNE cv_nx             ; not chasing
+         LDY #$0E
+         LDA (PTR),Y
+         BNE cv_nx
+         LDA cvst,X
+         STA CVS
+         JSR covered
+         BNE cv_nx
+         LDX CVK
+         LDA cvord,X
+         JSR cvptr
+         LDY #1
+         LDA CVS
+         STA (PTR),Y
+         LDY #$0C
+         LDA #0
+         STA (PTR),Y
+cv_nx:   LDX CVK
+         DEX
+         BMI cv_x
+         JMP cv_lp
+cv_x:    RTS
+; cvptr: PTR = the record of code A. Changes A, Y.
+cvptr:   SEC
+         SBC #5
+         ASL A
+         TAY
+         LDA FPTRS,Y
+         STA PTR
+         LDA FPTRS+1,Y
+         STA PTR+1
+         RTS
+; covered: Z clear when some fielder's state is CVS or CVS + 1. Changes A, X, Y, PTR.
+covered: LDX #16
+cd_lp:   LDA FPTRS,X
+         STA PTR
+         LDA FPTRS+1,X
+         STA PTR+1
+         LDY #1
+         LDA (PTR),Y
+         AND #$FE
+         CMP CVS
+         BEQ cd_y
+         DEX
+         DEX
+         BPL cd_lp
+         LDA #0
+         RTS
+cd_y:    LDA #1
+         RTS
+cvord:   .byte 5, 10, 9, 8, 7, 6          ; P, SS, 3B, 2B, 1B, C (read from the end: C first, P last)
+cvst:    .byte 8, $0A, $0C, $0A, 8, $0E  ; their bases' "start covering" states
+
 ; human: A = the fielding side's controller type, Z set when it is a human pad. Changes X.
 human:   LDX SIDE
          BNE hu_1
@@ -833,6 +943,9 @@ up_same: STX CHG
          LDA BST
          STA LASTBS
          JSR bclass            ; a loose ball only
+         PHA
+         JSR cover             ; step 4: open bases
+         PLA
          BEQ up_gr
 up_o:    JMP up_off
 up_gr:   JSR grace
