@@ -78,6 +78,11 @@ encodings, value ranges seen). Values that cannot be confirmed are left at the t
 
 Roster editing, saved stats and seasons, online play.
 
+- **View player ratings** (owner request, 2026-12-26): a screen in our app (outside the game) listing each
+  team's 16 players with their ratings: batting (average, home runs, contact, power, speed), pitching
+  (speeds, curve, stamina, drop) and our defensive ratings (fielding speed, arm, error chance, out-of-position
+  flag), shown on a simple scale. Reachable from the team picker and the menu. Built from our own data files,
+  not read from the ROM.
 - **Switch hitters** (owner request, 2026-12-26): R.B.I. stores one fixed batting hand per player. Real
   switch hitters (BaseballSim's bats = B) should bat from the side opposite the pitcher's throwing hand,
   re-chosen whenever the pitcher changes. Needs research into where the game reads the batting hand at the
