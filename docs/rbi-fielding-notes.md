@@ -1419,3 +1419,16 @@ is now 27 (lead + switch + autorun + lock).
   and moving the simulation would leave the first frame without a TGT. The contact frame costs about 10,700 cycles
   (15,400 with drag), inside the frame, and the 70 ms check shows no lag from it.
 - **Cost.** A B frame costs about 11,200 cycles (step 1) or 11,000 (step 2).
+
+Emulator check (1P, FEATURES 27, snapshots before contact, B held for 4 frames 20 frames after contact):
+
+- **B moves control** in all 4 plays tried: P > 2B, 2B > P, 2B > RF, P > SS. MANUAL then reads $3F: bit 0 (the B
+  choice), the "touched" bit and lock.
+- **Hold B for a few frames.** A 1-frame tap from the script was not seen: the input reaches `$012A` two frames after
+  the key goes down. The game's `$0128` also shows B (0x40) while it is held; our pad code masks it to the
+  direction nibble.
+- **Throwing still works:** after the pickup, right + A released the throw 13 frames later in every play.
+- **B-run with the ball still works:** with B + up held, the holder ran toward second with the ball (2B from (214,
+  432) to (211, 385); P from (139, 383) to (171, 383)).
+- **70 ms lag check** (assist, lead, switch, autorun, lock): 8, 8, 1, 8, 2, 1 = 28 (shipping config 30, unpatched
+  game 34).
