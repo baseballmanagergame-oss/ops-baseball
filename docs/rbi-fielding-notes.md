@@ -1338,3 +1338,53 @@ first base caught the ball.
   frame 31 unpatched was taken at 126 (margin 11 frames, unpatched 128). Two balls went the other way (fielded by 3B
   and 1B, hits unpatched). With step 2 ('assist-lead', intercept pick and steering) all three were fielded on time
   (pitcher at 37 and 34, 1B at 62).
+
+## Assisted fielding: assist-lead promoted, step-1 crossing point, very high flies
+
+Owner decisions: 'assist-lead' (step 2, "Aim ahead of the ball") is signed off: in the menu and on by default, so
+the shipping FEATURES byte is 25 (lead + autorun + lock).
+
+- **Autorun with step 2.** A human CTRL running on his own is steered through the same path as a computer CTRL, so
+  with step 2 he gets step 2's TGT, his intercept point. During the contact re-pick (about 10 frames), TGT is the
+  ball, as it is for the computer.
+- **Step 1, comebackers.** aim keeps a stop list: P, and 1B or 3B on the ball's side (sign of dH). Each must be a
+  candidate standing above the ball's U.
+  - aim stops at the first of them whose U the ball's line reaches within his reach: 6 H plus 4 H for each whole
+    8-frame step before that one (0.5 H a frame). The pick point is then his U and the line's H.
+  - So a ball hit back at the pitcher is his. Before this, the pick point was carried on to U 180, and SS or 2B got it.
+- **Step 1, steering on the ground.** At the end of UPDATE, CTRL is steered at aim's point instead of the ball when
+  that point scores nearer to him. This applies to a computer CTRL and to a human one running on his own.
+  - A grounder to 1B's right: he now goes to where it crosses his depth. Before, he walked down at the ball while it
+    rolled past him.
+  - The point is the 8-frame step's, so it can run up to one step (about 14 H) along the line past his crossing.
+- **Very high flies (step 2).** A fresh landing 240-255 frames ahead gave T0 >= 240. The "came down a frame or two
+  late" rule turned that into 0, so for those frames every reach collapsed to 8 px.
+  - Seen as 3B > P > 3B > LF on a pop-up about 400 frames long, at the point where its capped landing point became
+    exact.
+  - LANDF is now at most 239 frames ahead. The flip is gone in the replay.
+- **Cost.** Full re-pick max about 7,950 cycles (test limit raised from 7,700 to 8,100); first update 10,682.
+
+Results (shipping config, throws and runners on, the snapshot replays described above):
+
+| | R 15 | R 45 |
+|---|---|---|
+| Picked up / 26, median frames | 23, 126 | 23, 125 |
+| Caught before a bounce | 8 | 10 |
+| Control switches on outfield balls (all / without the pickup-frame blip) | 23 / 16 | 20 / 15 |
+
+- Earlier builds at R 15: assist 168 frames, 5 catches; assist + autorun + lock 134, 6; unpatched 139, 6.
+- Real flips left on the human side, from the R 15 replays:
+  - one in the contact window (8 > 5 > 8 within 18 frames);
+  - one after an error by LF, where a human side switches away from the stumbler at once by design.
+  - The "pickup-frame blip": on the frame the picker takes the ball he stops being a candidate, so CTRL moves to
+    someone else for 1-2 frames.
+- Computer-side grounders (28 WATCH snapshots), infield-fielded:
+  - unpatched 8; step 1 before the fix 8 (three regressions); step 1 now 11; shipping config 9;
+  - the three problem cases all fielded on time (pitcher at 37 and 34, 1B at 62).
+  - Step 1 still lets one comebacker pass P: SS fields it at 102 (out by 20 frames; unpatched, P takes it at 41).
+- 70 ms lag check (6 plays): shipping config 8, 9, 2, 8, 2, 1 = 30; unpatched game 9, 5, 0, 16, 2, 2 = 34.
+- WATCH game with forced drops (about 60%), shipping config, run to the end screen:
+  - 76 batted balls, 37 fielded (median 178 frames); every loose ball picked up.
+  - "Stalls" (ball still for 150 frames) were foul balls behind home, plus two wild throws home that rolled behind
+    the plate. C was covering home (not a chaser), so P walked down from the mound and took the ball after about 500
+    frames. That is the game's own state machine.
