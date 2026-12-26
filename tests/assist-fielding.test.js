@@ -1247,9 +1247,18 @@ test('step 3 + autorun: a fielder chosen with an early B (no lock) also follows 
   const w = world({ on: ALL5, ball: { state: 3, u: 99, h: 384, du: 1.2, dh: -1.0 }, fielders: ALLC(...S1) })
   w.contact()
   for (let i = 0; i < 4; i++) { w.nextFrame(); w.padFor('SS') }
-  w.nextFrame(); w.mem[0x012a] = 0x40; w.padFor('SS'); w.mem[0x012a] = 0
+  w.nextFrame(); w.mem[0x012a] = 0x40; w.padFor('SS', 0x40); w.mem[0x012a] = 0 // B pressed ($0128 shows it held)
+  w.nextFrame(); w.padFor('SS', 0x40) // still held a frame later
   expect(w.ctrl()).toBe(9)
   expect(w.mem[0x06ea] & 3).toBe(2) // touched, not locked
   w.nextFrame()
   expect(w.padFor('3B', 0)).toBe(0)
+})
+
+test('step 3: B from a fielder who is not the best goes to the best first', () => {
+  const w = bCase(SW)
+  const first = w.ctrl()
+  const other = w.pressB() // now the worse of the two, locked
+  expect(other).not.toBe(first)
+  expect(w.pressB()).toBe(first) // from the worse one: back to the best (the wrap and "best first" agree here)
 })

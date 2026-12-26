@@ -333,10 +333,10 @@ swtouch: LDA MANUAL
          LDA PAD
          AND #$0F
          BNE st_t
-st_b:    LDA FEATURES          ; a switch on a B frame (an early B, which does not set bit 0): touched too
-         AND #2
+st_b:    LDA FEATURES          ; a switch while B is held (an early B, which does not set bit 0; the pads phase can
+         AND #2                ; come a frame after the press): touched too
          BEQ st_r
-         LDA NEWP
+         LDA PAD
          AND #$40
          BNE st_t
          RTS
@@ -432,7 +432,8 @@ ch_yes:  SEC
          RTS
 
 ; bpress (step 3, FEATURES bit 1, human side): a new B press ($012A bit 6, once per UPDATE) moves CTRL to the
-; candidate with the next score after his (wrapping to the best), MANUAL bit 0 set. The order is step 1's score
+; candidate with the next score after his (wrapping to the best; the best first when he is not the best), MANUAL
+; bit 0 set. The order is step 1's score
 ; (score1, with the position bias) to the ball, or to the landing point in the air, for both steps: step 2's SCORE
 ; holds bounded walks ($FD) and is left alone. With step 2 the new CTRL's intercept point is worked out at once.
 ; Runs after target/target2 (T0 and DS kept); uses SU/SH and $06D2-$06D8.
@@ -533,7 +534,15 @@ bp_nx:   LDX BK
          INX
          CPX #9
          BNE bp_lp
-         LDA BN
+         LDA BM                ; CTRL not the best (e.g. the provisional pick at contact): the best first
+         BEQ bp_n0
+         LDA BS0
+         CMP BMS
+         BEQ bp_n0
+         BCC bp_n0
+         LDA BM
+         BNE bp_set
+bp_n0:   LDA BN                ; else the next after him, wrapping round to the best
          BNE bp_set
          LDA BM
          BNE bp_set
