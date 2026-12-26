@@ -1585,3 +1585,27 @@ with nobody in its cover states at release or in flight.
 - 31 with the pass every frame: 50 (12, 13, 6, 15, 3, 1).
 - 31 with the pass one frame in 8: 39 (11, 9, 4, 12, 2, 1).
 - The earlier session measured 27 at 28, so these session-to-session numbers move by several frames.
+
+## Ratings data (Task 12)
+
+Two local-only scripts build the committed data; neither file holds names or ROM bytes.
+
+- `scripts/match-rbi-rosters.mjs` reads the roster abbreviations from the owner's ROM and matches them to BaseballSim
+  as in section 4 of the ratings design: the abbreviation's letters must appear in order in the surname, starting with
+  its first letter (a first-name part in front, such as an initial, must fit the first name). Pool: the franchise's
+  1986 and 1987 teams (the whole league's 1987 teams for the all-stars). Season: the one with most slots matched; on a
+  tie the season from the section 4 table (Bo matches 15 of 16 in both years). Several candidates: the closest name
+  (fewest surname letters left out), then most playing time. One manual pick (Na slot 6: the abbreviation has a letter
+  his surname lacks). Seasons found agree with the section 4 table. Output `data/rbi-roster-map.json`: per team the
+  season key, 16 `{ id, season }` and the position map.
+- Positions: an exhaustive search over the 8 starters picks the assignment with most primary-position fits, then
+  fits where the player has a real (not 35) Range and Fielding rating, Fielding as tie-break. Four starters end up
+  out of position, all DH-type hitters or a doubled position: Ca RF, Bo CF, Am CF and Am RF.
+- `scripts/build-rbi-ratings.mjs` (`npm run ratings`) writes `data/rbi-ratings.json` with the formulas of section 3.
+  Population for every z-score: all non-pitcher rows of the 52 BaseballSim teams of 1986-87, weighted by plate
+  appearances, per position for Range/Arm/Fielding (35 placeholders left out). Two adjustments: the arm sd has a
+  floor of 8 (BaseballSim caps 1B/3B arms at 70, sd about 2.5, which would turn a few points into the full range),
+  and a re-centring step: the R.B.I. starters (contenders and all-stars) rate above that population (average speed
+  delta +1.9, arm +0.9 before the step), so the rounded average (speed 2, arm 1) is subtracted from every hitter.
+  After it the 80 starters average -0.07 speed and -0.15 arm; error bytes average 7.7 (team bytes in the game: 4-12).
+- Ranges over the 120 hitters: speed -16..+14, arm -8..+7, error 3..20. Pitchers are 0/0/0 (game values).
