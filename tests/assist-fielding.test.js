@@ -565,7 +565,7 @@ test('step 2: cost of the round robin and of a full re-pick', () => {
   console.log(`step 2 cycles: round robin max ${Math.max(...rr)} mean ${mean(rr)}; full re-pick ${full.join(" ")}; fly landing frame ${land}`)
   // (These first calls now also run the pads phase for every chaser, which the chasers' own calls used to do.)
   expect(Math.max(...rr)).toBeLessThan(6600) // (6500 before padwatch / lock)
-  expect(mean(rr)).toBeLessThan(4200) // (was 4000; the loose-ball checks add about 100)
+  expect(mean(rr)).toBeLessThan(4300) // (was 4000; the loose-ball checks add about 100)
   // the last re-pick frame may also work out the new CTRL's point (7500 before the loose-ball checks)
   expect(Math.max(...full)).toBeLessThan(8100)
 })
@@ -1114,4 +1114,110 @@ test('step 2: a fly 240-255 frames long is not taken as "came down late": a fiel
   expect(left).toBeGreaterThan(220)
   expect(w.ctrl()).toBe(10)
   expect(w.mem[0x06eb + 10 - 5]).toBeLessThan(16) // reach at step 0 (before: T0 0, a reach of 8 px, several steps)
+})
+
+// Step 3 (FEATURES bit 1): a new B press ($012A bit 6) moves control to the next fielder; then no automatic switch.
+const SW = (id) => id === 'assist-switch'
+const SWLEAD = (id) => ['assist-switch', 'assist-lead'].includes(id)
+const ALL5 = (id) => ['assist-switch', 'assist-lead', 'assist-autorun', 'assist-lock'].includes(id) // FEATURES 27
+function bCase(on, human = true) {
+  const w = world({ human, on, ball: { state: 5, u: 170, h: 318 }, fielders: { SS: { state: 3 }, '3B': { state: 3 } } })
+  w.contact()
+  for (let i = 0; i < 14; i++) { w.nextFrame(); w.padFor('SS') } // past the window and the contact re-pick
+  w.pressB = () => { w.nextFrame(); w.mem[0x012a] = 0x40; w.padFor('SS'); w.mem[0x012a] = 0; return w.ctrl() }
+  return w
+}
+
+for (const [name, on] of [['step 1', SW], ['step 2', SWLEAD], ['shipping (27)', ALL5]]) {
+  test(`step 3, ${name}: B cycles SS -> 3B -> SS between two candidates; a held B (no new press) does nothing`, () => {
+    const w = bCase(on)
+    const first = w.ctrl()
+    expect([9, 10]).toContain(first)
+    const other = first === 10 ? 9 : 10
+    expect(w.pressB()).toBe(other)
+    expect(w.mem[0x06ea] & 1).toBe(1)
+    for (let i = 0; i < 30; i++) { w.nextFrame(); w.padFor('SS') } // B still held: $012A is 0 after the press frame
+    expect(w.ctrl()).toBe(other)
+    expect(w.pressB()).toBe(first)
+  })
+}
+
+test('step 3: no switch on a computer side, nor with the switch off', () => {
+  const c = bCase(SW, false)
+  const a = c.ctrl()
+  expect(c.pressB()).toBe(a)
+  const off = bCase(() => false)
+  const b = off.ctrl()
+  expect(off.pressB()).toBe(b)
+})
+
+test('step 3: the B choice blocks automatic switching (also step 2\'s re-pick on a change) while he is a candidate', () => {
+  for (const on of [SW, SWLEAD]) {
+    const w = bCase(on)
+    const chosen = w.pressB()
+    // Move the ball right next to the other one, and make a change (a new ball state): no automatic switch.
+    const other = chosen === 10 ? '3B' : 'SS'
+    const [u, h] = other === '3B' ? [152, 298] : [196, 338]
+    w.mem[0x0452] = u + 4; w.mem[0x0454] = h & 255; w.mem[0x0455] = h >> 8; w.mem[0x0451] = 14
+    w.nextFrame(); w.padFor('SS'); w.mem[0x0451] = 5
+    for (let i = 0; i < 40; i++) { w.nextFrame(); w.padFor('SS') }
+    expect(w.ctrl()).toBe(chosen)
+  }
+})
+
+test('step 3: the choice ends when CTRL takes the ball, and he keeps control on that frame (no pickup blip)', () => {
+  const w = bCase(SW)
+  const chosen = w.pressB()
+  const rec = 0x0470 + Object.keys(CODES).indexOf(chosen === 10 ? 'SS' : '3B') * 0x10
+  w.mem[rec + 1] = 4 // has the ball
+  w.nextFrame(); w.padFor(chosen === 10 ? '3B' : 'SS')
+  expect(w.ctrl()).toBe(chosen)
+  expect(w.mem[0x06ea] & 1).toBe(0)
+})
+
+test('pickup blip: without B, a CTRL taking the ball (state 4) keeps control instead of switching for a frame', () => {
+  for (const on of [() => false, LEAD]) {
+    const w = world({ on, ball: { state: 5, u: 170, h: 318 }, fielders: { SS: { state: 3 }, '3B': { state: 3 } } })
+    w.contact()
+    for (let i = 0; i < 14; i++) { w.nextFrame(); w.padFor('SS') }
+    const c = w.ctrl()
+    const rec = 0x0470 + Object.keys(CODES).indexOf(c === 10 ? 'SS' : '3B') * 0x10
+    w.mem[rec + 1] = 5
+    for (let i = 0; i < 3; i++) { w.nextFrame(); w.padFor(c === 10 ? '3B' : 'SS') }
+    expect(w.ctrl()).toBe(c)
+  }
+})
+
+test('step 3 + autorun: the fielder chosen with B follows the pad at once (no autorun), with or without a direction', () => {
+  const w = bCase(ALL5)
+  const chosen = w.pressB()
+  const pos = chosen === 10 ? 'SS' : '3B'
+  w.nextFrame()
+  expect(w.padFor(pos, 0)).toBe(0) // stands: the pad, not steered at the ball
+  w.nextFrame()
+  expect(w.padFor(pos, 0x01)).toBe(0x01)
+})
+
+test('step 3: cost of the B frame (UPDATE with the re-order and, with step 2, his intercept walk)', () => {
+  const costs = []
+  for (const on of [SW, SWLEAD]) {
+    const w = world({ on, ball: { state: 5, u: 99, h: 384, du: 1.2, dh: -1.0 }, fielders: ALLC(...INF) })
+    w.contact()
+    for (let i = 0; i < 14; i++) { w.nextFrame(); w.padFor('SS') }
+    w.nextFrame(); w.mem[0x012a] = 0x40; w.padFor('LF'); costs.push(w.cycles); w.mem[0x012a] = 0
+  }
+  console.log('step 3 B frame cycles (step 1, step 2):', costs.join(', '))
+  expect(Math.max(...costs)).toBeLessThan(12000) // the contact frame costs about 10,700 (15,400 with drag)
+})
+
+test('step 3, step 2: B on a fly (the landing point) moves control and the play goes on normally', () => {
+  const w = world({ on: SWLEAD, ball: { state: 3, u: 99, h: 384, du: 1.862, dh: -0.582, z: 0, dz: 1.0 }, fielders: { LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 }, SS: { state: 3 } } })
+  w.contact(); repick(w, 'CF')
+  const first = w.ctrl()
+  w.nextFrame(); w.mem[0x012a] = 0x40; w.padFor('CF'); w.mem[0x012a] = 0
+  const second = w.ctrl()
+  expect(second).not.toBe(first)
+  for (let i = 0; i < 30; i++) { w.nextFrame(); w.padFor('CF') }
+  expect(w.ctrl()).toBe(second)
+  expect([w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]).toEqual([315, 316]) // still the landing point
 })

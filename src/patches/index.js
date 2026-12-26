@@ -20,7 +20,9 @@ const assistLead = { id: 'assist-lead', label: 'Aim ahead of the ball', requires
 // automatic switch takes him away while the player is steering, short of a much bigger gap (bit 4).
 const assistAutorun = { id: 'assist-autorun', label: 'Fielder starts running on his own', requires: 'assist', patches: [] }
 const assistLock = { id: 'assist-lock', label: 'Keep control while steering', requires: 'assist', patches: [] }
-export const FIXES = [throwArc, fasterRunners, assist, assistLead, assistAutorun, assistLock]
+// Human side: a new B press in the chase gives control to the next fielder; no automatic switch then (FEATURES bit 1).
+const assistSwitch = { id: 'assist-switch', label: 'B switches fielder', requires: 'assist', patches: [] }
+export const FIXES = [throwArc, fasterRunners, assist, assistLead, assistSwitch, assistAutorun, assistLock]
 // The fixes the app shows and stores settings for.
 export const MENU_FIXES = FIXES.filter((f) => !f.experimental)
 const byId = (id) => FIXES.find((f) => f.id === id)

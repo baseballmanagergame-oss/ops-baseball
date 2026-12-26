@@ -1388,3 +1388,34 @@ Results (shipping config, throws and runners on, the snapshot replays described 
   - "Stalls" (ball still for 150 frames) were foul balls behind home, plus two wild throws home that rolled behind
     the plate. C was covering home (not a chaser), so P walked down from the mound and took the ball after about 500
     frames. That is the game's own state machine.
+
+## Assisted fielding, step 3: B switches fielder
+
+'assist-switch' ("B switches fielder", FEATURES bit 1) is a menu sub-switch, on by default; the default FEATURES byte
+is now 27 (lead + switch + autorun + lock).
+
+- **The button.** `$012A` holds the new presses of the fielding side, filled by 7:`F99B` from the controller that
+  `$0128` comes from (picked by `$0115` and the controller types). Bit 6 (0x40) is B and bit 7 (0x80) is A. The
+  holder's "run with the ball" (6:`DE8B`) tests bit 6, and the throw (6:`CE5B`) tests bit 7. Checked in the
+  disassembler.
+- **The switch.** On a human side, a new B press seen in UPDATE (once per frame) moves CTRL to the candidate with the
+  next score after his, wrapping round to the best. Then HOLD = 0 and MANUAL bit 0 = 1.
+- **Order.** The order is step 1's score (distance with the position bias) to the ball, or to the landing point in the
+  air, for both steps. Step 2's SCORE holds walks cut short by a bound ($FD), which are not real times. So the B order
+  is worked out apart and SCORE is left alone. With step 2 on the ground, the new CTRL's intercept walk runs at once
+  (TGT = his point), and the rest of that frame's UPDATE is skipped unless a change came the same frame.
+- **While MANUAL bit 0 is set**, no automatic switch happens:
+  - not step 1's window, margin or HOLD;
+  - not step 2's round robin, nor the re-pick after a ball-state change or take-off.
+  The exception is when CTRL stops being a candidate: then the usual pick runs and the bit is cleared. Every switch
+  clears it. The next contact clears all of MANUAL.
+- **With autorun.** A fielder chosen with B counts as touched: he follows the pad at once, standing if there is no
+  direction. Lock needs no change (MANUAL already blocks the switches it would hold off).
+- **Pickup frame.** A CTRL whose state is 4/5 (he is taking the ball) keeps control. Before, he stopped being a
+  candidate on that frame and control went to someone else for 1-2 frames. This applies with or without B.
+- **B while holding the ball** is untouched: PADSEL and the pick only concern chasers, and the holder's B-run reads
+  `$012A` itself.
+- **Not done: moving the contact frame's landing simulation to IDLE.** The pads phase needs the contact frame's pick,
+  and moving the simulation would leave the first frame without a TGT. The contact frame costs about 10,700 cycles
+  (15,400 with drag), inside the frame, and the 70 ms check shows no lag from it.
+- **Cost.** A B frame costs about 11,200 cycles (step 1) or 11,000 (step 2).

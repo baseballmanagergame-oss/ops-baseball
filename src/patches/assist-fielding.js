@@ -45,7 +45,8 @@ BZF    = $0458        ; ball height fraction
 BZ     = $0459        ; ball height, px (low byte)
 BZH    = $045A        ; ball height, high byte (the game keeps 24 bits and clamps at 0)
 POSTAB = $D9FB        ; start spots: 6-byte rows by code - 5: U lo, U hi, H lo, H hi, speed, arm
-FEATURES = ${ASSIST.FEATURES} ; bit 0: step 2 (intercept pick); bit 3: human CTRL runs on his own (autorun); bit 4: lock
+FEATURES = ${ASSIST.FEATURES} ; bit 0: step 2 (intercept pick); bit 1: B switches (step 3); bit 3: human CTRL runs on
+                      ; his own (autorun); bit 4: lock
 WINDOW = 12           ; step 1: the pick switches with no hysteresis while frame counter - contact frame < 12
                       ; (the contact frame and the 11 after it), once per play
 
@@ -60,7 +61,7 @@ LASTBS = ${ASSIST.LASTBS}     ; ball state at the last UPDATE
 LASTV  = ${ASSIST.LASTV}      ; sign bits of ball dU (bit 7) and dH (bit 6) at the last UPDATE
 MANUAL = ${ASSIST.MANUAL}     ; bit 7: step 1's no-hysteresis window is over; bit 6: the ball went above the catch
                       ; window this play (a fly or pop-up: aim leaves it alone); bits 1-5: padwatch (human side);
-                      ; bit 0 for step 3
+                      ; bit 0: step 3, the player chose CTRL with B: no automatic switch while he is a candidate
 SCORE  = ${ASSIST.SCORE}      ; 9 scores by code - 5 (255 = not a candidate)
 AIRF   = ${ASSIST.AIRF}       ; 1 = TGT holds the landing point of the current flight; 2 = its 255-frame cap was hit
 RR     = ${ASSIST.RR}       ; step 2: slot (code - 5) evaluated last by the round robin
@@ -325,12 +326,14 @@ pw_r:    RTS
 swtouch: LDA MANUAL
          AND #$FD
          STA MANUAL
-         AND #4
+         LSR A                 ; chosen with B (MANUAL bit 0; any other switch clears it first): he is the player's,
+         BCS st_t              ; he follows the pad at once
+         AND #2                ; (bit 2, shifted)
          BEQ st_r
          LDA PAD
          AND #$0F
          BEQ st_r
-         LDA MANUAL
+st_t:    LDA MANUAL
          ORA #2
          STA MANUAL
 st_r:    RTS
@@ -395,6 +398,147 @@ s1t_cp:   LDA AS1+1,X
          DEX
          BPL s1t_cp
          RTS
+
+; ctrlhas: clears MANUAL bit 0 (the B choice); carry set when CTRL is taking the ball (his state 4/5): he keeps
+; control (else he stops being a candidate on the pickup frame and control went to someone else for a frame or two).
+ctrlhas: LDA MANUAL
+         AND #$FE
+         STA MANUAL
+         LDA CTRL
+         BEQ ch_no
+         SEC
+         SBC #5
+         ASL A
+         TAY
+         LDA FPTRS,Y
+         STA PTR
+         LDA FPTRS+1,Y
+         STA PTR+1
+         LDY #1
+         LDA (PTR),Y
+         AND #$FE
+         CMP #4
+         BEQ ch_yes
+ch_no:   CLC
+         RTS
+ch_yes:  SEC
+         RTS
+
+; bpress (step 3, FEATURES bit 1, human side): a new B press ($012A bit 6, once per UPDATE) moves CTRL to the
+; candidate with the next score after his (wrapping to the best), MANUAL bit 0 set. The order is step 1's score
+; (score1, with the position bias) to the ball, or to the landing point in the air, for both steps: step 2's SCORE
+; holds bounded walks ($FD) and is left alone. With step 2 the new CTRL's intercept point is worked out at once.
+; Runs after target/target2 (T0 and DS kept); uses SU/SH and $06D2-$06D8.
+BS0    = $06D2        ; CTRL's score (255: none)
+BN     = $06D3        ; next after him: code, score
+BNS    = $06D4
+BM     = $06D5        ; best other: code, score
+BMS    = $06D6
+BT     = $06D7        ; score being looked at
+BK     = $06D8        ; slot being looked at
+bpress:  LDA FEATURES
+         AND #2
+         BEQ bp_r
+         LDA NEWP
+         AND #$40
+         BEQ bp_r
+         JSR human
+         BEQ bp_go
+bp_r:    RTS
+bp_go:   LDX #3                ; the point: the landing point in the air, else the ball
+         LDA AIRF
+         BEQ bp_b
+bp_t:    LDA TGTU,X
+         STA SU,X
+         DEX
+         BPL bp_t
+         BMI bp_s
+bp_b:    LDA BU,X
+         STA SU,X
+         DEX
+         BPL bp_b
+bp_s:    LDA #$FF
+         STA BS0
+         LDA #0
+         STA BN
+         STA BM
+         LDA CTRL
+         BEQ bp_l0
+         SEC
+         SBC #5
+         TAX
+         JSR iscand
+         BNE bp_l0
+         LDA CTRL
+         STA CUR
+         JSR score1
+         STA BS0
+bp_l0:   LDX #0
+bp_lp:   STX BK
+         TXA
+         CLC
+         ADC #5
+         CMP CTRL
+         BEQ bp_nx
+         JSR iscand
+         BNE bp_nx
+         TXA
+         CLC
+         ADC #5
+         STA CUR
+         JSR score1
+         STA BT
+         LDX BM                ; best other (ties: the earlier slot)
+         BEQ bp_m
+         CMP BMS
+         BCS bp_m1
+bp_m:    STA BMS
+         LDA CUR
+         STA BM
+bp_m1:   LDA BT                ; after CTRL in the order (score, then code)?
+         CMP BS0
+         BCC bp_nx
+         BNE bp_g
+         LDA CUR
+         CMP CTRL
+         BCC bp_nx
+bp_g:    LDX BN
+         BEQ bp_n
+         LDA BT
+         CMP BNS
+         BCS bp_nx
+bp_n:    LDA BT
+         STA BNS
+         LDA CUR
+         STA BN
+bp_nx:   LDX BK
+         INX
+         CPX #9
+         BNE bp_lp
+         LDA BN
+         BNE bp_set
+         LDA BM
+         BNE bp_set
+         RTS                   ; nobody else
+bp_set:  STA CTRL
+         LDA #0
+         STA HOLD
+         LDA MANUAL
+         ORA #1
+         STA MANUAL
+         LDA FEATURES          ; step 2 on the ground: his intercept point now (a real step-2 score for him too)
+         LSR A
+         BCC bp_x
+         LDA AIRF
+         BNE bp_x
+         LDA CTRL
+         SEC
+         SBC #5
+         TAX
+         LDA #$FF
+         JSR eval
+         JMP settgt
+bp_x:    RTS
 
 ; human: A = the fielding side's controller type, Z set when it is a human pad. Changes X.
 human:   LDX SIDE
@@ -640,6 +784,7 @@ up_on:   JSR padwatch
          BCC up_s1
          JMP update2           ; step 2: intercept pick
 up_s1:   JSR target
+         JSR bpress
          JSR aim
          JSR pickat
          INC HOLD              ; hysteresis
@@ -678,7 +823,15 @@ up_mm:   CLC
          LDX CTRL
          CMP SCORE-5,X
          BCS s1_end           ; best + margin >= score(CTRL): keep him
-up_sw:   LDA BEST
+up_sw:   LDA MANUAL            ; chosen with B: kept while he is a candidate
+         LSR A
+         BCC up_s0
+         LDA FLAGS
+         LSR A
+         BCS s1_end
+up_s0:   JSR ctrlhas           ; any switch ends the B choice; CTRL taking the ball keeps control (no 1-2 frame blip)
+         BCS s1_end
+         LDA BEST
          STA CTRL
          LDA #0
          STA HOLD
@@ -1729,6 +1882,18 @@ addoff:  STA T
 ; candidate is re-scored per frame (round robin); all of them on a change (contact, ball state or direction, take-off
 ; or landing). TGT is CTRL's intercept point while the ball is on the ground; in the air it stays the landing point.
 update2: JSR target2
+         PHP                   ; (target2's carry is read below)
+         LDA CTRL
+         PHA
+         JSR bpress
+         PLA
+         CMP CTRL
+         BEQ u2_nb
+         LDA CHG               ; a B switch (his walk is done): nothing more this frame unless a change came too
+         BNE u2_nb
+         PLP
+         JMP u2_done
+u2_nb:   PLP
          LDA #$FF
          STA EVS
          LDA CHG
@@ -1904,7 +2069,15 @@ u2_mm:   CLC
          BCS u2_keep
          CMP CTRLS
          BCS u2_keep           ; best + margin >= CTRL's: keep him
-u2_sw:   LDA BEST2
+u2_sw:   LDA MANUAL            ; chosen with B: kept while he is a candidate
+         LSR A
+         BCC u2_s0
+         LDA FLAGS
+         LSR A
+         BCS u2_keep
+u2_s0:   JSR ctrlhas           ; any switch ends the B choice; CTRL taking the ball keeps control
+         BCS u2_keep
+         LDA BEST2
          STA CTRL
          LDA #0
          STA HOLD
