@@ -1400,8 +1400,17 @@ is now 27 (lead + switch + autorun + lock).
   disassembler.
 - **The switch.** On a human side, a new B press seen in UPDATE (once per frame) moves CTRL to the candidate with the
   next score after his, wrapping round to the best. Then HOLD = 0 and MANUAL bit 0 = 1.
-- **Order.** The order is step 1's score (distance with the position bias) to the ball, or to the landing point in the
-  air, for both steps. Step 2's SCORE holds walks cut short by a bound ($FD), which are not real times. So the B order
+- **Order (revised after review).** The order is step 1's score (distance with the position bias), for both steps.
+  It is measured to the point step 1's pick uses: aim's point from the ball on the ground (where the line reaches the
+  infielders' depth, or the fielder it meets first), or the landing point in the air. Measuring to the ball itself
+  put the fielders nearest home first: on the contact frame B gave P, and on an SS-3B hole grounder it went SS > LF.
+  Scoring every candidate with step 2's walks, unbounded, on a B frame would cost about 9 walks; not done.
+- **Early B.**
+  - B is ignored until the contact frame's first pick (CTRL 0).
+  - Inside step 1's 12-frame window, or while step 2's contact re-pick is still running, B switches but does not
+    set MANUAL bit 0. Instead the window closes (MANUAL bit 7), or the re-pick loses its free switch (PEND bit 5).
+    So the B choice then stands under the usual hysteresis and margin, and only a clearly better fielder takes over.
+  - A switch made on a B frame counts as touched for autorun, with or without the lock bit. Step 2's SCORE holds walks cut short by a bound ($FD), which are not real times. So the B order
   is worked out apart and SCORE is left alone. With step 2 on the ground, the new CTRL's intercept walk runs at once
   (TGT = his point), and the rest of that frame's UPDATE is skipped unless a change came the same frame.
 - **While MANUAL bit 0 is set**, no automatic switch happens:
@@ -1418,7 +1427,8 @@ is now 27 (lead + switch + autorun + lock).
 - **Not done: moving the contact frame's landing simulation to IDLE.** The pads phase needs the contact frame's pick,
   and moving the simulation would leave the first frame without a TGT. The contact frame costs about 10,700 cycles
   (15,400 with drag), inside the frame, and the 70 ms check shows no lag from it.
-- **Cost.** A B frame costs about 11,200 cycles (step 1) or 11,000 (step 2).
+- **Cost.** A B frame costs about 13,400 cycles (step 1) or 13,500 (step 2), with aim's walk; the contact frame with
+  drag costs about 15,400.
 
 Emulator check (1P, FEATURES 27, snapshots before contact, B held for 4 frames 20 frames after contact):
 

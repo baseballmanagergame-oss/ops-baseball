@@ -329,10 +329,17 @@ swtouch: LDA MANUAL
          LSR A                 ; chosen with B (MANUAL bit 0; any other switch clears it first): he is the player's,
          BCS st_t              ; he follows the pad at once
          AND #2                ; (bit 2, shifted)
-         BEQ st_r
+         BEQ st_b
          LDA PAD
          AND #$0F
+         BNE st_t
+st_b:    LDA FEATURES          ; a switch on a B frame (an early B, which does not set bit 0): touched too
+         AND #2
          BEQ st_r
+         LDA NEWP
+         AND #$40
+         BNE st_t
+         RTS
 st_t:    LDA MANUAL
          ORA #2
          STA MANUAL
@@ -443,10 +450,12 @@ bpress:  LDA FEATURES
          AND #$40
          BEQ bp_r
          JSR human
-         BEQ bp_go
+         BNE bp_r
+         LDA CTRL              ; nobody picked yet (the contact frame): ignored
+         BNE bp_go
 bp_r:    RTS
-bp_go:   LDX #3                ; the point: the landing point in the air, else the ball
-         LDA AIRF
+bp_go:   LDX #3                ; the point: the landing point in the air, else aim's point from the ball (where
+         LDA AIRF              ; the line reaches the infielders' depth or the fielder it meets first), as step 1 picks
          BEQ bp_b
 bp_t:    LDA TGTU,X
          STA SU,X
@@ -457,6 +466,15 @@ bp_b:    LDA BU,X
          STA SU,X
          DEX
          BPL bp_b
+         LDA T0                ; (aim's scratch shares T0 and DS, which step 2 still needs this frame)
+         PHA
+         LDA DS
+         PHA
+         JSR aim_su
+         PLA
+         STA DS
+         PLA
+         STA T0
 bp_s:    LDA #$FF
          STA BS0
          LDA #0
@@ -523,10 +541,31 @@ bp_nx:   LDX BK
 bp_set:  STA CTRL
          LDA #0
          STA HOLD
+         LDA FEATURES          ; early in the play (step 1's window, step 2's contact re-pick): a switch, no lock;
+         LSR A                 ; the window / free re-pick ends, so the usual hysteresis and margin then apply
+         BCS bp_e2
+         BIT MANUAL
+         BMI bp_lk
+         SEC
+         LDA FRAME
+         SBC CFRAME
+         CMP #WINDOW
+         BCS bp_lk
          LDA MANUAL
+         ORA #$80
+         STA MANUAL
+         BNE bp_2
+bp_e2:   LDA PEND
+         AND #$20
+         BEQ bp_lk
+         LDA PEND
+         AND #$DF
+         STA PEND
+         JMP bp_2
+bp_lk:   LDA MANUAL
          ORA #1
          STA MANUAL
-         LDA FEATURES          ; step 2 on the ground: his intercept point now (a real step-2 score for him too)
+bp_2:    LDA FEATURES          ; step 2 on the ground: his intercept point now (a real step-2 score for him too)
          LSR A
          BCC bp_x
          LDA AIRF
@@ -1236,7 +1275,7 @@ aim:     LDA TGTU
          STA SH
          LDA TGTH+1
          STA SH+1
-         LDA BZH               ; above the catch window now: mark the play as a fly
+aim_su:  LDA BZH               ; (entry with SU/SH already set: bpress)               ; above the catch window now: mark the play as a fly
          BNE am_hi
          LDA BZ
          CMP #12
