@@ -38,7 +38,7 @@
     {
       "id": 5,
       "subject": "Task 5: Publish step 1 and owner sign-off",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         4
       ],
@@ -47,7 +47,7 @@
     {
       "id": 6,
       "subject": "Task 6: Assisted fielding, step 2 (aim ahead of the ball: intercept pick)",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         5
       ],
@@ -56,7 +56,7 @@
     {
       "id": 7,
       "subject": "Task 7: Publish step 2 and owner sign-off",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         6
       ],
@@ -126,5 +126,5 @@
       "description": "**Goal:** Put defensive ratings on the live app and get the owner's verdict.\r\n\r\n**Files:** none\r\n\r\n**Acceptance Criteria:**\r\n- [ ] Deployed and live hash confirmed.\r\n- [ ] Owner sign-off recorded. The 0b tasks file is updated, so Task 9 (\"Plan part 2\") is complete.\r\n\r\n**Verify:** deploy check prints `live <hash>`\r\n\r\n**Steps:**\r\n\r\n- [ ] **Step 1: Merge, push and confirm the deploy:**\r\n\r\n```bash\r\ncd /c/Users/matty/ClaudeProjects/RBIBaseball\r\nnpx vitest run && npm run build\r\nwant=$(ls dist/assets | grep -o 'main-[A-Za-z0-9_-]*\\.js' | head -1)\r\ngit checkout -q main && git merge -q --ff-only rbi-defense-p0 && git push -q origin main && git checkout -q rbi-defense-p0\r\nfor i in $(seq 1 40); do sleep 15; h=$(curl -s \"https://baseballmanagergame-oss.github.io/ops-baseball/sw.js?t=$i$RANDOM\" | grep -o 'main-[A-Za-z0-9_-]*\\.js' | head -1); [ \"$h\" = \"$want\" ] && { echo live $h; break; }; done; echo want $want got $h\r\n```\r\n\r\n- [ ] **Step 2: Tell the owner** about the switch \"Defensive ratings (real players)\" and a few players to watch: the fastest and slowest outfielders, the best and worst arms, and the surest and shakiest gloves among the R.B.I. teams (from `data/rbi-ratings.json` joined with BaseballSim names, shown in chat only).\r\n\r\n**User Verification Required:**\r\nBefore marking this task complete, you MUST call AskUserQuestion:\r\n```yaml\r\nAskUserQuestion:\r\n  question: \"With defensive ratings on: can you feel the difference between good and poor fielders (range, arms, dropped balls), and is the overall balance still right?\"\r\n  header: \"Verification\"\r\n  options:\r\n    - label: \"Feels right\"\r\n      description: \"Sign off ratings; Phase 0 defense is done, and next is the team patch\"\r\n    - label: \"Needs changes\"\r\n      description: \"Tell me what's off (ranges too wide or narrow, arms, errors) and I'll adjust and republish\"\r\n```\r\n\r\n```json:metadata\r\n{\"files\": [], \"verifyCommand\": \"\", \"acceptanceCriteria\": [\"deployed\", \"owner signs off ratings\", \"0b tasks file Task 9 marked complete\"], \"requiresUserVerification\": true, \"userVerificationPrompt\": \"With defensive ratings on: can you feel the difference between good and poor fielders (range, arms, dropped balls), and is the overall balance still right?\"}\r\n```"
     }
   ],
-  "lastUpdated": "2026-12-25T03:20:51.971Z"
+  "lastUpdated": "2026-12-26T01:29:33.522Z"
 }
