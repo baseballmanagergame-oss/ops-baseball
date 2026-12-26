@@ -2963,6 +2963,7 @@ ct_cl:   STA PCACHE,X
          RTS
 `
 const { bytes, labels } = assemble(SRC, ASSIST.CODE)
+if (ASSIST.CODE + bytes.length - 1 > 0xb7ff) throw new Error('assist-fielding: code passes $B7FF (ratings tables start at $B800)')
 // PADSEL's bank-7 fast path: once UPDATE has run this frame (LASTF = frame counter), every later chaser's pad comes
 // straight from PCACHE, with no far call. It changes Y (the game reloads X and Y after the hook and masks A to its
 // low 4 bits). Otherwise it falls through to the normal far call.

@@ -33,6 +33,8 @@ if (params.has('fixes')) {
       const cpu = { speed: RATINGS.SPEED, arm: RATINGS.ARM, err: RATINGS.ERR }[k]
       const p = cpu && patches.find((x) => x.offset === 0x6010 + (cpu - 0xa000))
       if (!p) throw new Error('ratingsOverride: no ratings table for ' + k)
+      const i = +team * 16 + +slot
+      if (!(i >= 0 && i < 160)) throw new Error('ratingsOverride: index out of range')
       p.bytes = p.bytes.slice(); p.bytes[+team * 16 + +slot] = +v & 255
       console.log(`ratingsOverride: ${k}[${+team * 16 + +slot}] = ${+v & 255}`)
     }

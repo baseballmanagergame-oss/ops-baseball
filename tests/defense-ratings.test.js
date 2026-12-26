@@ -60,7 +60,7 @@ test('RATE clamps speed to 0x40-0xF0 and arm to 0x1C-0x40, overflow included', (
   expect(ss({ speed: { 20: -16 }, arm: { 20: -8 } }).rate('SS', { speed9: 0x48, armA: 0x20 })).toMatchObject({ speed: 0x40, arm: 0x1c })
   expect(ss({ speed: { 20: 100 }, arm: { 20: 100 } }).rate('SS', { speed9: 0xc0, armA: 0xd0 })).toMatchObject({ speed: 0xf0, arm: 0x40 })
   expect(ss({ speed: { 20: -100 }, arm: { 20: -100 } }).rate('SS', { speed9: 0x30, armA: 0x30 })).toMatchObject({ speed: 0x40, arm: 0x1c })
-  // Exactly at the bounds: unchanged.
+  // Sums landing exactly on the bounds are kept.
   expect(ss({ speed: { 20: 0x70 }, arm: { 20: 0x18 } }).rate('SS', { speed9: 0x80, armA: 0x28 })).toMatchObject({ speed: 0xf0, arm: 0x40 })
   expect(ss({ speed: { 20: -0x40 }, arm: { 20: -0x0c } }).rate('SS', { speed9: 0x80, armA: 0x28 })).toMatchObject({ speed: 0x40, arm: 0x1c })
   // A table value already outside the range is pulled in even with a zero delta.

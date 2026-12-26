@@ -1675,3 +1675,10 @@ his delta worked out in the page from `$0640`/`$0650`, `$0115`-`$0117` and the J
 - **Loose balls** (56-play run): 10 loose stretches over 300 frames, longest 510 (the earlier check: 514).
 - Not seen: a pinch hitter in a field position (the unit test covers it). In WATCH runs at full speed the page's
   frame counts are not reliable while the tab is not being scripted; the numbers above are plays and catches.
+
+### Ratings: review notes (2026-12-26)
+
+- The arm clamp floor (0x1C) assumes "Throws carry to the base" is on (defaults 0x28/0x24). With it off, the game's own arms (0x20/0x1E) leave the weakest arms only about -4/-2 below default.
+- Re-centring subtracts the shift from every hitter, including out-of-position ones, so their penalty ends up about speed -5 and arm -3 relative to the raw scale (still a small penalty relative to the average starter).
+- Population weighting counts a player's total PA at each position he is rated at; the effect is small after re-centring.
+- A ratingsOverride err of 255 still lets about 1 catch in 256 through (the random byte can equal 255).
