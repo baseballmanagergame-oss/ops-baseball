@@ -549,7 +549,7 @@ bp_n0:   LDA BN                ; else the next after him, wrapping round to the 
          LDA BM
          BNE bp_set
          RTS                   ; nobody else
-bp_set:  STA CTRL
+bp_set:  JSR setctrl
          LDA FEATURES          ; HOLD restarts, except while step 2's re-pick is pending (it is counting there)
          LSR A
          BCC bp_h0
@@ -601,83 +601,115 @@ bp_e0:   CLC
          RTS
 
 ; =====================================================================================================
-; COVER (step 4, FEATURES bit 2): the pitcher covers first when 1B plays the ball (owner decision, real baseball).
-; R.B.I.'s jobs for a ball to the right side send P and 1B after it and 2B to cover first. While the ball is loose and
-; CTRL has been 1B for 4 frames (HOLD >= 4: the pick has settled), on either side:
-;   - P, if chasing with +E clear, gets the game's "start covering first" state (+1 = 8, +C = 0, as the job hand-out
-;     at contact does);
-;   - then, once P is covering first, 2B, if covering first with +E clear, leaves it: to cover second when nobody
-;     covers it, else back to the chase state, where AUTO takes him toward his own spot (as for any other infielder
-;     who is not CTRL).
-; Nothing on special plays ($BA, $BB, $011A: bunt rows) or when CTRL is anyone else. See the notes, "Step 4". In: A =
-; bclass. Uses PTR (UPDATE restores it), X, Y.
+; STEP 4 (FEATURES bit 2): infielders the game sent to cover a base can field balls in the hole (owner report: the
+; SS covering third on a ball in the SS-3B hole, the 2B covering first on one in the 1B-2B hole). iscand also takes
+; a covering 1B, 2B, 3B or SS (state 8-F, +E clear) while the ball is on the ground (or a grounder's first hop) and not
+; on special plays, when his partner chases (state 2/3, +E clear): the other infielder of the pair for his base (pa/pb:
+; 1B-2B at first, 2B-SS at second, 3B-SS at third). Scores, margins and B are as for any
+; candidate. When he becomes CTRL (setctrl), the swap: he starts chasing (state 2) and his partner takes his base's
+; "start covering" state (8/A/C/E), as the job hand-out at contact does (+C = 0), so the base is never left open.
 SPBA   = $BA
 SPBB   = $BB
 SP11A  = $011A
-CVS    = $06D4        ; (D+2) the cover state being looked for, during cover only
-cv_r:    RTS
-cover:   TAX
-         BNE cv_r              ; the ball is loose only
-         LDA FEATURES
-         AND #4
-         BEQ cv_r
-         LDA CTRL
-         CMP #7
-         BNE cv_r
-         LDA HOLD
-         CMP #4
-         BCC cv_r
-         LDA SPBA
-         ORA SPBB
-         ORA SP11A
-         BNE cv_r
-         LDA #5                ; P
-         JSR cvptr
+; pa/pb: the two infielders who may trade a base (first, second, third, home): 1B-2B at first, 2B-SS at second,
+; 3B-SS at third; none at home.
+pa:      .byte 7, 8, 9, 0
+pb:      .byte 8, 10, 10, 0
+; ofpen: a fly that comes down in the outfield (opchk) belongs to the outfielders (owner): the
+; score A of slot X (P..SS) goes up by $80, capped at $AF, so any outfielder who gets there in time comes first and
+; an infielder still beats an outfielder who cannot. ofpenc: the same for pickat's distance scores (X = code),
+; capped at $FE instead (an outfielder who is merely far still beats him). Changes Y.
+OFR    = 62
+ofpen:   CPX #6
+         BCS op_r
+         JSR opchk
+         BCC op_r
+         ADC #$7F              ; (carry set: + $80)
+         BCS op_c
+         CMP #$B0
+         BCC op_r
+op_c:    LDA #$AF
+op_r:    RTS
+ofpenc:  CPX #11
+         BCS op_r
+         JSR opchk
+         BCC op_r
+         ADC #$7F
+         BCC op_r
+         LDA #$FE
+         RTS
+; opchk: carry set when the ball is in the air (AIRF 1) and its landing point is in the outfield. In half pixels,
+; a = |U - 99| / 2 and b = |H - 384| / 4 (home plate at (99, 384); a U pixel is about two H pixels):
+; max + min / 4 >= OFR. Straight out that is U >= 224 (second base is at U 200); down the lines the outfield starts
+; a little nearer. Assumes U < 512 and H < 1024 (the field). Keeps A and X; uses T, T+1.
+opchk:   LDY AIRF              ; (1 only: a capped flight's point, AIRF 2, is not where it comes down)
+         CPY #1
+         BNE oc_n
+         PHA
+         LDA TGTH+1            ; b
+         LSR A
+         STA T+1
+         LDA TGTH
+         ROR A
+         LSR T+1
+         ROR A
+         SBC #96               ; (the carry, the abs below and min / 4 are each a pixel or so out: no matter)
+         BCS oc_1
+         EOR #$FF
+oc_1:    STA T
+         LDA TGTU+1            ; a
+         LSR A
+         LDA TGTU
+         ROR A
+         SBC #49
+         BCS oc_2
+         EOR #$FF
+oc_2:    CMP T
+         BCS oc_3
+         LDY T                 ; b is the larger: swap
+         STA T
+         TYA
+oc_3:    LSR T                 ; max + min / 4
+         LSR T
+         ADC T
+         BCS oc_y
+         CMP #OFR
+oc_y:    PLA
+         RTS
+oc_n:    CLC
+         RTS
+; setctrl: CTRL = A, with the swap above when he is covering. Changes A, X, Y, PTR.
+setctrl: STA CTRL
+         CMP #5
+         BCC sc_r
+         JSR apptr
          LDY #1
          LDA (PTR),Y
+         CMP #8
+         BCC sc_r              ; a chaser: nothing to swap
          AND #$FE
-         CMP #2
-         BNE cv_p
-         LDY #$0E
-         LDA (PTR),Y
-         BNE cv_r
-         LDA #8
+         PHA
+         LSR A                 ; his partner (as iscand found him): the other one of the pair for that base
+         AND #3
+         TAY
+         LDX pa,Y
+         CPX CTRL
+         BNE sw_1
+         LDX pb,Y
+sw_1:    LDA #2
          JSR cvset
-cv_p:    LDY #1                ; P covering first (now or already)?
-         LDA (PTR),Y
-         AND #$FE
-         CMP #8
-         BNE cv_r
-         LDA #8                ; 2B covering first?
-         JSR cvptr
-         LDY #1
-         LDA (PTR),Y
-         AND #$FE
-         CMP #8
-         BNE cv_r
-         LDY #$0E
-         LDA (PTR),Y
-         BNE cv_r
-         LDA #$0A
-         STA CVS
-         JSR covered
-         PHP
-         LDA #8
-         JSR cvptr
-         PLP
-         BNE cv_ch
-         LDA #$0A              ; second open: he covers it
-         BNE cvset
-cv_ch:   LDA #2                ; second covered: back to the chase
+         TXA
+         JSR apptr
+         PLA
 ; cvset: +1 = A, +C = 0 for the record at PTR.
 cvset:   LDY #1
          STA (PTR),Y
          LDY #$0C
          LDA #0
          STA (PTR),Y
-         RTS
-; cvptr: PTR = the record of code A. Changes A, Y.
-cvptr:   SEC
+sc_r:    RTS
+; apptr: PTR = the record of code A. Changes A, Y.
+apptr:   SEC
          SBC #5
          ASL A
          TAY
@@ -685,34 +717,6 @@ cvptr:   SEC
          STA PTR
          LDA FPTRS+1,Y
          STA PTR+1
-         RTS
-; covered: Z clear when some fielder's state is CVS or CVS + 1, or he has the ball (4/5) or is throwing it (6/7) and
-; was in one of them when he caught it (the catch keeps the state in +D, and the throw goes back to it: he took the
-; throw at the base). Changes A, X, Y, PTR.
-covered: LDX #16
-cd_lp:   LDA FPTRS,X
-         STA PTR
-         LDA FPTRS+1,X
-         STA PTR+1
-         LDY #1
-         LDA (PTR),Y
-         AND #$FE
-         CMP CVS
-         BEQ cd_y
-         AND #$FC              ; 4/5 has the ball, 6/7 throw animation (both go back to the state in +D)
-         CMP #4
-         BNE cd_nx
-         LDY #$0D
-         LDA (PTR),Y
-         AND #$FE
-         CMP CVS
-         BEQ cd_y
-cd_nx:   DEX
-         DEX
-         BPL cd_lp
-         LDA #0
-         RTS
-cd_y:    LDA #1
          RTS
 
 ; human: A = the fielding side's controller type, Z set when it is a human pad. Changes X.
@@ -948,9 +952,6 @@ up_same: STX CHG
          LDA BST
          STA LASTBS
          JSR bclass            ; a loose ball only
-         PHA
-         JSR cover             ; step 4: open bases
-         PLA
          BEQ up_gr
 up_o:    JMP up_off
 up_gr:   JSR grace
@@ -1010,7 +1011,7 @@ up_sw:   LDA MANUAL            ; chosen with B: kept while he is a candidate
 up_s0:   JSR ctrlhas           ; any switch ends the B choice; CTRL taking the ball keeps control (no 1-2 frame blip)
          BCS s1_end
          LDA BEST
-         STA CTRL
+         JSR setctrl
          LDA #0
          STA HOLD
 s1_end:  JMP s1tgt
@@ -1599,12 +1600,16 @@ pk_lp:   LDA FPTRS,X
          STA SCORE,X
          LDY #1
          LDA (PTR),Y
+         AND #$FE
          CMP #2
          BEQ pk_cand
-         CMP #3
+         CMP #8
+         BCC pk_next
+         JSR iscand            ; step 4: a covering infielder may be a candidate
          BNE pk_next
 pk_cand: JSR score1
          LDX CUR
+         JSR ofpenc
          STA SCORE-5,X
          CPX CTRL
          BNE pk_c1
@@ -1812,6 +1817,10 @@ p2_lp:   CLC
          STA PTR
          LDA FPTRS+1,X
          STA PTR+1
+         LDY #1                ; (not a covering infielder: step 4)
+         LDA (PTR),Y
+         CMP #8
+         BCS p2_nx
          JSR score1
          CMP S2S
          BCS p2_nx
@@ -2256,7 +2265,7 @@ u2_sw:   LDA MANUAL            ; chosen with B: kept while he is a candidate
 u2_s0:   JSR ctrlhas           ; any switch ends the B choice; CTRL taking the ball keeps control
          BCS u2_keep
          LDA BEST2
-         STA CTRL
+         JSR setctrl
          LDA #0
          STA HOLD
 u2_keep: LDA AIRF              ; ball in the air: TGT keeps the landing point
@@ -2283,7 +2292,7 @@ pv_go:   LDA DS                ; (pick's BEST shares DS's byte)
          JSR aim
          JSR pickat
          LDA BEST
-         STA CTRL
+         JSR setctrl           ; (step 4: a covering infielder swaps here too)
          PLA
          STA DS
          RTS
@@ -2397,7 +2406,59 @@ iscand:  TXA
          LDA (PTR),Y
          AND #$FE
          CMP #2
+         BEQ ic_r              ; chasing
+         CMP #8                ; step 4: covering (Z clear below 8)
+         BCC ic_r
+         LDA FEATURES          ; (1B..SS only: pa/pb below hold no other code)
+         AND #4
+         BEQ ic_no
+         LDA AIRF              ; on the ground, or a hop that comes down within 16 frames (a grounder's
+         BEQ ic_g              ; first bounce; not a pop-up or a liner)
+         LDA LANDF
+         SEC
+         SBC FRAME
+         CMP #16
+         BCS ic_no
+ic_g:
+         LDA SPBA
+         ORA SPBB
+         ORA SP11A
+         BNE ic_r
+         LDY #$0E
+         LDA (PTR),Y
+         BNE ic_r
+         LDY #1                ; the partner: the other one of the pair for the base he covers, chasing
+         LDA (PTR),Y
+         LSR A
+         AND #3
+         TAY                   ; base 0-3 (first .. home)
+         TXA
+         CLC
+         ADC #5
+         CMP pa,Y
+         BNE ic_pb
+         LDA pb,Y
+         BNE ic_pt
+ic_pb:   CMP pb,Y
+         BNE ic_no
+         LDA pa,Y
+ic_pt:   JSR apptr
+         LDY #1
+         LDA (PTR),Y
+         AND #$FE
+         CMP #2
+         BNE ic_rp
+         LDY #$0E
+         LDA (PTR),Y
+ic_rp:   PHP
+         TXA
+         CLC
+         ADC #5
+         JSR apptr
+         PLP
 ic_r:    RTS
+ic_no:   LDA #1
+         RTS
 
 ; eval: score candidate slot X (SCORE) and leave his point in SU/SH. A = bound: his effective score matters only if
 ; it is below A ($B0 and up: no bound); a walk stopped by the bound scores $FD. Walks the ball's ground line from the base point
@@ -2803,6 +2864,7 @@ wk_hit:  LDA K                 ; reached at step K: score 8 x K + 8 - bias
          ADC #8
          SEC
          SBC bias2,X
+         JSR ofpen
          STA SCORE,X
          JMP ev_pt
 wk_none: LDA FL
@@ -3017,7 +3079,7 @@ export const assist = {
   label: 'Assisted fielding (game picks the fielder)',
   bank3: true,
   build(on) {
-    const features = (on('assist-lead') ? 1 : 0) | (on('assist-switch') ? 2 : 0) | (on('assist-cover') ? 4 : 0) |
+    const features = (on('assist-lead') ? 1 : 0) | (on('assist-switch') ? 2 : 0) | (on('assist-hole') ? 4 : 0) |
       (on('assist-autorun') ? 8 : 0) | (on('assist-lock') ? 16 : 0)
     return [
       { offset: 0xdadc, bytes: [0x20, padsel.addr & 255, padsel.addr >> 8] },

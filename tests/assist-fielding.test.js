@@ -376,10 +376,10 @@ test('per-frame cost stays small', () => {
   // A frame is about 29,800 CPU cycles. The landing simulation runs once per flight (cached after that; a capped
   // flight reruns it every 8 frames until it lands inside the cap). The contact frame also works out every chaser's
   // pad once (about 1,000 more than before the pad cache).
-  expect(plain.first).toBeLessThan(11000)
+  expect(plain.first).toBeLessThan(11300) // (11000 before step 4 and the outfield-fly rule: about 370 more)
   expect(dragged.first).toBeLessThan(16000)
-  expect(plain.idle).toBeLessThan(4500)
-  expect(dragged.rerun).toBeLessThan(14000)
+  expect(plain.idle).toBeLessThan(4900) // (4500 before step 4 and the outfield-fly rule: about 300 more; covering fielders now go through iscand)
+  expect(dragged.rerun).toBeLessThan(14300) // (14000 before step 4 and the outfield-fly rule)
   expect(plain.frame).toBeLessThan(5 * 70)
 })
 
@@ -567,7 +567,7 @@ test('step 2: cost of the round robin and of a full re-pick', () => {
   expect(Math.max(...rr)).toBeLessThan(6650) // (6500 before padwatch / lock; 6600 before step 4's call, about 25 with bit 2 off)
   expect(mean(rr)).toBeLessThan(4300) // (was 4000; the loose-ball checks add about 100)
   // the last re-pick frame may also work out the new CTRL's point (7500 before the loose-ball checks)
-  expect(Math.max(...full)).toBeLessThan(8100)
+  expect(Math.max(...full)).toBeLessThan(8500) // (8100 before step 4 and the outfield-fly penalty)
 })
 
 test('step 2: round robin evaluates one candidate a frame and keeps the pick without a change', () => {
@@ -1289,93 +1289,191 @@ test('step 3, step 2: B does not reset HOLD while the re-pick is pending', () =>
   expect(w.mem[0x06f7] & 0x0f ? w.mem[0x06e1] : 7).not.toBe(0)
 })
 
-// ---- Step 4 (FEATURES bit 2): the pitcher covers first when 1B plays the ball ----
-const COVER = (id) => id === 'assist-cover'
-const LEADCOVER = (id) => ['assist-lead', 'assist-cover'].includes(id)
-const ALL6 = (id) => ['assist-switch', 'assist-lead', 'assist-autorun', 'assist-lock', 'assist-cover'].includes(id) // 31
+// ---- Step 4 (FEATURES bit 2): infielders the game sent to cover a base can field balls in the hole ----
+const HOLE = (id) => id === 'assist-hole'
+const LEADHOLE = (id) => ['assist-lead', 'assist-hole'].includes(id)
+const ALL6 = (id) => ['assist-lead', 'assist-autorun', 'assist-lock', 'assist-hole'].includes(id) // the shipping set (25) + hole: 29
 const recAt = (pos) => 0x0470 + Object.keys(CODES).indexOf(pos) * 0x10
 const stateOf = (w, pos) => w.mem[recAt(pos) + 1]
-// The game's jobs on a ball to the right side: P and 1B chase, 2B covers first, SS second, 3B third, C home.
-// The ball sits in 1B's area, so 1B is CTRL.
-function p1Case({ on = COVER, human = true, ball = { state: 5, u: 166, h: 462 }, fielders = {} } = {}) {
-  const base = { P: { state: 3 }, C: { state: 0x0f }, '1B': { state: 3 }, '2B': { state: 9 }, '3B': { state: 0x0d }, SS: { state: 0x0b }, LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 } }
-  const w = world({ human, on, ball, fielders: { ...base, ...fielders } })
+// The game's jobs for a ball toward third (zone 4): P and 3B chase, 1B covers first, 2B second, SS third, C home.
+const JOBS_L = { P: { state: 3 }, C: { state: 0x0f }, '1B': { state: 9 }, '2B': { state: 0x0b }, '3B': { state: 3 }, SS: { state: 0x0d }, LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 } }
+// ... toward first (zones 0-1): P and 1B chase, 2B covers first, SS second, 3B third, C home.
+const JOBS_R = { P: { state: 3 }, C: { state: 0x0f }, '1B': { state: 3 }, '2B': { state: 9 }, '3B': { state: 0x0d }, SS: { state: 0x0b }, LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 } }
+function holeCase({ on = LEADHOLE, human = true, ball, jobs = JOBS_L, fielders = {} } = {}) {
+  const w = world({ human, on, ball, fielders: { ...jobs, ...fielders } })
   w.contact()
-  w.run = (n, who = '1B') => { for (let i = 0; i < n; i++) { w.nextFrame(); w.padFor(who) } }
+  w.run = (n, who) => { for (let i = 0; i < n; i++) { w.nextFrame(); w.padFor(who ?? Object.keys(CODES).find((p) => CODES[p] === w.ctrl()) ?? 'P') } }
   return w
 }
+const HOLE_L = { state: 5, u: 99, h: 384, du: 1.2, dh: -1.0 } // through the SS-3B hole: SS's ball
 
-for (const [name, on, human] of [['step 1, human', COVER, true], ['step 2, human', LEADCOVER, true], ['step 2, computer', LEADCOVER, false], ['shipping 31', ALL6, true]]) {
-  test(`step 4, ${name}: 1B plays the ball: P covers first (+C cleared); 2B, with SS on second, goes back to the chase`, () => {
-    const w = p1Case({ on, human })
-    w.mem[recAt('P') + 0x0c] = 0x55
-    w.run(30)
-    expect(w.ctrl()).toBe(7)
-    expect(stateOf(w, 'P')).toBe(8)
-    expect(w.mem[recAt('P') + 0x0c]).toBe(0)
-    expect([2, 3]).toContain(stateOf(w, '2B')) // a chaser again: AUTO takes him back toward his spot
-    expect(stateOf(w, 'SS')).toBe(0x0b)
-    expect(stateOf(w, '1B')).toBe(3)
+for (const [name, on, human] of [['step 2, human', LEADHOLE, true], ['step 2, computer', LEADHOLE, false], ['step 1, human', HOLE, true], ['29 (shipping + hole)', ALL6, true]]) {
+  test(`step 4, ${name}: the SS covering third takes the hole grounder; 3B goes to cover third (+C cleared)`, () => {
+    const w = holeCase({ on, human, ball: HOLE_L })
+    w.mem[recAt('3B') + 0x0c] = 0x55
+    w.run(20)
+    expect(w.ctrl()).toBe(10)
+    expect([2, 3]).toContain(stateOf(w, 'SS'))
+    expect(stateOf(w, '3B')).toBe(0x0c)
+    expect(w.mem[recAt('3B') + 0x0c]).toBe(0)
+    expect(stateOf(w, '2B')).toBe(0x0b)
+    expect(stateOf(w, '1B')).toBe(9)
   })
 }
 
-test('step 4: with nobody on second, 2B covers second instead', () => {
-  const w = p1Case({ fielders: { SS: { state: 0x0d }, '3B': { state: 0x0d } } })
-  w.run(30)
-  expect(stateOf(w, 'P')).toBe(8)
-  expect(stateOf(w, '2B')).toBe(0x0a)
+test('step 4: the 2B covering first takes the ball in the 1B-2B hole; 1B covers first', () => {
+  const w = holeCase({ jobs: JOBS_R, ball: { state: 5, u: 99, h: 384, du: 1.2, dh: 1.05 } })
+  w.run(20)
+  expect(w.ctrl()).toBe(8)
+  expect([2, 3]).toContain(stateOf(w, '2B'))
+  expect(stateOf(w, '1B')).toBe(8)
 })
 
-test('step 4: not while the pick may still change (1B CTRL for under 4 frames), and only for 1B', () => {
-  const w = p1Case()
-  w.run(12) // step 1's window: HOLD restarts every frame
-  expect(stateOf(w, 'P')).toBe(3)
-  expect(stateOf(w, '2B')).toBe(9)
-  for (const ball of [{ state: 5, u: 140, h: 392 }, { state: 5, u: 200, h: 420 }]) { // P's ball, 2B's ball (2B chasing)
-    const o = p1Case({ ball, fielders: { '2B': ball.u === 200 ? { state: 3 } : { state: 9 } } })
-    o.run(40, ball.u === 200 ? '2B' : 'P')
-    expect(o.ctrl()).not.toBe(7)
-    expect([2, 3]).toContain(stateOf(o, 'P'))
-  }
-})
-
-test('step 4: if P cannot cover (a "stay" job, or +E set), 2B stays on first', () => {
-  const stay = p1Case({ fielders: { P: { state: 1 } } })
-  stay.run(30)
-  expect(stateOf(stay, 'P')).toBe(1)
-  expect(stateOf(stay, '2B')).toBe(9)
-  const e = p1Case()
-  e.mem[recAt('P') + 0x0e] = 1
-  e.run(30)
-  expect(stateOf(e, 'P')).not.toBe(8)
-  expect(stateOf(e, '2B')).toBe(9)
-})
-
-test('step 4: nothing changes when bit 2 is clear, on special plays, or once the ball is held', () => {
-  const w = p1Case({ on: SW })
-  w.run(40)
-  expect(stateOf(w, 'P')).toBe(3)
-  expect(stateOf(w, '2B')).toBe(9)
+test('step 4: no swap with the switch off, on special plays, or for a ball in the air', () => {
+  const off = holeCase({ on: LEAD, ball: HOLE_L })
+  off.run(20)
+  expect(off.ctrl()).not.toBe(10) // (3B can't reach it: LF has it)
+  expect(stateOf(off, 'SS')).toBe(0x0d)
   for (const a of [0xba, 0xbb, 0x011a]) {
-    const s = p1Case()
+    const s = holeCase({ ball: HOLE_L })
     s.mem[a] = 1
-    s.run(40)
-    expect(stateOf(s, 'P'), `special ${a.toString(16)}`).toBe(3)
+    s.run(20)
+    expect(stateOf(s, 'SS'), `special ${a.toString(16)}`).toBe(0x0d)
   }
-  const h = p1Case({ ball: { state: 9, u: 166, h: 462 } })
-  h.run(40, 'P')
-  expect(stateOf(h, 'P')).toBe(3)
-  expect(stateOf(h, '2B')).toBe(9)
+  const fly = holeCase({ ball: { state: 3, u: 99, h: 384, du: 1.2, dh: -1.0, z: 0, dz: 2.0 } })
+  fly.run(30)
+  expect(stateOf(fly, 'SS')).toBe(0x0d)
 })
 
-test('step 4: cost on the frame it acts and after (shipping 31 against 27, same play)', () => {
+test('step 4: no swap without a partner (CTRL is not an infielder who chases), and +E set blocks it', () => {
+  const w = holeCase({ ball: HOLE_L, fielders: { '3B': { state: 0x0d, at: [152, 298] }, SS: { state: 0x0d } } }) // 3B also covering
+  w.run(20)
+  expect(w.ctrl()).not.toBe(10)
+  expect(stateOf(w, 'SS')).toBe(0x0d)
+  const e = holeCase({ ball: HOLE_L })
+  e.mem[recAt('SS') + 0x0e] = 1
+  e.run(20)
+  expect(stateOf(e, 'SS')).toBe(0x0d)
+  expect(stateOf(e, '3B')).toBe(3)
+})
+
+test('step 4: no swap when the covering infielder is only a little better after the pick has settled', () => {
+  // 3B has the ball; after the window and the contact re-pick the SS (covering third) is placed a few frames better
+  const w = holeCase({ ball: { state: 5, u: 170, h: 300 }, fielders: { '3B': { state: 3, at: [160, 300] }, SS: { state: 0x0d, at: [200, 320] } } })
+  w.run(20)
+  expect(w.ctrl()).toBe(9)
+  const ss = recAt('SS'); w.mem[ss + 2] = 166; w.mem[ss + 4] = 304; w.mem[ss + 5] = 1 // about as near as 3B
+  w.run(30)
+  expect(w.ctrl()).toBe(9)
+  expect(stateOf(w, 'SS')).toBe(0x0d)
+})
+
+const covers = (w) => ['1B', '2B', '3B', 'SS'].map((p) => stateOf(w, p) & 0xfe).filter((st) => st >= 8).sort().join(',')
+function swapB(others) {
+  const on = (id) => ['assist-switch', 'assist-lead', 'assist-hole'].includes(id)
+  const w = holeCase({ on, ball: { state: 5, u: 165, h: 296 }, fielders: { '3B': { state: 3, at: [160, 300] }, SS: { state: 0x0d, at: [200, 330] }, P: { state: 0x0f }, LF: { state: 0x0f }, CF: { state: 0x0f }, RF: { state: 0x0f }, ...others } })
+  w.run(20)
+  w.press = () => { w.nextFrame(); w.mem[0x012a] = 0x40; w.padFor(Object.keys(CODES).find((p) => CODES[p] === w.ctrl())); w.mem[0x012a] = 0; w.run(3); return w.ctrl() }
+  return w
+}
+
+test('step 4 + B: B goes from 3B to the SS covering third (swap: 3B covers third) and back again', () => {
+  const w = swapB({ '1B': { state: 0x0f }, '2B': { state: 0x0f } }) // nobody else to switch to
+  expect(w.ctrl()).toBe(9)
+  expect(w.press()).toBe(10)
+  expect([2, 3]).toContain(stateOf(w, 'SS'))
+  expect(stateOf(w, '3B')).toBe(0x0c)
+  expect(w.press()).toBe(9)
+  expect([2, 3]).toContain(stateOf(w, '3B'))
+  expect(stateOf(w, 'SS')).toBe(0x0c)
+})
+
+test('step 4 + B: with every base covered by the game, each B keeps first, second and third covered', () => {
+  const w = swapB({}) // JOBS_L: 1B covers first, 2B second, SS third
+  expect(covers(w)).toBe('10,12,8')
+  const seen = [w.ctrl()]
+  for (let i = 0; i < 6; i++) {
+    seen.push(w.press())
+    expect(covers(w), seen.join(' ')).toBe('10,12,8')
+    expect(['1B', '2B', '3B', 'SS'].filter((p) => [2, 3].includes(stateOf(w, p))).length).toBe(1)
+  }
+  expect(seen).toContain(10)
+})
+
+test('step 4: cost of a frame with covering infielders as candidates (29 against 27, same play)', () => {
   const costs = {}
-  for (const [name, on] of [['27', ALL5], ['31', ALL6]]) {
-    const w = p1Case({ on })
+  for (const [name, on] of [['27', ALL5], ['29', ALL6]]) {
+    const w = holeCase({ on, ball: HOLE_L })
     let max = 0
-    for (let i = 0; i < 45; i++) { w.nextFrame(); w.padFor('1B'); max = Math.max(max, w.cycles) }
+    for (let i = 0; i < 45; i++) { w.nextFrame(); w.padFor(Object.keys(CODES).find((p) => CODES[p] === w.ctrl()) ?? 'P'); max = Math.max(max, w.cycles) }
     costs[name] = max
   }
-  console.log('step 4 frame cycles, max over 45 frames (27, 31):', costs['27'], costs['31'])
-  expect(costs['31'] - costs['27']).toBeLessThan(800)
+  console.log('step 4 frame cycles, max over 45 frames (27, 29):', costs['27'], costs['29'])
+  expect(costs['29'] - costs['27']).toBeLessThan(3000)
+})
+
+// ---- Fly balls that come down in the outfield belong to the outfielders (owner) ----
+const SHALLOW_R = { state: 3, u: 99, h: 384, du: 1.34, dh: 1.0, z: 0, dz: 1.0 } // lands near (255, 500)
+for (const [name, on, human] of [['step 2, human', LEAD, true], ['step 2, computer', LEAD, false], ['step 1, human', () => false, true], ['shipping 25', (id) => ['assist-lead', 'assist-autorun', 'assist-lock'].includes(id), true], ['25 + hole', ALL6, true]]) {
+  test(`outfield fly, ${name}: RF (not the nearer 2B) from the first frames, and he stays`, () => {
+    const w = world({ on, human, ball: SHALLOW_R, fielders: { '2B': { state: 3, at: [225, 450] }, RF: { state: 3, at: [300, 560] }, CF: { state: 3 }, LF: { state: 3 }, P: { state: 3 } } })
+    w.contact()
+    const seq = []
+    for (let i = 0; i < 60; i++) { w.nextFrame(); w.padFor(Object.keys(CODES).find((p) => CODES[p] === w.ctrl()) ?? 'P'); seq.push(w.ctrl()) }
+    const tu = w.mem[0x06e4] | (w.mem[0x06e5] << 8)
+    expect(tu).toBeGreaterThanOrEqual(240)
+    expect(seq.slice(2).every((c) => c === 13), seq.join(' ')).toBe(true)
+  })
+}
+
+test('outfield fly: an infielder still gets it when no outfielder can get there', () => {
+  const w = world({ on: LEAD, ball: SHALLOW_R, fielders: { '2B': { state: 3, at: [225, 450] }, RF: { state: 3, at: [470, 760] }, CF: { state: 3, at: [470, 384] } } })
+  w.contact()
+  for (let i = 0; i < 40; i++) { w.nextFrame(); w.padFor(Object.keys(CODES).find((p) => CODES[p] === w.ctrl()) ?? 'P') }
+  expect(w.ctrl()).toBe(8)
+})
+
+test('infield fly (lands inside the infield): no outfield rule, the nearer infielder', () => {
+  const w = world({ on: LEAD, ball: { state: 3, u: 99, h: 384, du: 0.75, dh: 0.4, z: 0, dz: 1.2 }, fielders: { '2B': { state: 3, at: [200, 430] }, CF: { state: 3, at: [300, 384] }, RF: { state: 3 } } })
+  w.contact()
+  for (let i = 0; i < 40; i++) { w.nextFrame(); w.padFor(Object.keys(CODES).find((p) => CODES[p] === w.ctrl()) ?? 'P') }
+  expect(w.mem[0x06e4] | (w.mem[0x06e5] << 8)).toBeLessThan(224)
+  expect(w.ctrl()).toBe(8)
+})
+
+test('outfield fly that nobody can reach (step 1 pick / contact frames): an outfielder, not P', () => {
+  const w = world({ on: () => false, ball: { state: 3, u: 99, h: 384, du: 1.8, dh: 1.5, z: 0, dz: 1.6 }, fielders: { P: { state: 3 }, '1B': { state: 3 }, RF: { state: 3 }, CF: { state: 3 } } })
+  w.contact()
+  for (let i = 0; i < 5; i++) { w.nextFrame(); w.padFor(Object.keys(CODES).find((p) => CODES[p] === w.ctrl()) ?? 'P') }
+  expect(w.mem[0x06e4] | (w.mem[0x06e5] << 8)).toBeGreaterThan(300)
+  expect([12, 13]).toContain(w.ctrl())
+})
+
+test('outfield fly down the right-field line, shallow (U under 224): RF, not 1B', () => {
+  // lands near (195, 625): beyond first base, in shallow right field along the line
+  const w = world({ on: LEAD, ball: { state: 3, u: 99, h: 384, du: 1.0, dh: 2.2, z: 0, dz: 0.86 }, fielders: { '1B': { state: 3, at: [165, 540] }, RF: { state: 3, at: [250, 600] }, CF: { state: 3 } } })
+  w.contact()
+  const seq = []
+  for (let i = 0; i < 40; i++) { w.nextFrame(); w.padFor(Object.keys(CODES).find((p) => CODES[p] === w.ctrl()) ?? 'P'); seq.push(w.ctrl()) }
+  const tu = w.mem[0x06e4] | (w.mem[0x06e5] << 8), th = w.mem[0x06e6] | (w.mem[0x06e7] << 8)
+  expect(tu).toBeLessThan(224)
+  expect(th).toBeGreaterThan(560)
+  expect(seq.slice(2).every((c) => c === 13), `${tu},${th}: ` + seq.join(' ')).toBe(true)
+})
+
+test('step 4: a grounder that starts with a small hop (in the air for a few frames) still lets the SS take it', () => {
+  // LF can get to the ball's line before 3B can (it is through 3B), the SS covering third first of all: the contact
+  // re-pick (a free switch, while the hop is still up) must already see the SS, or LF takes control and the SS,
+  // whose partner is CTRL, never becomes a candidate.
+  const w = holeCase({ ball: { ...HOLE_L, z: 6, dz: 0.25 }, fielders: { '3B': { state: 3, at: [150, 220] }, LF: { state: 3, at: [222, 292] } } })
+  const seq = []
+  let z = 6 * 256, vz = 64 // the hop: up 16 frames, gravity 4/256 a frame (the harness does not move the ball itself)
+  for (let i = 0; i < 25; i++) {
+    z = Math.max(0, z + vz); vz = z > 0 ? vz - 4 : 0
+    w.mem[0x0458] = z & 255; w.mem[0x0459] = z >> 8; w.mem[0x0140] = vz & 255; w.mem[0x0141] = (vz >> 8) & 255
+    w.run(1); seq.push(w.ctrl())
+  }
+  expect(w.ctrl(), seq.join(' ')).toBe(10)
+  expect([2, 3]).toContain(stateOf(w, 'SS'))
+  expect(stateOf(w, '3B')).toBe(0x0c)
 })

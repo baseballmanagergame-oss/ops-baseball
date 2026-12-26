@@ -1391,6 +1391,9 @@ Results (shipping config, throws and runners on, the snapshot replays described 
 
 ## Assisted fielding, step 3: B switches fielder
 
+**2026-12-26:** owner: "Using B to switch fielders is confusing." `assist-switch` is now experimental (off by default, not
+in the menu); its code stays. The automatic pick is the only way control changes. See "Outfield flies" below.
+
 'assist-switch' ("B switches fielder", FEATURES bit 1) is a menu sub-switch, on by default; the default FEATURES byte
 is now 27 (lead + switch + autorun + lock).
 
@@ -1490,7 +1493,7 @@ about 100 measured plays it converted nobody: the game's job table always covers
 showed that a fielder holding the ball at a base, or throwing on from it, must still count as covering it. That
 check (`+D` holds the cover state) is kept as `covered`. Owner decision: replace it with "the pitcher covers first".
 
-### What step 4 does now (FEATURES bit 2, `assist-cover`, "Pitcher covers first"; experimental, off by default: P is too slow to the bag, see below)
+### "Pitcher covers first" (removed 2026-12-26; FEATURES bit 2 now means "Infielders field balls in the hole", see the step 4 section below)
 
 The trigger: a loose ball, CTRL is 1B (code 7) and has been for HOLD >= 4 frames, and no special play. This is the
 same on both sides. Then:
@@ -1585,6 +1588,125 @@ with nobody in its cover states at release or in flight.
 - 31 with the pass every frame: 50 (12, 13, 6, 15, 3, 1).
 - 31 with the pass one frame in 8: 39 (11, 9, 4, 12, 2, 1).
 - The earlier session measured 27 at 28, so these session-to-session numbers move by several frames.
+
+## Assisted fielding, step 4: infielders in the hole (experimental) and outfield flies (2026-12-26)
+
+Owner report: on balls in the SS-3B hole, 3B is the controlled fielder and the SS runs to cover third. On balls in the
+1B-2B hole, the 2B covers first. Then two more owner requests: B switching is confusing (the best fielder should be
+picked automatically), and outfielders must be assigned at once on flies that reach the outfield.
+
+**Diagnosis (confirmed).** At contact the job hand-out gives exactly one infielder a chase job and the rest cover jobs
+(job table in the step 4 section above). The pick only takes chasers (`iscand`: state 2/3), so a covering SS or 2B can
+never be picked, and B can't reach him either.
+
+### What was built
+
+- **FEATURES bit 2, `assist-hole`, "Infielders field balls in the hole": experimental, off by default, not in the
+  menu** (see the emulator check below). The pitcher-covers-first code is gone; it was off by owner decision. That
+  freed the space.
+  - `iscand` also takes a covering 1B, 2B, 3B or SS (state 8-F, `+E` clear) when all of these hold:
+    - the ball is on the ground, or in a grounder's first hop (AIRF 0, or LANDF less than 16 frames ahead; not a
+      pop-up or a liner);
+    - it isn't a special play;
+    - his **partner** chases (state 2/3, `+E` clear). The partner is the other infielder of the pair for his base
+      (`pa`/`pb`): 1B-2B at first, 2B-SS at second, 3B-SS at third, nobody at home.
+  - The partner doesn't have to be CTRL. A first version required that, and it failed: the contact pick often goes
+    to an outfielder on a hole ball, and from then on the SS could never become a candidate.
+  - The covering fielder is scored like any candidate (step 2 intercept, same margins and hysteresis).
+  - **Swap** (`setctrl`, used at every CTRL change, including `prov` at contact and B):
+    - the new CTRL gets state 2 (chase);
+    - his partner gets the new CTRL's "start covering" state (8/A/C/E), with `+C` = 0, as the hand-out does;
+    - so the base is never left open, and throws and forces use the game's own cover states.
+- **Outfield flies belong to the outfielders (always on, part of the pick).**
+  - When the ball is in the air (AIRF 1, a real landing point) and lands in the outfield, P, C and the infielders get
+    +$80 on their score: `ofpen` in step 2's walk (capped at $AF, still below "can't reach"), `ofpenc` in step 1's
+    pick (capped at $FE).
+  - Outfield test (`opchk`), in half pixels: a = |U - 99| / 2 and b = |H - 384| / 4. The landing point is in the
+    outfield when max + min / 4 >= 62: straight out that is U >= 224, a little nearer down the lines.
+  - So any outfielder who gets there in time comes first. An infielder still gets a ball no outfielder can reach.
+  - Not applied in a capped flight (AIRF 2): that point is the 239-frame point, not where the ball comes down.
+- **B switch (`assist-switch`, bit 1) is experimental now (off, not in the menu).** Its code is unchanged and nothing
+  else changed with it.
+- Default FEATURES = 25 (lead + autorun + lock). Code ends at **$B7FC**, 3 bytes short of the $B7FF limit.
+  - To fit, `iscand` lost its 1B..SS range check (the `pa`/`pb` tables hold only codes 7-10, so it was redundant).
+  - `opchk` rounds by a pixel here and there.
+  - `pickat` no longer skips covering fielders when bit 2 is off. That costs about 40 cycles per covering fielder in
+    a full pick; the cycle limits in the tests were raised with comments.
+
+### Emulator check (own Vite on 5237, own tab)
+
+Configs:
+
+| Config | Fixes |
+|---|---|
+| live 27 | the previous default: lead + B + autorun + lock |
+| ship 25 | this build's default |
+| hole 29 | ship 25 + `assist-hole` |
+
+Method:
+- Batted balls were injected into saved pre-pitch states (`c1`, `c12` computer side; `ha2`, `ha14` human side, with
+  autorun and a scripted throw to first).
+- At contact the ball's velocity is replaced. For grounders, the infielders are also given the game's jobs for that
+  zone (state and `+C`), because the real hand-out already ran for the real ball.
+- The page has to swallow `blur`/`visibilitychange` (RetroArch pauses when the tab loses focus). A worker timer
+  keeps the frame scheduler installed (timers are throttled in a hidden tab). Without these, plays stalled.
+
+**Grounders: who fields (\* = an out), keys c1 c12 ha2 ha14:**
+
+| Ball | live 27 | ship 25 | hole 29 |
+|---|---|---|---|
+| SS-3B hole (zone 4: 3B chases, SS covers third) | SS\* SS\* SS\* SS\* | SS\* SS\* SS\* SS\* | CF CF LF LF |
+| 1B-2B hole (zone 1: 1B chases, 2B covers first) | 2B\* 2B\* 2B 2B | 2B\* 2B\* 2B 2B | CF CF CF RF |
+| up the middle (just either side of the mound) | P, 3 outs | P, 3 outs | P, 2 outs + 1 lost run |
+| slow roller to P / in front of C | P, 3 + 3 outs | P, 3 + 4 outs | P |
+| slow roller up the 1B / 3B line | 1B / 3B | same | same |
+| total outs (32 balls) | 22 | 23 | 15 |
+
+- **This is why `assist-hole` is off.** With the swap, the SS (or 2B) is CTRL and is steered to our intercept point,
+  and every hole ball got through to the outfield.
+- Without it, the game's own cover run happens to cross the ball's line: SS on his way to third, 2B on his way to
+  first. He fields it automatically, while the player (or the computer) steers 3B or 1B, then the outfielder our pick
+  moves to at about frame 9.
+- Fielders move about 0.5 px a frame (U counted twice); a hard grounder is about 2.8.
+- In the traces the swapped SS's target jumps ahead toward home after the first hop's re-pick (`af1`, landing-point
+  base), to a point he can't reach. He is then still drifting there when the ball passes 8 px wide of him.
+- Options for the owner:
+  1. Leave it off: the game already fields these balls; only the control feel is off.
+  2. Fix the intercept for hopping grounders (aim at the nearest point of the ball's line he can reach, not the
+     hop's landing point) and re-test.
+  3. Hand the pad to the covering fielder without changing his job (needs research: PADSEL only feeds chasers).
+- Throws: no throw went to an uncovered base in any config. No saved state has a runner on first, so force outs and
+  double plays with a runner on first were not checked in the emulator; see the long WATCH run below.
+
+**Saved-state suite (151 real plays), live 27 vs ship 25:**
+- outs 50 vs 52 (ha11 and hp13 became outs; LF fields in both);
+- same fielder in every play, no swaps;
+- no throw to an uncovered base.
+
+**Lag, ship 25:** 37 slow frames in 1478 (0: 9, 3: 9, 4: 5, 12: 9, 5: 3, 7: 2), the same as the default's
+reference of about 37. The live-27 rerun was lost when Chrome discarded the tab.
+
+**Long WATCH run (c0, 40000 frames), ship 25:** 28 plays, 16 outs, 14 throws, none to an uncovered base, no loose-ball
+stretch (worst 515 frames). No runner on first came up, so no double play was tried.
+
+**Flies: frame of the first pick of the outfielder who takes the ball, live 27 vs ship 25.**
+- 56 injected flies (LF, CF, RF, both gaps, shallow LF/CF/RF, liners at 60 frames, three bloopers just over the
+  infield) and the 21 real flies in the saved states.
+- The contact frame itself has no CTRL (the landing simulation runs), and `prov` picks at frame 3.
+- Results:
+  - Deep, gap, shallow and liner flies: the right outfielder at frame 3 in both configs (identical).
+  - A shallow fly to centre between LF and CF goes LF at 3, then CF at 9: the contact re-pick's reach test. That is
+    an outfielder-to-outfielder change, the same in both configs.
+  - Bloopers just behind the infield (landing U 220-224): live picks SS (or 1B) at frame 3, then RF/CF at 9. Ship
+    picks LF/RF/CF at 3 with no infielder first.
+  - On the blooper behind SS, ship hands the ball back to SS at frame 41, once LF can't get there. SS catches it in
+    both configs. That is the "infielder still gets a ball nobody else reaches" rule.
+  - Outs: the same (24 vs 23, the one difference being a stalled play).
+- Unit tests cover the cases the saved states don't have:
+  - a shallow fly where 2B is nearer but RF gets there (RF from the first frames, both sides, step 1 and step 2);
+  - a shallow fly down the right-field line (U under 224);
+  - nobody able to reach (an outfielder, not P);
+  - an infield fly (no change).
 
 ## Ratings data (Task 12)
 
