@@ -77,3 +77,10 @@ encodings, value ranges seen). Values that cannot be confirmed are left at the t
 ## Later (not in this step)
 
 Roster editing, saved stats and seasons, online play.
+
+- **Switch hitters** (owner request, 2026-12-26): R.B.I. stores one fixed batting hand per player. Real
+  switch hitters (BaseballSim's bats = B) should bat from the side opposite the pitcher's throwing hand,
+  re-chosen whenever the pitcher changes. Needs research into where the game reads the batting hand at the
+  start of an at-bat (and whether it knows the pitcher's hand), then a small patch that picks the side at
+  that moment. Until then the team conversion gives switch hitters the side they used most against the
+  majority (right-handed) pitchers, i.e. left.
