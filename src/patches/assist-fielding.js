@@ -1997,9 +1997,12 @@ t2_a1:   LDX CHG
 t2_sim:  LDA #1
          STA AIRF
          JSR land
-         CLC
-         LDA FRAME
-         ADC NN
+         LDA NN                ; at most 239 frames ahead: T0 of 240 and up reads as "came down late" (0) below,
+         CMP #240              ; which on a very high fly made every reach collapse for a few frames and flipped
+         BCC t2_nn             ; the pick back and forth (a capped flight, AIRF 2, is exempt there anyway)
+         LDA #239
+t2_nn:   CLC
+         ADC FRAME
          STA LANDF
          JSR t2_t0
          SEC

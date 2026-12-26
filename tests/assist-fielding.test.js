@@ -1090,3 +1090,28 @@ test('shipping config: lock keeps control on a gap that switches without it, and
   expect(rel.slice(0, 20).every((x) => x === 10)).toBe(true)
   expect(rel.slice(20)).toContain(8)
 })
+
+test('step 2: a very high fly (over 240 frames up) keeps its pick and scores steady (T0 is not taken as "late")', () => {
+  // About 450 frames in the air, landing in front of CF. Every candidate's score must stay a reach score (below $B0),
+  // not jump to "cannot reach" and back as the frames left pass 240.
+  const w = world({ on: LEAD, ball: { state: 3, u: 99, h: 384, du: 0.45, dh: 0.05, z: 0, dz: 3.5 }, fielders: ALLC('P', '2B', 'SS', 'LF', 'CF', 'RF') })
+  w.contact(); repick(w, 'CF')
+  const ctrls = new Set(), high = []
+  for (let i = 0; i < 120; i++) {
+    w.nextFrame(); w.padFor('CF'); ctrls.add(w.ctrl())
+    for (const k of [8, 10, 12]) if (w.mem[0x06eb + k - 5] >= 0xb0 && w.mem[0x06eb + k - 5] < 0xfd) high.push([i, k, w.mem[0x06eb + k - 5]])
+  }
+  expect([...ctrls].length).toBe(1)
+  expect(high).toEqual([])
+})
+
+test('step 2: a fly 240-255 frames long is not taken as "came down late": a fielder 60 px off reaches it at once', () => {
+  // Flight of about 254 frames (dZ 1.99, gravity 1/64), landing near (197, 384). SS 30 U (60 px) short of it.
+  const w = world({ on: LEAD, ball: { state: 3, u: 99, h: 384, du: 0.4, dh: 0, z: 0, dz: 1.99 }, fielders: { SS: { state: 3, at: [167, 384] }, LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 } } })
+  w.contact(); repick(w, 'SS')
+  const left = (w.mem[0x06f6] - w.mem[0x01]) & 255
+  expect(left).toBeLessThan(240)
+  expect(left).toBeGreaterThan(220)
+  expect(w.ctrl()).toBe(10)
+  expect(w.mem[0x06eb + 10 - 5]).toBeLessThan(16) // reach at step 0 (before: T0 0, a reach of 8 px, several steps)
+})
