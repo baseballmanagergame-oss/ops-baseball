@@ -1875,6 +1875,47 @@ not get there.
   is not a candidate; outfielders are the only choice and none gets there. Whether the game sends the 2B to cover on
   a real shallow fly behind him was not checked. `assist-hole` admits covering infielders for grounders only.
 
+## Covering infielders: the losses checked, shallow flies, default on (2026-12-27)
+
+Owner: SS and 2B keep covering a base when they should be making the play. `assist-hole` (FEATURES bit 2) was off
+because it lost grounder outs (24 against 26).
+
+**The grounder-set losses were the game's random drop, not the swap.** Traced frame by frame (CTRL, PEND, scores,
+fielder states): on `ha2` midSS and mid2B, and `wg5` in the saved states, P has the ball up the middle and in both
+builds nobody is swapped before he reaches it; with bit 2 he gets there one frame earlier or later (the round robin
+also scores the covering infielders, so his own intercept search runs on other frames and his target moves by a
+pixel or two), and on that frame the game's drop check (6:`DDEC`, error on a batted ball still in state 3) fires:
+48-frame stumble, ball state 14. Only after the drop does the pick move to a covering 1B/2B (P is no longer a
+candidate), which is right: P cannot move. The drop is as likely either way: across all saved runs the 25 builds
+had 6 drops (one grounder set, four in the runner-on-first set, one saved state) and the 29 build 4. The `slow1B`
+and `slow3B` differences were one-frame borderline throws that flip between reruns. The earlier `holeL` loss on `c1`
+was already gone after the steering fixes (63ab68f). Nothing to fix in the swap.
+
+**Shallow flies.** On real saved-state flies the game does give cover jobs to the nearest middle infielder (e.g.
+`ha14`, a fly to (265, 514): 1B chases, 2B covers first, SS second; `wg10`, (266, 355): SS chases, 2B covers second).
+`iscand` now admits a covering infielder whenever the ball is on the ground or in the air with a real landing point
+(AIRF 0 or 1; it was ground and a grounder's first hop only). The outfield-fly rule (`ofpen`) still puts an
+outfielder who catches it ahead of him, so he only gets the balls no outfielder can catch. Not covered: a fly behind
+second when both middle infielders cover (no partner chasing, as `ha14` sL1/sL2).
+
+**25 against 29 (this build: runners narrowed, the fly change; keys c1 c12 ha2 ha14):**
+
+| Check | 25 | 29 |
+|---|---|---|
+| Grounders, outs (32) | 25 | 25 (midSS/mid2B on ha2: P's drop; holeR ha2/ha14 gained) |
+| Runner-on-first set, outs / DPs / uncovered throws | 15 / 0 / 0 | 21 / 0 / 0 |
+| Holes both sides (in the two sets above) | holeL 4+2, holeR 2+0 | holeL 4+4, holeR 4+4 |
+| 56 flies, outs | 25 | 30 (blooperR: 2B catches it, all four keys; RCgap c12) |
+| Shallow flies behind SS (sL1-3) and 2B (sR1-3), caught | 6 | 15 (sR1, sR2 all 2B; sL3 on c1) |
+| Saved states (151), outs / same fielder | 60 | 59 / 148 (`wg5`: P's drop) |
+| Lag set (frames over budget, sum) | 41 | 38 |
+| WATCH game (40000 frames) | 36 plays, 16 outs, 2 loose-ball flags | 26 plays, 16 outs, 1 |
+
+The WATCH games diverge after the first different play, so their play counts are not comparable.
+
+Decision: 29 matches or beats 25 everywhere except one saved-state out lost to the random drop, so bit 2 is on by
+default and back in the menu as "Covering infielders can make the play" (FEATURES 29).
+
 ## Investigation: fast runners beat out grounders to short (St. Louis, 2026-12-26)
 
 Owner report: against St. Louis, their fastest runners beat out any ground ball to the owner's SS. Investigated

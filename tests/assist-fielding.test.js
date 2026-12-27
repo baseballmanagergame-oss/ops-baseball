@@ -1377,7 +1377,7 @@ test('step 4: the 2B covering first takes the ball in the 1B-2B hole; 1B covers 
   expect(stateOf(w, '1B')).toBe(8)
 })
 
-test('step 4: no swap with the switch off, on special plays, or for a ball in the air', () => {
+test('step 4: no swap with the switch off, on special plays, or on a fly to left that LF catches', () => {
   const off = holeCase({ on: LEAD, ball: HOLE_L })
   off.run(20)
   expect(off.ctrl()).not.toBe(10) // (3B can't reach it: LF has it)
@@ -1715,6 +1715,37 @@ for (const [name, on, human] of [['step 2 + autorun, human', LEADRUN, true], ['s
     expect(r2.by).toBe('SS') // he catches it
   })
 }
+
+// Step 4 on shallow flies: the game's jobs on a real fly behind 2B (saved states, e.g. ha14 at (265, 514)) send the
+// 2B to cover first and the SS to second; mirrored here: a fly behind 2B with 2B covering first (1B chases), and one
+// behind short with the SS covering second (2B chases). With assist-hole the covering one takes it, his partner
+// covers his base; without it nobody catches it.
+const BEHIND_2B = { state: 3, u: 106, h: 384, du: 1.40, dh: 0.567, z: 7, dz: 0.78 }
+const DEEP_2B = { '1B': { state: 3, at: [150, 500] }, '2B': { state: 9, at: [216, 432] }, SS: { state: 0x0b, at: [216, 336] }, '3B': { state: 0x0d, at: [160, 288] }, LF: { state: 3, at: [280, 208] }, CF: { state: 3, at: [336, 384] }, RF: { state: 3, at: [280, 560] } }
+const DEEP_SS_COV = { ...DEEP_SS, '2B': { state: 3, at: [216, 432] }, SS: { state: 0x0b, at: [216, 336] }, '1B': { state: 9, at: [150, 500] } }
+for (const [name, on, human] of [['29, human', ALL6, true], ['lead + hole, computer', LEADHOLE, false]]) {
+  test(`step 4, ${name}: shallow fly behind 2B: the 2B covering first catches it, 1B covers first`, () => {
+    const w = world({ on, human, ball: BEHIND_2B, fielders: DEEP_2B })
+    w.contact()
+    const r = simPlay(w, { frames: 200 })
+    expect(r.by, r.ctrlSeq.map(ctrlName).join(' ')).toBe('2B')
+    expect(stateOf(w, '1B') & 0xfe).toBe(8)
+  })
+  test(`step 4, ${name}: shallow fly behind SS: the SS covering second catches it, 2B covers second`, () => {
+    const w = world({ on, human, ball: BEHIND_SS, fielders: DEEP_SS_COV })
+    w.contact()
+    const r = simPlay(w, { frames: 200 })
+    expect(r.by, r.ctrlSeq.map(ctrlName).join(' ')).toBe('SS')
+    expect(stateOf(w, '2B') & 0xfe).toBe(0x0a)
+  })
+}
+test('step 4 off: the covering 2B is left alone on the shallow fly behind him', () => {
+  const w = world({ on: LEAD, human: false, ball: BEHIND_2B, fielders: DEEP_2B })
+  w.contact()
+  const r = simPlay(w, { frames: 200 })
+  expect(r.by).not.toBe('2B')
+  expect(stateOf(w, '2B') & 0xfe).toBe(8)
+})
 
 test('step 2: a just-picked P (slot 0) is scored by the round robin next frame (RR wraps to RF, slot 8)', () => {
   // A slow roller in front of the mound: P is picked by the contact re-pick.

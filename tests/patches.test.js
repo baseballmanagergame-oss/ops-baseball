@@ -172,7 +172,7 @@ test('assisted fielding: "Aim ahead of the ball" sits right after its parent and
 test('assisted fielding: "Fielder starts running on his own" (bit 3) and "Keep control while steering" (bit 4) are menu sub-switches, on by default', () => {
   const ids = FIXES.map((f) => f.id)
   expect(ids.slice(ids.indexOf('assist'))).toEqual(['assist', 'assist-lead', 'assist-switch', 'assist-hole', 'assist-autorun', 'assist-lock', 'ratings'])
-  expect(byId('assist-hole')).toMatchObject({ requires: 'assist', label: 'Infielders field balls in the hole', patches: [] })
+  expect(byId('assist-hole')).toMatchObject({ requires: 'assist', label: 'Covering infielders can make the play', patches: [] })
   expect(byId('assist-switch')).toMatchObject({ requires: 'assist', label: 'B switches fielder', patches: [] })
   expect(byId('assist-autorun')).toMatchObject({ requires: 'assist', label: 'Fielder starts running on his own', patches: [] })
   expect(byId('assist-lock')).toMatchObject({ requires: 'assist', label: 'Keep control while steering', patches: [] })
@@ -183,7 +183,7 @@ test('assisted fielding: "Fielder starts running on his own" (bit 3) and "Keep c
   expect(features({ ...no, 'assist-autorun': false })).toEqual({ offset: 0x6010, bytes: [16] })
   expect(features({ 'assist-lead': false, 'assist-autorun': false, 'assist-lock': false, 'assist-hole': false, 'assist-switch': true })).toEqual({ offset: 0x6010, bytes: [2] })
   expect(features({ 'assist-lead': false, 'assist-autorun': false, 'assist-lock': false, 'assist-switch': false, 'assist-hole': true })).toEqual({ offset: 0x6010, bytes: [4] })
-  expect(byId('assist-hole').experimental).toBe(true) // off unless asked for, not in the menu (see the notes)
+  expect(byId('assist-hole').experimental).toBeUndefined() // signed off 2026-12-27: on by default, in the menu
   expect(features({ assist: false, 'assist-autorun': true })).toBeUndefined()
   expect(isOn({ assist: false }, 'assist-lock')).toBe(false)
 })
@@ -192,13 +192,14 @@ test('experimental fixes are off unless explicitly on, and not in the menu; assi
   expect(byId('assist-lead').experimental).toBeUndefined()
   expect(isOn({}, 'assist-lead')).toBe(true)
   expect(isOn({ 'assist-lead': false }, 'assist-lead')).toBe(false)
-  // Defaults: step 2 (lead), autorun and lock on (FEATURES = 1 + 8 + 16). "B switches fielder" (bit 1; owner: confusing,
-  // the automatic pick decides) and "Infielders field balls in the hole" (bit 2) are experimental: only when asked for
-  expect(buildPatches(PATCHABLE_CRC, {}).find((x) => x.offset === 0x6010)).toEqual({ offset: 0x6010, bytes: [25] })
-  expect(buildPatches(PATCHABLE_CRC, { 'assist-switch': true }).find((x) => x.offset === 0x6010)).toEqual({ offset: 0x6010, bytes: [27] })
-  expect(buildPatches(PATCHABLE_CRC, { 'assist-hole': true }).find((x) => x.offset === 0x6010)).toEqual({ offset: 0x6010, bytes: [29] })
+  // Defaults: step 2 (lead), covering infielders (hole), autorun and lock on (FEATURES = 1 + 4 + 8 + 16 = 29).
+  // "B switches fielder" (bit 1; owner: confusing, the automatic pick decides) is experimental: only when asked for.
+  expect(buildPatches(PATCHABLE_CRC, {}).find((x) => x.offset === 0x6010)).toEqual({ offset: 0x6010, bytes: [29] })
+  expect(buildPatches(PATCHABLE_CRC, { 'assist-switch': true }).find((x) => x.offset === 0x6010)).toEqual({ offset: 0x6010, bytes: [31] })
+  expect(buildPatches(PATCHABLE_CRC, { 'assist-hole': false }).find((x) => x.offset === 0x6010)).toEqual({ offset: 0x6010, bytes: [25] })
+  expect(isOn({}, 'assist-hole')).toBe(true)
   expect(byId('assist-switch').experimental).toBe(true)
-  expect(MENU_FIXES.map((f) => f.id)).toEqual(FIXES.filter((f) => !['assist-switch', 'assist-hole'].includes(f.id)).map((f) => f.id))
+  expect(MENU_FIXES.map((f) => f.id)).toEqual(FIXES.filter((f) => f.id !== 'assist-switch').map((f) => f.id))
   withFixes([{ id: 'exp-x', label: 'X', experimental: true, patches: [{ offset: 0x300, bytes: [1] }] }], () => {
     expect(buildPatches(PATCHABLE_CRC, {})).not.toContainEqual({ offset: 0x300, bytes: [1] })
     expect(buildPatches(PATCHABLE_CRC, { 'exp-x': true })).toContainEqual({ offset: 0x300, bytes: [1] })

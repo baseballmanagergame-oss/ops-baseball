@@ -23,7 +23,9 @@ const assistAutorun = { id: 'assist-autorun', label: 'Fielder starts running on 
 const assistLock = { id: 'assist-lock', label: 'Keep control while steering', requires: 'assist', patches: [] }
 // Human side: a new B press in the chase gives control to the next fielder; no automatic switch then (FEATURES bit 1).
 const assistSwitch = { id: 'assist-switch', label: 'B switches fielder', requires: 'assist', experimental: true, patches: [] } // owner: confusing; the pick decides
-const assistHole = { id: 'assist-hole', label: 'Infielders field balls in the hole', requires: 'assist', experimental: true, patches: [] } // the steered SS/2B missed the hole balls the game's cover run fields (notes)
+// An infielder the game sent to cover a base can be picked for a grounder in the hole or a shallow fly behind him;
+// his partner takes the base (FEATURES bit 2). On by default since 2026-12-27 (notes: "Covering infielders").
+const assistHole = { id: 'assist-hole', label: 'Covering infielders can make the play', requires: 'assist', patches: [] }
 export const FIXES = [throwArc, fasterRunners, assist, assistLead, assistSwitch, assistHole, assistAutorun, assistLock, ratings]
 // The fixes the app shows and stores settings for.
 export const MENU_FIXES = FIXES.filter((f) => !f.experimental)

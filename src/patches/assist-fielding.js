@@ -46,8 +46,8 @@ BZF    = $0458        ; ball height fraction
 BZ     = $0459        ; ball height, px (low byte)
 BZH    = $045A        ; ball height, high byte (the game keeps 24 bits and clamps at 0)
 POSTAB = $D9FB        ; start spots: 6-byte rows by code - 5: U lo, U hi, H lo, H hi, speed, arm
-FEATURES = ${ASSIST.FEATURES} ; bit 0: step 2 (intercept pick); bit 1: B switches (step 3); bit 2: covering infielders
-                      ; field balls in the hole (step 4); bit 3: human CTRL runs on his own (autorun); bit 4: lock
+FEATURES = ${ASSIST.FEATURES} ; bit 0: step 2 (intercept pick); bit 1: B switches (step 3); bit 2: covering infielders can
+                      ; make the play: hole grounders, shallow flies behind them (step 4); bit 3: human CTRL runs on his own (autorun); bit 4: lock
 WINDOW = 12           ; step 1: the pick switches with no hysteresis while frame counter - contact frame < 12
                       ; (the contact frame and the 11 after it), once per play
 
@@ -606,8 +606,8 @@ bp_e0:   CLC
 ; =====================================================================================================
 ; STEP 4 (FEATURES bit 2): infielders the game sent to cover a base can field balls in the hole (owner report: the
 ; SS covering third on a ball in the SS-3B hole, the 2B covering first on one in the 1B-2B hole). iscand also takes
-; a covering 1B, 2B, 3B or SS (state 8-F, +E clear) while the ball is on the ground (or a grounder's first hop) and not
-; on special plays, when his partner chases (state 2/3, +E clear): the other infielder of the pair for his base (pa/pb:
+; a covering 1B, 2B, 3B or SS (state 8-F, +E clear) while the ball is on the ground or in the air with a landing point
+; (AIRF 0/1; the outfield-fly rule, ofpen, still puts outfielders who catch it first) and not on special plays, when his partner chases (state 2/3, +E clear): the other infielder of the pair for his base (pa/pb:
 ; 1B-2B at first, 2B-SS at second, 3B-SS at third). Scores, margins and B are as for any
 ; candidate. When he becomes CTRL (setctrl), the swap: he starts chasing (state 2) and his partner takes his base's
 ; "start covering" state (8/A/C/E), as the job hand-out at contact does (+C = 0), so the base is never left open.
@@ -2127,14 +2127,10 @@ iscand:  TXA
          CMP #1                ; end of one that has another chained after it.)
          BEQ ic_no
 ic_pv:
-         LDA AIRF              ; on the ground, or a hop that comes down within 16 frames (a grounder's
-         BEQ ic_g              ; first bounce; not a pop-up or a liner)
-         LDA LANDF
-         SEC
-         SBC FRAME
-         CMP #16
+         LDA AIRF              ; on the ground or in the air with a landing point (AIRF 0/1: grounders, and
+         CMP #2                ; shallow flies behind a covering SS or 2B, owner report); not a capped flight
          BCS ic_no
-ic_g:
+
          LDA SPBA
          ORA SPBB
          ORA SP11A
