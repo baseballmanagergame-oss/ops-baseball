@@ -616,21 +616,37 @@ SP11A  = $011A
 ; 3B-SS at third; none at home.
 pa:      .byte 7, 8, 9, 0
 pb:      .byte 8, 10, 10, 0
-; ofpen: a fly that comes down in the outfield (opchk) belongs to the outfielders (owner): the
-; score A of slot X (P..SS) goes up by $80, capped at $AF, so any outfielder who gets there in time comes first and
-; an infielder still beats an outfielder who cannot. ofpenc: the same for pickat's distance scores (X = code),
-; capped at $FE instead (an outfielder who is merely far still beats him). Changes Y.
+; ofpen: a fly that comes down in the outfield (opchk) belongs to the outfielders (owner), but a catch comes before
+; a ball taken on the roll (owner report: shallow flies behind short went to an outfielder who could only field the
+; bounce, while the SS could have caught it). Step 2 score A of slot X (K = the step he first reaches it at; step 0
+; is the landing point, so K = 0 is a catch):
+;   outfielder, K = 0: A          infielder (P..SS), K = 0: A + $40
+;   outfielder, K > 0: A + $60    infielder, K > 0: A + $80      (the last two capped at $AF)
+; Step-0 scores are under $10, step-1 and later ones at least $10 - bias, so an outfielder who catches it comes first,
+; then an infielder who catches it, then an outfielder on the roll, then an infielder on the roll (who needs a 4
+; steps (32 frames) earlier reach to beat the outfielder there). Anyone who reaches it still beats anyone who cannot
+; ($B0 and up). ofpenc: pickat's distance scores (X = code), + $80 for P..SS, capped at $FE (step 1's pick at
+; contact: an outfielder who is merely far still beats him). Changes Y.
 OFR    = 62
-ofpen:   CPX #6
-         BCS op_r
-         JSR opchk
+ofpen:   JSR opchk
          BCC op_r
-         ADC #$7F              ; (carry set: + $80)
+         LDY K
+         BEQ op_k0
+         CPX #6                ; on the roll
+         BCS op_of
+         ADC #$80              ; (carry clear: infielder) + $80
          BCS op_c
-         CMP #$B0
+         BCC op_cap
+op_of:   ADC #$5F              ; (carry set: outfielder) + $60
+         BCS op_c
+op_cap:  CMP #$B0
          BCC op_r
 op_c:    LDA #$AF
 op_r:    RTS
+op_k0:   CPX #6                ; a catch: an outfielder keeps his score
+         BCS op_r
+         ADC #$40              ; (carry clear) an infielder + $40
+         RTS
 ofpenc:  CPX #11
          BCS op_r
          JSR opchk

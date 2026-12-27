@@ -1839,6 +1839,42 @@ the current one (segments go up, so they cannot overlap).
   ways, `ha2` slow roller to 3B, `ha14` slow roller to 1B). It still does not beat new 25 everywhere, so
   `assist-hole` stays experimental.
 
+### Shallow flies behind the infield: a catch before a ball on the roll (2026-12-26, later)
+
+Owner report: on shallow flies behind short the SS should have ranged back, but an outfielder was picked and could
+not get there.
+
+- **Cause (emulator trace, state `c1`, fly to about (240, 330) in 90 frames).** The SS starts at about (216, 336),
+  16 U short of the landing point, and can catch it. No outfielder can. But the walk goes on along the ball's line
+  after it lands, so CF "reaches" it on the roll a few steps later. His score was raw (about $40), the SS's was his
+  catch plus the outfield-fly penalty ($80): CF won the contact re-pick. The SS got it only at frame 33 or so, when
+  CF's roll score had grown past his.
+- **Fix (`ofpen`).** For a fly into the outfield, step 0 of the walk is a catch. Outfielder catch: raw; infielder
+  catch: + $40; outfielder on the roll: + $60; infielder on the roll: + $80 (capped at $AF as before). So an
+  outfielder who catches it still comes first, then an infielder who catches it, then the outfielders on the roll.
+  Anyone who reaches it still beats anyone who cannot. The at-contact pick (`ofpenc`, step 1's distance pick) is
+  unchanged, so a real outfield fly still has its outfielder from frame 3.
+- Tests: the SS takes the fly behind him after the contact re-pick and catches it (unit model with movement;
+  computer, human with autorun, shipping 25). The intercept-pick fly test now expects CF's roll score + $60.
+
+**Emulator, shallow flies behind SS (sL1-3) and 2B (sR1-3), keys c1 c12 ha2 ha14 (who fields, \* = caught):**
+
+| Fly | before | after |
+|---|---|---|
+| sL1 (232, 318), 80 frames | SS\* SS\* SS\* LF (SS picked at 9) | same |
+| sL2 (240, 330), 90 frames | SS\* SS\* SS\* CF (SS picked at 33, after LF, CF) | SS\* SS\* SS\* CF (SS picked at 9) |
+| sL3 (250, 305), 100 frames | LF LF LF LF | same |
+| sR1-3 behind 2B | RF or CF, none caught | same |
+
+- The 56-fly set: outs 24 and 24, the same fielder in every play. The bloopers behind short (`blooperL`) now go to
+  the SS at frame 9 instead of 41 (caught in both). On `shLF` the SS is picked at 9, then LF at 31 when he no longer
+  gets there; nobody catches it in either build (CF fields the roll).
+- Saved states: 61 outs, the same fielder in all 151. Grounders 26 of 32. Lag set 38.
+- **Not fixed: a covering infielder.** On `ha14` (sL) and all the sR cases the SS or 2B nearest the ball is covering a
+  base (state A/B: the game's job hand-out at contact, from the real ball's direction before the injection), so he
+  is not a candidate; outfielders are the only choice and none gets there. Whether the game sends the 2B to cover on
+  a real shallow fly behind him was not checked. `assist-hole` admits covering infielders for grounders only.
+
 ## Ratings data (Task 12)
 
 Two local-only scripts build the committed data; neither file holds names or ROM bytes.

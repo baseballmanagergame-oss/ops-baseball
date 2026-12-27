@@ -700,7 +700,8 @@ test('step 2: a fly is picked by intercept time from its landing point', () => {
   const t0 = (w.mem[0x06f6] - w.mem[0x01]) & 255
   const cf = walkModel(7, { u: 330, h: 384, speed: 0x90 }, { u: tgt[0], h: tgt[1], uf: 0x80, hf: 0x80 }, 477, -149, 0, t0)
   expect(cf.score).toBe(8)
-  expect(w.mem[0x06eb + 7]).toBe(effOf(7, cf.score))
+  // (a fly into the outfield taken one step after it lands: ofpen adds $60 for an outfielder on the roll)
+  expect(w.mem[0x06eb + 7]).toBe(effOf(7, cf.score) + 0x60)
   expect(w.mem[0x06eb + 6]).toBeGreaterThan(w.mem[0x06eb + 7])
   expect(w.ctrl()).toBe(12)
 })
@@ -1695,3 +1696,21 @@ test('step 4: a change during the contact re-pick (another re-pick chained, PEND
   w.run(12)
   expect(w.ctrl()).toBe(10)
 })
+
+// Shallow flies behind the infield (owner report): no outfielder can catch it, but the SS can; an outfielder only
+// gets to it on the roll. Positions and flight as seen in the emulator (saved state c1, landing near (232, 333)).
+const BEHIND_SS = { state: 3, u: 106, h: 384, du: 1.40, dh: -0.567, z: 7, dz: 0.78 }
+const DEEP_SS = { '3B': { state: 0x0d, at: [160, 288] }, SS: { state: 3, at: [216, 336] }, LF: { state: 3, at: [280, 208] }, CF: { state: 3, at: [336, 384] }, RF: { state: 3, at: [280, 560] } }
+for (const [name, on, human] of [['step 2 + autorun, human', LEADRUN, true], ['step 2, computer', LEAD, false], ['shipping 25', (id) => ['assist-lead', 'assist-autorun', 'assist-lock'].includes(id), true]]) {
+  test(`shallow fly behind SS that no outfielder can catch, ${name}: the SS takes it after the contact re-pick`, () => {
+    const w = world({ on, human, ball: BEHIND_SS, fielders: DEEP_SS })
+    w.contact()
+    const r = simPlay(w, { frames: 12 })
+    const tu = w.mem[0x06e4] | (w.mem[0x06e5] << 8)
+    expect(tu, 'lands in the outfield (the outfield-fly rule applies)').toBeGreaterThanOrEqual(224)
+    const r2 = simPlay(w, { frames: 200 })
+    const seq = r.ctrlSeq.concat(r2.ctrlSeq)
+    expect(seq.slice(10).every((c) => c === 10), seq.map(ctrlName).join(' ')).toBe(true)
+    expect(r2.by).toBe('SS') // he catches it
+  })
+}
