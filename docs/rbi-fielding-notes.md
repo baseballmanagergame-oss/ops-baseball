@@ -1789,6 +1789,56 @@ with the intercept search; **new 29** = new 25 + `assist-hole`. Runner on first 
   on grounders (24 against 26), the saved states (60 against 61) and the long WATCH run, the one 2-out play is lost,
   and the WATCH run had two long stretches.
 
+### Follow-up: lag split, the "just picked" search, and a bit-2 fix (2026-12-26, later)
+
+**Lag split** (the lag set: slow frames over 250 frames after contact in six saved states; the set is deterministic
+per build, but a change in who fields a ball changes the play and with it the count, so a frame or two either way
+is not a cost signal):
+
+| Build | 0 | 3 | 4 | 5 | 7 | 12 | Total |
+|---|---|---|---|---|---|---|---|
+| live 25 (before the intercept search) | 9 | 9 | 5 | 3 | 2 | 9 | 37 |
+| 2f78545 (search, SLACK 12) | 11 | 5 | 5 | 6 | 6 | 9 | 42 |
+| search off (SLACK 0), low hops on, (a) | 11 | 11 | 6 | 4 | 6 | 9 | 47 |
+| (a) no search in the "just picked" eval, SLACK 12 | 11 | 5 | 5 | 4 | 6 | 9 | 40 |
+| (a), SLACK 8 | 11 | 5 | 5 | 4 | 6 | 9 | 40 |
+| (a), SLACK 12, low hops off | 11 | 10 | 5 | 4 | 2 | 9 | 41 |
+| **(a') as (a), and the round robin scores the new CTRL next frame (kept)** | 11 | 5 | 5 | 3 | 5 | 9 | **38** |
+
+- The search itself is not what costs: with it off the count went up. The extra slow frames follow the plays.
+- (a) alone lost 2 outs on the grounder set (24 of 32: P up the middle on `ha2` was steered at his first in-time
+  point for up to 9 frames). (a') gets them back: 26 of 32, saved states 61 of 151 (same fielder in 150).
+- SLACK 8 measured the same as 12, so 12 stays. The optional cap on the walk (6 steps past first reach) was not
+  needed and was not built.
+- Code: `evaly` is `eval` with FL's starting bits in Y; bit 4 skips the search. UPDATE's "just picked" call uses it,
+  then sets RR to the slot before CTRL's.
+
+**Bit-2 fix.** `iscand`'s "no covering fielder at the provisional pick" rule tested PEND = 1 only. PEND is also 1 at
+the first slot of every re-pick and in the scan at the end of a re-pick with another chained after it, so a covering
+infielder could never be scored or kept there. It now needs PEND = 1 and no CTRL (the provisional pick is the only
+such time). Test: a change during the contact re-pick still lets the covering SS win.
+
+**Assembler.** `.org` refuses a label on its own line (the label would get the old address) and an address below
+the current one (segments go up, so they cannot overlap).
+
+**`assist-hole` against the new default** (new 25 = this build; new 29 = new 25 + bit 2):
+
+| Check | new 25 | new 29 |
+|---|---|---|
+| Injected grounders (32), outs | 26 | 24 |
+| Runner on first (24), outs / DPs | 15 / 0 | 21 / 0 |
+| Saved states (151), outs; same fielder as new 25 | 61 | 61; 148 |
+| Saved states, runner-on-first outs; 2-out plays | 19; 1 | 19; 1 |
+| Throws to an uncovered base | 0 | 0 |
+| Lag set | 38 | 38 |
+
+- The long WATCH run gave only 11 plays in 40000 frames in both builds this time (4-5 outs, no stretch over 600
+  frames, no uncovered throw), against about 30 earlier, so it says little.
+- New 29 is level on saved states and lag and better with a runner on first. On the plain grounder set it gains 2
+  outs in the 1B-2B hole (2B fields them on the human side) but loses 4 on the human side (`ha2` up the middle both
+  ways, `ha2` slow roller to 3B, `ha14` slow roller to 1B). It still does not beat new 25 everywhere, so
+  `assist-hole` stays experimental.
+
 ## Ratings data (Task 12)
 
 Two local-only scripts build the committed data; neither file holds names or ROM bytes.

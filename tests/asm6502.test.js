@@ -130,3 +130,10 @@ test('.org starts a new segment: labels resolve across segments, bytes is the fi
   expect(assemble('NOP', 0xa000).segments).toEqual([{ origin: 0xa000, bytes: [0xea] }])
   expect(() => assemble('.org xx', 0xa000)).toThrow(/org/)
 })
+
+test('.org: no label on its own line, and no going back over code already placed', () => {
+  expect(() => assemble('NOP\nhere: .org $BC00\nRTS', 0xa000)).toThrow(/label/)
+  expect(() => assemble('NOP\nNOP\n.org $A001\nRTS', 0xa000)).toThrow(/backward|overlap/)
+  expect(() => assemble('NOP\n.org $A000\nRTS', 0xa000)).toThrow(/backward|overlap/)
+  expect(assemble('NOP\n.org $A001\nRTS', 0xa000).segments).toEqual([{ origin: 0xa000, bytes: [0xea] }, { origin: 0xa001, bytes: [0x60] }])
+})

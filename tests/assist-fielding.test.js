@@ -500,6 +500,16 @@ function repick(w, pos) {
   return frames
 }
 const ALLC = (...ps) => Object.fromEntries(ps.map((p) => [p, { state: 3 }]))
+const tgtOf = (w) => [w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]
+// Frames until the round robin has scored CTRL again (his intercept search runs then); returns the model at that frame.
+function toSearch(w, pos) {
+  for (let n = 0; n < 10; n++) {
+    const model = modelPick(w)
+    w.nextFrame(); w.padFor(pos)
+    if (w.mem[ASSIST.RR] === CODES[pos] - 5) return model
+  }
+  throw new Error('round robin never reached CTRL')
+}
 function leadPick(ball, chasers, extra = {}, human = true) {
   const fielders = { ...ALLC(...chasers), ...extra }
   const w = world({ human, on: LEAD, ball: { state: 5, ...ball }, fielders })
@@ -562,8 +572,12 @@ test('step 2: the computer steers its pick at the intercept point, not at the ba
   // He first reaches the ball at (185, 312); with 12 px of slack at (194, 304), one step on, across from him
   expect(model.raw[5].point).toEqual([185, 312])
   expect(model.raw[5].aim).toEqual([194, 304])
-  expect([w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]).toEqual(model.raw[5].aim)
-  expect(w.padFor('SS', 0x01)).toBe(0x06) // down and left toward (188, 304), 6 U below it; toward the ball (99, 384) would be down only
+  // Just picked: TGT is his first in-time point; the search runs at his next round-robin turn
+  expect(tgtOf(w)).toEqual(model.raw[5].point)
+  const m2 = toSearch(w, 'SS')
+  expect(tgtOf(w)).toEqual(m2.raw[5].aim)
+  expect(m2.raw[5].aim).not.toEqual(m2.raw[5].point)
+  expect(w.padFor('SS', 0x01)).toBe(0x06) // down and left toward his point, 6 U below it; toward the ball would be down only
 })
 
 test('step 2: cost of the round robin and of a full re-pick', () => {
@@ -1066,9 +1080,11 @@ test('step 2 + autorun: the autorunning human CTRL is steered at his intercept p
   const w = world({ on: LEADRUN, ball: { state: 5, u: 99, h: 384, du: 1.2, dh: -1.0 }, fielders: ALLC(...INF) })
   w.contact(); repick(w, 'SS')
   expect(w.ctrl()).toBe(10)
-  expect([w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]).toEqual([194, 304]) // (the search's point)
+  expect(tgtOf(w)).toEqual([185, 312]) // just picked: his first in-time point
+  const m2 = toSearch(w, 'SS')
+  expect(tgtOf(w)).toEqual(m2.raw[5].aim) // (the search's point, at his round-robin turn)
   w.nextFrame(); w.nextFrame()
-  expect(w.padFor('SS', 0)).toBe(0x06) // down and left toward (194, 304) with no pad; at the ball would be down only
+  expect(w.padFor('SS', 0)).toBe(0x06) // down and left toward his point with no pad; at the ball would be down only
 })
 
 test('step 1 + autorun: the autorunning human CTRL is steered at the crossing point too', () => {
@@ -1661,4 +1677,21 @@ test('step 4: no swap at the provisional pick of the contact frame, only at the 
   w.run(12)
   expect(w.ctrl()).toBe(10)
   expect(stateOf(w, '3B')).toBe(0x0c)
+})
+
+test('step 4: a change during the contact re-pick (another re-pick chained, PEND 1) still lets the covering SS win', () => {
+  // At the end of a re-pick with another one due, PEND is set to 1 before scan picks the best: the covering SS must
+  // not be taken for step 2's provisional pick at contact (which is the only PEND-1 time with no CTRL yet).
+  const w = holeCase({ ball: HOLE_L })
+  w.run(3)
+  expect(w.mem[0x06f7] & 0x2f).toBeGreaterThan(0x21) // the contact re-pick is scoring
+  w.mem[0x06f7] |= 0x80 // a change: another re-pick after this one
+  let n = 0
+  while (w.mem[0x06f7] !== 1 && n++ < 12) w.run(1)
+  expect(w.mem[0x06f7]).toBe(1) // the chained re-pick has started
+  expect(w.ctrl()).toBe(10)
+  expect([2, 3]).toContain(stateOf(w, 'SS'))
+  expect(stateOf(w, '3B')).toBe(0x0c)
+  w.run(12)
+  expect(w.ctrl()).toBe(10)
 })

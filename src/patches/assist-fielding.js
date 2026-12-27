@@ -1766,7 +1766,8 @@ u2_np:   INC HOLD
          DEC HOLD
 u2_h:    JMP u2_rr
 ; Re-pick (after a change): score every candidate, one a frame, in the order 1B..RF, P, C, then switch to the best at
-; once (after contact) or by the margin (after a change). Meanwhile CTRL and TGT stay as they are. Branch and
+; once (after contact) or by the margin (after a change). Meanwhile CTRL stays; so does TGT, except that scoring CTRL
+; himself on the ground runs his intercept search, which sets TGT (see wk_hit). Branch and
 ; bound: HOLD holds the best effective score so far, and a candidate other than CTRL stops walking once he cannot
 ; beat it (score $FD). PEND: 1 + the next position in the order; $20 = the
 ; re-pick that follows contact; $40 once anyone other than P and C can reach the ball; $80 = another re-pick after
@@ -1943,9 +1944,15 @@ u2_keep: LDA AIRF              ; ball in the air: TGT keeps the landing point
          TAX
          LDA HOLD
          BNE u2_done           ; same CTRL as before: TGT is still his point
-         LDA #$FF
-         JSR eval              ; just picked: work out his point now
-u2_tgt:  JSR settgt
+         LDA #$FF              ; just picked: work out his point now, without the intercept search (it would add
+         LDY #$10              ; to the heavy last frame of a re-pick); TGT is his first in-time point until the
+         JSR evaly             ; round robin scores him, which is made the next frame (RR = his slot - 1)
+         LDX EVS
+         DEX
+         BPL u2_rs
+         LDX #8
+u2_rs:   STX RR
+u2_tgt:  JSR settgt            ; (needed: eval sets TGT itself only after a search, not when nobody reaches it)
 u2_done: JMP up_done
 ; prov: provisional CTRL while the first re-pick after contact runs: step 1's pick (score1, against aim's point). On the ground TGT = the ball.
 prov:    LDA AIRF
@@ -2092,10 +2099,13 @@ iscand:  TXA
          LDA FEATURES          ; (1B..SS only: pa/pb below hold no other code)
          AND #4
          BEQ ic_no
-         LDA PEND              ; not for step 2's provisional pick at contact (PEND 1, before the re-pick starts):
-         AND #$0F              ; it is made by distance and the re-pick often drops him a few frames later, each
-         CMP #1                ; swap sending his partner off to cover (seen: 1B > 2B > back, the out lost)
+         LDA CTRL              ; not for step 2's provisional pick at contact (no CTRL yet, PEND 1): it is made by
+         BNE ic_pv             ; distance and the re-pick often drops him a few frames later, each swap sending
+         LDA PEND              ; his partner off to cover (seen: 1B > 2B > back, the out lost). (PEND is 1 at
+         AND #$0F              ; other times too, with a CTRL: the first slot of a re-pick, and the scan at the
+         CMP #1                ; end of one that has another chained after it.)
          BEQ ic_no
+ic_pv:
          LDA AIRF              ; on the ground, or a hop that comes down within 16 frames (a grounder's
          BEQ ic_g              ; first bounce; not a pop-up or a liner)
          LDA LANDF
@@ -2148,12 +2158,15 @@ ic_no:   LDA #1
 ; it is below A ($B0 and up: no bound); a walk stopped by the bound scores $FD. Walks the ball's ground line from the base point
 ; (ball, or landing point in the air) in 8-frame steps: 16 points, the ball's step shrinking with the drag and the
 ; walk stopping before the fence box. His reach starts at speed x T0 / 256 + 8 px and grows 8 x speed / 256 a step;
-; he reaches step k when octile(|RU|, |RH|) <= reach. Uses PTR (UPDATE restores it).
-eval:    STX EVS
-         LDY #0                ; FL bit 1: scored under a bound
+; he reaches step k when octile(|RU|, |RH|) <= reach. Uses PTR (UPDATE restores it). For CTRL on the ground it
+; also runs the intercept search past his first reach and writes TGT itself (wk_hit; not when called through evaly
+; with FL bit 4, nor when nobody reaches the ball: then the caller copies SU/SH with settgt).
+eval:    LDY #0
+evaly:   STX EVS               ; (evaly: Y = FL's starting bits; bit 4 = no intercept search, see wk_hit)
          CMP #$B0              ; CUR = KM, the last step worth walking: 15, or fewer under a bound A
          BCS ev_k15
-         LDY #2
+         INY                   ; FL bit 1: scored under a bound
+         INY
          ADC bias2,X           ; (carry clear) A + bias - 9 >= 0 ?
          SEC
          SBC #9
@@ -2572,6 +2585,9 @@ wk_hit:  LDA K                 ; reached at step K: score 8 x K + 8 - bias
          CMP CTRL
          BNE wk_pt
          LDA FL
+         AND #$10
+         BNE wk_pt             ; (UPDATE's "just picked" call: the search is left to his next round-robin turn)
+         LDA FL
          ORA #$20
          STA FL
          LDA #0
@@ -2582,7 +2598,7 @@ wk_hit:  LDA K                 ; reached at step K: score 8 x K + 8 - bias
 ; point before the slack fell (or he no longer reaches it), or step 15. A ball coming at him gives slack fast (he still
 ; charges it); one passing beside him gives it near the point across from him, which also turns his run across the
 ; ball's line instead of along it. CUR (the step limit, always 15 for CTRL) holds the slack so far. TGT = the point.
-SLACK  = 12
+SLACK  = 12                    ; (CUR is reused here: it held the step limit KM, which for CTRL is always 15)
 wk_sr:   SEC
          LDA RAD+1
          SBC TB

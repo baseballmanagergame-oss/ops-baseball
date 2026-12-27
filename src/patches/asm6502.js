@@ -79,6 +79,7 @@ export function assemble(source, origin, symbols = {}) {
     const lineNo = idx + 1
     let line = raw.replace(/;.*$/, '').trim()
     let m = /^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$/.exec(line)
+    const labelled = !!m
     if (m) {
       if (m[1] in table) throw new Error(`line ${lineNo}: duplicate symbol ${m[1]}`)
       table[m[1]] = pc
@@ -100,6 +101,10 @@ export function assemble(source, origin, symbols = {}) {
     if (name === '.ORG') { // a new segment from here (its origin must be known in pass 1)
       const r = evalExpr(operand || 'x', pc, lineNo, false)
       if (!r.known) throw new Error(`line ${lineNo}: .org needs a known address`)
+      // A label on the .org line would get the old address: put it on the next line instead.
+      if (labelled) throw new Error(`line ${lineNo}: no label on a .org line (put it on the line after)`)
+      // Segments go up in address order, so none can overlap one placed before it.
+      if (r.value < pc) throw new Error(`line ${lineNo}: .org goes backward (overlaps code before it)`)
       pc = r.value
       items.push({ kind: '.ORG', pc, lineNo })
       return
