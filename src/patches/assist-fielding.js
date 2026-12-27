@@ -60,7 +60,8 @@ TGTU   = ${ASSIST.TGTU}       ; target point (landing point of a fly, else the b
 TGTH   = ${ASSIST.TGTH}
 LASTBS = ${ASSIST.LASTBS}     ; ball state at the last UPDATE
 LASTV  = ${ASSIST.LASTV}      ; sign bits of ball dU (bit 7) and dH (bit 6) at the last UPDATE; bit 0: step 4's swap
-                      ; latch (a covering infielder has been swapped in this play: no more swaps; CONTACT clears it)
+                      ; latch (a covering infielder has been swapped in this play: no more swaps; CONTACT clears it);
+                      ; bit 1: land's last ball never got up to 12 px (its point is its peak; flyline leaves it alone)
 MANUAL = ${ASSIST.MANUAL}     ; bit 7: step 1's no-hysteresis window is over; bit 6: the ball went above the catch
                       ; window this play (a fly or pop-up: aim leaves it alone); bits 1-5: padwatch (human side);
                       ; bit 0: step 3, the player chose CTRL with B: no automatic switch while he is a candidate
@@ -459,8 +460,9 @@ bpress:  LDA FEATURES
          LDA CTRL              ; nobody picked yet (the contact frame): ignored
          BNE bp_go
 bp_r:    RTS
-bp_go:   LDA LASTV             ; a B press is the player's choice: step 4's swap latch does not hold it back (a swap
-         AND #$FE              ; it makes sets the latch again)
+bp_go:   LDA LASTV             ; a B press is the player's choice: step 4's swap latch does not hold it back while
+         PHA                   ; it looks (a swap it makes sets the latch again; else it is put back as it was)
+         AND #$FE
          STA LASTV
          LDX #3                ; the point: the landing point in the air, else aim's point from the ball (where
          LDA AIRF              ; the line reaches the infielders' depth or the fielder it meets first), as step 1 picks
@@ -555,8 +557,16 @@ bp_n0:   LDA BN                ; else the next after him, wrapping round to the 
          BNE bp_set
          LDA BM
          BNE bp_set
-         RTS                   ; nobody else
+         PLA                   ; nobody else: the latch as it was
+         AND #1
+         ORA LASTV
+         STA LASTV
+         RTS
 bp_set:  JSR setctrl
+         PLA                   ; the latch as it was, or set by a swap
+         AND #1
+         ORA LASTV
+         STA LASTV
          LDA FEATURES          ; HOLD restarts, except while step 2's re-pick is pending (it is counting there)
          LSR A
          BCC bp_h0
@@ -728,10 +738,12 @@ acv_n:   CLC
          RTS
 ; ifhold: carry set when an infielder CTRL (P..SS) keeps the play rather than handing it to an outfielder: the ball is
 ; on the ground, CTRL is still a candidate (FLAGS bit 0), the new pick is an outfielder, the ball has not reached his
-; depth (his U) and it is near him: max + min / 2 of 2 x dU and |dH| under 64 H; then TGT is set (below). Owner report: control went to the
-; outfielder early on ground balls; in the saved states (wg11, wg15, wg17, c16) the switch came 6-19 U short of his
-; depth with the ball's line 15-19 H to his side, and he fielded it anyway (step 2's reach is a few px pessimistic
-; there: the pickup box). Once the ball is level with him or past, the switch goes ahead. Changes A, X, Y, PTR, T.
+; depth (his U), it is near him (max + min / 2 of 2 x dU and |dH| under 64 H) and its line passes within 22 H of him
+; at his depth; then TGT is set (below). Owner report: control went to the outfielder early on ground balls; in the
+; saved states (wg11, wg15, wg17, c16) the switch came 6-19 U short of his depth with the ball's line 15-19 H to his
+; side, and he fielded it anyway (step 2's reach is a few px pessimistic there: the pickup box). Once the ball is
+; level with him or past, the switch goes ahead. Changes A, X, Y, PTR, T and flyline's bytes (SU, SH, DU..BITH, W,
+; D, D+1; BEST2, BESTS2, CTRLS, OTH, T0 and EVS among them: the caller is done with those when it calls).
 ih_n:    CLC
          RTS
 ifhold:  LDA AIRF
@@ -845,6 +857,24 @@ ih_h:    LDA VU+1
          LDA #24
          STA FK
          JSR fl_lp
+         LDY #4                ; |line's H at his depth - his H| over 22: the ball passes wide of him, no hold
+         SEC                   ; (the reviewer: holding by distance alone kept a straight grounder 40-55 H wide)
+         LDA SH
+         SBC (PTR),Y
+         TAX
+         INY
+         LDA SH+1
+         SBC (PTR),Y
+         BEQ ih_w
+         CMP #$FF
+         BNE ih_no
+         TXA
+         EOR #$FF
+         TAX
+         INX
+         BEQ ih_no
+ih_w:    CPX #23
+         BCS ih_no
          LDA SU
          STA TGTU
          LDA SU+1
@@ -854,6 +884,8 @@ ih_h:    LDA VU+1
          LDA SH+1
          STA TGTH+1
 ih_s:    SEC
+         RTS
+ih_no:   CLC
          RTS
 ; setctrl: CTRL = A, with the swap above when he is covering. Changes A, X, Y, PTR. Not gated on FEATURES bit 2:
 ; every caller hands it a candidate (iscand, or pickat / scan / bpress, which use it), and iscand takes a covering
@@ -1057,7 +1089,10 @@ F2U    = $06CD        ; (T) 2: 2 x dU, 8.8
 FK     = $06CF        ; (T+2) steps left
 F2H    = $06D2        ; (D) 2: 2 x dH, 8.8 signed
 fl_x:    RTS
-flyline: LDA AIRF
+flyline: LDA FEATURES          ; step 2 only (LANDF is step 1's CFRAME otherwise)
+         LSR A
+         BCC fl_x
+         LDA AIRF
          CMP #1
          BNE fl_x
          LDA LASTV
@@ -1159,8 +1194,8 @@ steerc:  SEC
 sc_1:    JMP steer
 
 ; STEER: the pad that takes the record at ($36) toward (SU, SH). Out: A = pad bits.
-;   Both |2 dU| and |dH| <= 4 (|dH| <= 2 on a fly, MANUAL bit 6): 0 (there). Else if the larger is more than 2.5 x the smaller: that axis's bit only;
-;   else both bits (diagonal).
+;   Both |2 dU| and |dH| <= 4 (|dH| <= 2 for CTRL while a fly is in the air): 0 (there). Else if the larger is
+;   more than 2.5 x the smaller: that axis's bit only; else both bits (diagonal).
 steer:   JSR delta
 st_fit:  LDA DU+1              ; scale both down together until they fit in a byte (keeps the ratio)
          ORA DH+1
@@ -1173,9 +1208,15 @@ st_fit:  LDA DU+1              ; scale both down together until they fit in a by
 st_8:    LDA DU
          CMP #5
          BCS st_go
-         BIT MANUAL            ; a fly this play (MANUAL bit 6): |dH| <= 2 (owner report: a 2B camped under a fly
-         BVC st_g5             ; 4 H to one side, the ball drifting on as it dropped, and it came down beside /
-         LDA DH                ; behind him; the game's box is -5..+6 H). Grounders and their hops keep 4.
+         LDA AIRF              ; CTRL, on a fly (MANUAL bit 6) still in the air: |dH| <= 2 (owner report: a 2B
+         BEQ st_g5             ; camped under a fly 4 H to one side, the ball drifting on as it dropped, and it
+         BIT MANUAL            ; came down beside / behind him; the game's box is -5..+6 H). Grounders and their
+         BVC st_g5             ; hops, the roll after a drop, and everyone else (SEC2, backing up) keep 4.
+         LDY #0
+         LDA (PTR),Y
+         CMP CTRL
+         BNE st_g5
+         LDA DH
          CMP #3
          BCS st_go
          BCC st_0

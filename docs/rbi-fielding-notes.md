@@ -1929,9 +1929,11 @@ du 0.6-2.0, |dh| 0-1.2, dz 0.4-1.3; 360 flies a setup) found two faults:
   ball comes down, so a grounder's first hop is left alone) a covering infielder's score counts only if he catches
   it (K = 0); else it is $FD. A chaser is unaffected.
 - **Swaps back (A -> B -> A).** Each swap sends the other one to cover, so the pick could trade them back. Fix: a
-  once-a-play latch, LASTV bit 0 (UPDATE compares and keeps only bits 7 and 6 for the direction check; CONTACT
-  clears it): `setctrl` sets it at a swap and `iscand` takes no covering infielder once it is set. A B press (step 3,
-  experimental) clears it first: the player's choice is not held back.
+  once-a-play latch, LASTV bit 0 (UPDATE compares only bits 7 and 6 for the direction check and keeps bit 0 when it
+  stores them; later, bits 0-5: see bit 1 under "Owner phone notes" below; CONTACT clears it): `setctrl` sets it at a
+  swap and `iscand` takes no covering infielder once it is set. A B press (step 3, experimental) lifts it while it
+  looks: the player's choice is not held back. (Review, later: it is put back as it was unless the B swaps a
+  covering infielder in.)
 
 Sweep (caught with the switch off -> on; lost = caught off, not on; swaps back):
 
@@ -2020,6 +2022,26 @@ it), the shallow flies 15 and 15, saved states 60 -> 61 (wg21: SS catches what C
 CF -> LF, both no out; ha22, hp27, high pops to shallow right: RF catches instead of 2B, out both ways), lag set
 39 -> 41 (10, 5, 8, 5, 2, 11 frames over 250-frame windows on keys 0, 3, 4, 5, 7, 12). Not run: WATCH (the machine
 was short of memory; the computer-against-computer games split apart at the first different pitch anyway).
+
+#### Review follow-up (2026-12-27, later still)
+
+- **ifhold held by distance, not by the line.** Near by distance (2 x dU and |dH|) let a straight grounder whose
+  line passed 40-55 H wide keep the infielder in control until it reached his depth. Now the hold also needs the
+  line at his depth within 22 H of him (the walk's point, already worked out for TGT); else the switch goes ahead.
+  Unit test: a straight grounder 39 H wide (and 31) is not held, 12 H is.
+- **flyline only with step 2** (FEATURES bit 0): LANDF is step 1's CFRAME otherwise.
+- **The 2 H dead zone** applies only to CTRL while a fly is in the air (AIRF, MANUAL bit 6, his code = CTRL): the
+  roll after a drop, SEC2 and fielders backing up keep 4. (With it on every fielder, ha22 and hp27 went to RF instead
+  of the 2B; now 2B again.)
+- **B and the swap latch:** B lifts the latch while it looks and puts it back as it was unless it swaps a covering
+  infielder in (a swap sets it). Unit test: B to a chaser leaves a set latch set.
+- A cost bound for flyline's worst case: a liner whose walk runs all 24 steps, 4,475 cycles (bound 4,700).
+
+Emulator against the live build (5c3db7f; the same assist code as 20eb075): grounders 25 and 25, runner on first
+21 and 21 (identical), flies 30 -> 33 (c1 and ha2 RCgap, c12 linRF now caught), shallow flies 15 and 15, saved states
+60 -> 61 (wg21: SS catches it; ha8 and hp10 CF -> LF, no out either way), lag set 39 -> 41 (10, 5, 8, 5, 2, 11 frames on keys 0, 3, 4, 5, 7, 12; the extra 2 on keys 4 and 12). WATCH, 40,000 frames
+each, computer against computer: from c0 27 plays, 12 outs, no uncovered throw, longest loose ball 597 frames (the
+flag is at 600); from c12 20 plays, 10 outs, none uncovered, longest 398 (the live build: c0 20 plays, 5 outs, 589).
 
 ## Investigation: fast runners beat out grounders to short (St. Louis, 2026-12-26)
 

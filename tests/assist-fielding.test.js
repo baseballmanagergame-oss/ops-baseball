@@ -1436,6 +1436,19 @@ test('step 4 + B: B goes from 3B to the SS covering third (swap: 3B covers third
   expect(stateOf(w, 'SS')).toBe(0x0c)
 })
 
+test('step 4 + B: the swap latch is lifted only for a B that swaps in a covering infielder', () => {
+  // (the reviewer) B to a chaser leaves the latch as it was, so the automatic pick still cannot swap afterwards
+  const w = swapB({ '1B': { state: 0x0f }, '2B': { state: 0x0f }, SS: { state: 0x0f }, LF: { state: 3 } })
+  expect(w.ctrl()).toBe(9)
+  w.mem[ASSIST.LASTV] |= 1
+  expect(w.press()).toBe(11)
+  expect(w.mem[ASSIST.LASTV] & 1).toBe(1)
+  const v = swapB({ '1B': { state: 0x0f }, '2B': { state: 0x0f } }) // the B swaps in the SS covering third
+  v.mem[ASSIST.LASTV] |= 1
+  expect(v.press()).toBe(10)
+  expect(v.mem[ASSIST.LASTV] & 1).toBe(1)
+})
+
 test('step 4 + B: with every base covered by the game, each B keeps first, second and third covered', () => {
   const w = swapB({}) // JOBS_L: 1B covers first, 2B second, SS third
   expect(covers(w)).toBe('10,12,8')
@@ -1823,7 +1836,7 @@ for (const [name, fs, du, dh, dz] of [['DEEP_SS', DEEP_SS, 0.6, 0.45, 0.6], ['DE
 // (saved states wg11, wg15, wg17, c16: the switch came 6-19 U before the ball reached his depth, 15-19 H to his side,
 // and he fielded it anyway). ifhold: carry set = keep an infielder CTRL rather than switch to an outfielder, while
 // the ball is on the ground, has not reached his depth, and is near him (max + min / 2 of 2 x dU and dH under 64).
-function ifholdCase({ ctrl = '3B', best = 11, ball = [148, 337], at = [163, 306], airf = 0, cand = 1, v = [0, 0], tgt }) {
+function ifholdCase({ ctrl = '3B', best = 11, ball = [148, 337], at = [163, 306], airf = 0, cand = 1, v = [268 / 256, -250 / 256], tgt }) {
   const w = world({ on: LEAD, human: false, ball: { state: 3, u: ball[0], h: ball[1], du: v[0], dh: v[1] }, fielders: { [ctrl]: { state: 3, at } } })
   const m = w.mem
   m[ASSIST.CTRL] = CODES[ctrl] ?? ctrl; m[0x06c9] = best; m[ASSIST.AIRF] = airf; m[0x06df] = cand
@@ -1841,6 +1854,11 @@ test('ifhold: an infielder keeps a grounder that is about to reach him; not past
   expect(ifholdCase({ best: 9, ctrl: 'SS', at: [163, 306] })).toBe(false) // the new pick is not an outfielder
   expect(ifholdCase({ ctrl: 'LF', at: [163, 306] })).toBe(false)
   expect(ifholdCase({ cand: 0 })).toBe(false) // CTRL no longer a candidate
+  // the reviewer: near by distance, but a straight grounder whose line passes 39 H wide of him is not held (before
+  // the line check it was, until it reached his depth); 31 H wide neither; wg11's line, 11 H off, is
+  expect(ifholdCase({ ball: [150, 345], v: [1.2, 0] })).toBe(false)
+  expect(ifholdCase({ ball: [148, 337], v: [1.2, 0] })).toBe(false)
+  expect(ifholdCase({ ball: [150, 318], v: [1.2, 0] })).toBe(true) // 12 H off
   // held: TGT = where the ball's line reaches his U + 6 (2-frame steps from the ball at 148,337, not past 169; steerc
   // takes the 6 off), wg11's grounder, (1.05, -0.98): 10 steps, 168.9 and 317.5. (The first version, 4-frame steps
   // in whole px and U = his own, gave 163,321: 4 H off the line.)
@@ -1853,21 +1871,24 @@ test('ifhold: an infielder keeps a grounder that is about to reach him; not past
 // every in-time fielder stood at the predicted point (where the ball comes down through 12 px: right on it from the
 // third frame) but up to 4 H to one side (STEER's dead zone, |dH| <= 4), against the game's box of -5..+6 H, and the
 // ball still drifts sideways while it drops: sR1 and blooperR b = +4, blooperL, sL1 and ha14 b = -4. On a fly (the
-// ball has been above 12 px this play, MANUAL bit 6) the dead zone is 2 H; grounders and their hops keep 4.
-function steerAt(fly, [fu, fh], [su, sh]) {
+// ball has been above 12 px this play, MANUAL bit 6) and still in the air, CTRL's dead zone is 2 H; grounders and
+// their hops, the roll after a drop, and other fielders (SEC2, backing up) keep 4.
+function steerAt(fly, [fu, fh], [su, sh], { ctrl = 8, airf = 1 } = {}) {
   const w = world({ on: LEAD, human: false, ball: { state: 3, u: 200, h: 400 }, fielders: { '2B': { state: 3, at: [fu, fh] } } })
   const m = w.mem, r = recAt('2B')
-  m[0x36] = r & 255; m[0x37] = r >> 8; m[ASSIST.AIRF] = 1; m[0x06ea] = fly ? 0x40 : 0
+  m[0x36] = r & 255; m[0x37] = r >> 8; m[ASSIST.AIRF] = airf; m[0x06ea] = fly ? 0x40 : 0; m[ASSIST.CTRL] = ctrl
   m[0x06c3] = su & 255; m[0x06c4] = su >> 8; m[0x06c5] = sh & 255; m[0x06c6] = sh >> 8
   return w.cpu.call(ASSIST.labels.steer).a & 15
 }
-test('steer: on a fly the fielder closes to 2 H of the point (4 H otherwise, a hop included)', () => {
+test('steer: CTRL on a fly in the air closes to 2 H of the point (4 H otherwise: hops, rolls, other fielders)', () => {
   expect(steerAt(0, [214, 451], [214, 455])).toBe(0)
   expect(steerAt(1, [214, 451], [214, 455])).not.toBe(0)
   expect(steerAt(1, [214, 451], [214, 453])).toBe(0)
   expect(steerAt(1, [214, 455], [214, 451])).not.toBe(0)
   expect(steerAt(2, [214, 451], [214, 454])).not.toBe(0)
   expect(steerAt(1, [216, 451], [214, 451])).toBe(0) // U as before: |2 dU| <= 4
+  expect(steerAt(1, [214, 451], [214, 455], { airf: 0 })).toBe(0) // the ball down (a roll after a drop): 4
+  expect(steerAt(1, [214, 451], [214, 455], { ctrl: 10 })).toBe(0) // not CTRL (SEC2, backing up): 4
 })
 
 // A ball that never gets up to 12 px (a hop, a low liner) keeps its point at its peak (where it starts down inside
@@ -1905,3 +1926,24 @@ test('liners: the picked outfielder goes to the ball\'s line at his depth, not i
     expect([r.caught, r.by], `${du},${dh},${dz}`).toEqual([true, by])
   }
 }, 60000)
+
+// flyline on its own: a liner at its 12 px point next frame (U 240), still rising slowly there (dZ 0.14), LF at U 500:
+// the walk runs all its 24 steps (48 frames) along the line, the worst case for its cost (about 180 cycles a step).
+// Step 2 only: without assist-lead LANDF is step 1's contact frame.
+function flylineCase(on) {
+  const w = world({ on, human: false, ball: { state: 3, u: 200, h: 384, du: 3.4, dh: -2.2, z: 12, dz: 40 / 256 }, fielders: { LF: { state: 3, at: [500, 208] } } })
+  const m = w.mem, r = recAt('LF')
+  m[0x36] = r & 255; m[0x37] = r >> 8; m[ASSIST.AIRF] = 1; m[ASSIST.LASTV] = 0; m[ASSIST.LANDF] = (m[0x01] + 1) & 255
+  m[0x06c3] = 240; m[0x06c4] = 0; m[0x06c5] = 330 & 255; m[0x06c6] = 330 >> 8
+  const c = w.cpu.call(ASSIST.labels.flyline)
+  return { cycles: c.cycles, su: m[0x06c3] | (m[0x06c4] << 8), sh: m[0x06c5] | (m[0x06c6] << 8) }
+}
+test('flyline: walks a liner\'s line, 24 steps at most (under 4,700 cycles); not without step 2', () => {
+  const r = flylineCase(LEAD)
+  expect(r.su).toBeGreaterThan(355)
+  expect(r.sh).toBeLessThan(260)
+  expect(r.cycles).toBeLessThan(4700) // 4,475 measured (24 steps, to 396,229)
+  const off = flylineCase(() => false)
+  expect([off.su, off.sh]).toEqual([240, 330])
+  expect(off.cycles).toBeLessThan(30)
+})
