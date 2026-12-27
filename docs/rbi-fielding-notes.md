@@ -2186,7 +2186,7 @@ before his throw to second (4 frames sooner than in 0ef6d55, which missed throws
 set had a batted ball caught by a man covering second, so 0ef6d55's wrong quick wind-ups did not show here.
 Routine grounders 25 outs (every play the same), saved states 62 (identical to 0ef6d55, so one more than live: c5's
 DP), WATCH `c0` 37 plays, 16 outs, no uncovered throws, no loose-ball flag (worst 401), WATCH `c12` the same as
-before (22 plays, 10 outs, 2 DPs, the two leftover-state-3 flags). Lag was not rerun (the fix adds one 8-instruction
+before (22 plays, 10 outs, 2 DPs, the two leftover-state-3 flags). Lag was not rerun (the fix adds a 6-instruction
 call per catch).
 
 ## Investigation: fast runners beat out grounders to short (St. Louis, 2026-12-26)
