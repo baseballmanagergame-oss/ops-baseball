@@ -1875,6 +1875,70 @@ not get there.
   is not a candidate; outfielders are the only choice and none gets there. Whether the game sends the 2B to cover on
   a real shallow fly behind him was not checked. `assist-hole` admits covering infielders for grounders only.
 
+## Investigation: fast runners beat out grounders to short (St. Louis, 2026-12-26)
+
+Owner report: against St. Louis, their fastest runners beat out any ground ball to the owner's SS. Investigated
+only; nothing changed.
+
+**Ratings.** Run speed is byte 13 of a hitter's record (see E6). St. Louis: Coleman $94 (the fastest in the game),
+O. Smith $90, Herr $88, McGee $8C, the rest $7A-$86. Most hitters on the other teams sit at $78-$82; the range is
+$76-$94. With `faster-runners` the runner moves rating x 19/16 / 256 H a frame.
+
+**Method.** Live config (throw arm 2.5 infield, runners +19%, ratings on), human fielding side (`ha2`, `ha14`), the
+throw to first pressed 8 frames after the SS has the ball (a quick player). A ground ball (rolling, no hop) is
+injected at contact toward the SS (about (222, 330)) at 2.4 and 2.8 px a frame, and into the SS-3B hole at 2.8; the
+batter's speed is poked to each rating at contact. The bag is reached at H 496 (106 H from the batter's start,
+2-3 frames of start-up).
+
+**Times (frames, 60 a second), grounder at the SS at 2.8:**
+
+| Step | Frames | Seconds |
+|---|---|---|
+| Contact to pickup | 81 | 1.35 |
+| Pickup to throw press (scripted) + 2 | 10 | 0.17 |
+| Wind-up (ball state 13, the game's) | 7 | 0.12 |
+| Throw flight to 1B (2.5 px/frame) | 53 | 0.88 |
+| **Contact to ball at 1B** | **151** | **2.52** |
+
+At 2.4 the pickup is 11 frames later (ball at 1B at 161); in the hole at 2.8 the ball is at 1B at 153-155.
+
+Runner, contact to the bag: $7C 187 frames (3.1 s), $8C 167, $90 162, $94 157 (2.6 s).
+
+**Margin at the bag (runner arrival minus ball arrival; positive = out):**
+
+| Rating | At SS, 2.8 | At SS, 2.4 | Hole, 2.8 |
+|---|---|---|---|
+| $7C (average) | +36 | +26 | +33 to +35 |
+| $8C (McGee) | +14 to +15 | +5 | +12 to +14 |
+| $90 (O. Smith) | +9 | safe (+1) | +7 |
+| $94 (Coleman) | +6 | safe (-4) | +2 to +4 |
+
+A player who presses later than our script (most do) loses a frame of margin per frame: with a 15-frame reaction
+Coleman is safe on all of these, O. Smith on most.
+
+**Against real baseball.** The game runs at about 0.72 of real time: an average runner's 3.1 s is about 4.3 s real,
+and the grounder-and-throw total of 2.5 s about 3.5 s. The fastest real runners take 3.9-4.0 s (0.92 of the average
+runner); here Coleman takes 0.84 of the average runner's time. So the **spread** of run speed is about twice the
+real one; the field, the throw and the average runner are in proportion. A routine grounder to short beats a real
+fast runner by 0.2-0.3 s, about 10-13 frames at the game's scale; here it is 2-6 frames with a quick throw.
+
+**Where the time goes.** Fielder reach and pickup are the same for every runner (81 frames at 2.8); release is 10
+frames of the player's reaction plus the game's 7-frame wind-up; flight is 53 frames. The difference is all runner
+speed: $94 against $7C is 30 frames.
+
+**Options (effect on Coleman's margin, grounder at SS at 2.8, now +6):**
+1. **Narrow the speed spread** (in the movement helper, like `faster-runners`): rating' = $80 + (rating - $80) / 2,
+   then x 19/16. Coleman $8A (+17, out by about 0.28 s), O. Smith $88 (+20), the average runner almost unchanged
+   ($7C -> $7E). Matches the real ratio (0.92). The steal check still reads the raw rating.
+2. **Boost scaled by player**: the +19% for slow and average runners, about +9% for $8C and up. Coleman +20, average
+   unchanged. Long throws and steals by fast runners lose some of what `faster-runners` gave back.
+3. **Shorter release**: wind-up 7 -> 3 frames, +4 for every throw by every fielder (double plays and throws home
+   too).
+4. **A little more infield arm**: 2.5 -> 2.75 px/frame, flight 53 -> 48 frames, +5 (the owner found 3.0 strong).
+
+1 fixes the cause (the spread) and leaves the average play alone; 3 or 4 help a little everywhere. Runner speed and
+arm values are the owner's call.
+
 ## Ratings data (Task 12)
 
 Two local-only scripts build the committed data; neither file holds names or ROM bytes.
