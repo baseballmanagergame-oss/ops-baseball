@@ -2132,7 +2132,7 @@ The owner approved options 1 and 2. Two new switches in the Defense fixes menu, 
   - At the wind-up, 6:`CFA2` (the count load), our helper at `$EECF` loads count 4 (3 frames) when that byte is
     `$0B`, else the game's 8 (7 frames), with Y = `$0C` for the game's store that follows.
   - The marker always belongs to the thrower: the throw code takes him from the holder pointer `$62/$63`, and the
-    only store to that pointer in any bank is in the same catch code (6:`DE09`), after our hook. A drop (the catch
+    only store to that pointer in any bank is in the same catch code (6:`DE09`-`DE0F`), after our hook. A drop (the catch
     code's error exit) writes the marker but not the holder; the pickup goes through the catch code again. A pivot
     man who runs with the ball before throwing keeps the quick wind-up (noted, not fixed).
   - **Review fix (2026-12-27):** 0ef6d55 read the thrower's own record `+$0D` instead. That byte is the catcher's

@@ -17,7 +17,7 @@ import { assemble } from './asm6502.js'
 //    0, and a value we poke there stays across plays). $0B there = he caught a thrown ball; a batted ball (3), a
 //    ground ball (5), a throw that bounced first (5) or a pitch leave something else. The marker always belongs to
 //    the thrower: the throw code takes its thrower from the holder pointer $62/$63, and the only store to it in any
-//    bank is in this same catch code (6:DE09), after our hook. A dropped ball (the catch code's error exit) writes
+//    bank is in this same catch code (6:DE09-DE0F), after our hook. A dropped ball (the catch code's error exit) writes
 //    the marker but not the holder; whoever picks the ball up goes through the catch code again. The game's own
 //    per-fielder +$0D (his state at the catch, also written by the computer player's code in bank 1) is not used.
 //    A pivot man who runs with the ball before throwing keeps the quick wind-up (not worth bytes to tell apart).

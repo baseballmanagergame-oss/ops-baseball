@@ -2,7 +2,7 @@
 // Bank 3 is mapped at $A000 (MMC3 R7) for the call and the game's bank is put back afterwards, the same way the
 // game itself maps its computer-player module (see docs/rbi-fielding-notes.md, "Far call to bank 3").
 //
-// Bank-7 glue, at $EEE1-$EF9F (free space; $EEC4-$EEE0 held the first faster-runners helper and is unused now, and the
+// Bank-7 glue, at $EEE1-$EF9F (free space; $EEC4-$EEDE holds the quick-pivot helpers (quick-throws.js), and the
 // speed helper sits at $EFA0-$EFDB):
 //   FAR    the far-call routine;
 //   stubs  one per hook, packed after FAR in registration order. A hook in the game's code is a 3-byte JSR to its

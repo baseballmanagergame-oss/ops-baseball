@@ -21,7 +21,7 @@ import { assemble } from './asm6502.js'
 // at or below $BF, so the boosted speed never reaches $100 (the step is never more than 1 px). The steal check and
 // the lead-off still read the player's own rating.
 //
-// Our helper, assembled for bank 7 $EFA0 (the end of the unused filler $EEC4-$EFDB; the bank-3 glue stops before it,
+// Our helper, assembled for bank 7 $EFA0 (the end of the filler $EEC4-$EFDB; $EEC4-$EEDE now holds the quick-pivot helpers; the bank-3 glue stops before it,
 // bank3.js GLUE_END). In: ($36) = runner record. Out: A (and Y) = the speed to move by. Keeps X.
 export const SPEED_HELPER_ADDR = 0xefa0
 export const SPEED_HELPER_OFFSET = 0xe010 + (SPEED_HELPER_ADDR - 0xe000) // file 0xEFB0
