@@ -726,6 +726,135 @@ acv_c:   LDY #1
 acv_r:   RTS
 acv_n:   CLC
          RTS
+; ifhold: carry set when an infielder CTRL (P..SS) keeps the play rather than handing it to an outfielder: the ball is
+; on the ground, CTRL is still a candidate (FLAGS bit 0), the new pick is an outfielder, the ball has not reached his
+; depth (his U) and it is near him: max + min / 2 of 2 x dU and |dH| under 64 H; then TGT is set (below). Owner report: control went to the
+; outfielder early on ground balls; in the saved states (wg11, wg15, wg17, c16) the switch came 6-19 U short of his
+; depth with the ball's line 15-19 H to his side, and he fielded it anyway (step 2's reach is a few px pessimistic
+; there: the pickup box). Once the ball is level with him or past, the switch goes ahead. Changes A, X, Y, PTR, T.
+ih_n:    CLC
+         RTS
+ifhold:  LDA AIRF
+         BNE ih_n
+         LDA FLAGS
+         LSR A
+         BCC ih_n
+         LDA BEST2
+         CMP #11
+         BCC ih_n
+         LDA CTRL
+         CMP #5
+         BCC ih_n
+         CMP #11
+         BCS ih_n
+         JSR apptr
+         LDY #2                ; his U - ball U: above 0 while the ball is short of his depth
+         SEC
+         LDA (PTR),Y
+         SBC BU
+         STA T
+         INY
+         LDA (PTR),Y
+         SBC BU+1
+         BNE ih_n              ; level or past (negative), or far
+         LDA T
+         BEQ ih_n
+         ASL A
+         BCS ih_n
+         STA T                 ; T = 2 x dU
+         INY
+         SEC
+         LDA BH
+         SBC (PTR),Y
+         STA T+1
+         INY
+         LDA BH+1
+         SBC (PTR),Y
+         BEQ ih_p
+         CMP #$FF
+         BNE ih_n
+         LDA #0                ; |dH|
+         SEC
+         SBC T+1
+         BEQ ih_n
+         STA T+1
+ih_p:    LDA T
+         CMP T+1
+         BCS ih_m
+         LDY T+1               ; max in T, min in T+1
+         STA T+1
+         STY T
+ih_m:    LDA T+1
+         LSR A
+         CLC
+         ADC T
+         BCS ih_n
+         CMP #64
+         BCC ih_h
+         CLC
+         RTS
+ih_x:    SEC
+         RTS
+; Held: TGT = where the ball's line reaches his depth + 6 (steerc takes the 6 off: he runs straight across to the
+; line, not forward along with it), walked from the ball by flyline's walk (2-frame steps, 8.8; the height is set
+; out of its way: 100 px, dZ 0), so at most 48 frames ahead; past that, the last point. (His own walk found no reach,
+; so its point is no help; the game's own chase, which he would get after a switch, runs there too.) The first try
+; stepped 4 frames at a time in whole px and set U = his own: he stopped 4-6 H off the line, going forward as well,
+; and wg1 went past the 2B to RF. Uses flyline's bytes (DU..BITH, T, W, D: BEST2 and the rest are done with here).
+ih_h:    LDA VU+1
+         BMI ih_x              ; (coming in: TGT as it is)
+         LDY #2                ; FLIM = his U + 6
+         CLC
+         LDA (PTR),Y
+         ADC #6
+         STA FLIM
+         INY
+         LDA (PTR),Y
+         ADC #0
+         STA FLIM+1
+         LDA BU
+         STA SU
+         LDA BU+1
+         STA SU+1
+         LDA BH
+         STA SH
+         LDA BH+1
+         STA SH+1
+         LDA BUF
+         STA FUF
+         LDA BHF
+         STA FHF
+         LDA VU
+         ASL A
+         STA F2U
+         LDA VU+1
+         ROL A
+         STA F2U+1
+         LDA VH
+         ASL A
+         STA F2H
+         LDA VH+1
+         ROL A
+         STA F2H+1
+         LDA #0
+         STA FW
+         STA FW+1
+         STA FZ
+         LDA #100
+         STA FZ+1
+         LDA #24
+         STA FK
+         JSR fl_lp
+         LDA SU
+         STA TGTU
+         LDA SU+1
+         STA TGTU+1
+         LDA SH
+         STA TGTH
+         LDA SH+1
+         STA TGTH+1
+ih_s:    SEC
+         RTS
 ; setctrl: CTRL = A, with the swap above when he is covering. Changes A, X, Y, PTR. Not gated on FEATURES bit 2:
 ; every caller hands it a candidate (iscand, or pickat / scan / bpress, which use it), and iscand takes a covering
 ; fielder only with bit 2 on, so with it off the new CTRL is always a chaser (state 2/3) and nothing is swapped.
@@ -909,6 +1038,113 @@ de_h:    STA DH+1
          STX BITH
          RTS
 
+; flyline: CTRL's point on a fly. A fly's point (AIRF 1, LASTV bit 1 clear) is where it comes down through 12 px,
+; and the ball can be caught all the way from there down to the ground; on a liner that is a long way (owner report:
+; the outfielder charged in and the ball ended up behind him: a liner that peaked at 14 px came down through 12 px
+; at U 260, 80 U in front of where it came to the ground, and the LF ran in toward it, across the ball's line, while
+; it passed him at catch height). So a CTRL deeper than the point (his U + 6 above it) goes to the ball's line at his
+; own depth + 6 (steerc takes the 6 off: the ball then meets him in the middle of the game's catch box), or to where
+; it comes to the ground if he is deeper still; he no longer runs in toward the shallow end of the line. In: SU/SH
+; = TGT, ($36) = CTRL's record. Walks from the point in 2-frame steps: height from 11.5 px with dZ there = dZ now -
+; 4 x frames left (LANDF - frame counter); U and H by 2 x dU and 2 x dH (no drag: on a liner's way down it takes off
+; at most about 0.2 px a frame of dU). At most 24 steps (48 frames). Uses DU, DH, BITU, BITH, T, W, D, D+1.
+FLIM   = $06C7        ; (DU) 2: his U + 6
+FZ     = $06C9        ; (DH) 2: height, 8.8 px
+FUF    = $06CB        ; (BITU) U fraction
+FHF    = $06CC        ; (BITH) H fraction
+FW     = $06D0        ; (W) 2: dZ
+F2U    = $06CD        ; (T) 2: 2 x dU, 8.8
+FK     = $06CF        ; (T+2) steps left
+F2H    = $06D2        ; (D) 2: 2 x dH, 8.8 signed
+fl_x:    RTS
+flyline: LDA AIRF
+         CMP #1
+         BNE fl_x
+         LDA LASTV
+         AND #2
+         BNE fl_x
+         LDA VU+1
+         BMI fl_x              ; coming back in
+         LDA LANDF
+         SEC
+         SBC FRAME
+         BEQ fl_x
+         BMI fl_x              ; already through 12 px: TGT is not this point any more
+         STA FW                ; FW = dZ - 4 x frames left
+         LDA #0
+         STA FW+1
+         ASL FW
+         ROL FW+1
+         ASL FW
+         ROL FW+1
+         SEC
+         LDA VZ
+         SBC FW
+         STA FW
+         LDA VZ+1
+         SBC FW+1
+         STA FW+1
+         LDY #2                ; FLIM = his U + 6
+         CLC
+         LDA (PTR),Y
+         ADC #6
+         STA FLIM
+         INY
+         LDA (PTR),Y
+         ADC #0
+         STA FLIM+1
+         LDA SU                ; not deeper than the point: TGT as before
+         CMP FLIM
+         LDA SU+1
+         SBC FLIM+1
+         BCS fl_x
+         LDA VU
+         ASL A
+         STA F2U
+         LDA VU+1
+         ROL A
+         STA F2U+1
+         LDA VH
+         ASL A
+         STA F2H
+         LDA VH+1
+         ROL A
+         STA F2H+1
+         LDA #$80
+         STA FUF
+         STA FHF
+         STA FZ
+         LDA #11
+         STA FZ+1
+         LDA #24
+         STA FK
+         JMP fl_lp             ; (the walk is in the second code segment)
+
+; (ld_hi and ld_down are the landing simulation's, in the first segment for room.)
+; ld_down: carry set when W < 0 and Z < 12 px (the ball is coming down inside the catch height).
+; ld_hi: LTH = 12 once Z is 12 px or more. Changes A.
+ld_hi:   LDA Z+2
+         BMI ld_hr
+         BNE ld_h12
+         LDA Z+1
+         CMP #12
+         BCC ld_hr
+ld_h12:  LDA #12
+         STA LTH
+ld_hr:   RTS
+ld_down: LDA W+1
+         BPL ld_no
+         LDA Z+2
+         BMI ld_yes
+         BNE ld_no
+         LDA Z+1
+         CMP #12
+         BCC ld_yes
+ld_no:   CLC
+         RTS
+ld_yes:  SEC
+         RTS
+
 ; steerc: STEER toward a point 6 U below (SU, SH), for a fielder sent to the ball itself. The game picks a ball up
 ; only when it is 1-12 U above the fielder (ball U - fielder U), within -5..+6 H and under 12 high, so a fielder
 ; steered onto the ball's own point can stop 1-2 U above a ball at rest and never take it; 6 below is the middle of
@@ -923,7 +1159,7 @@ steerc:  SEC
 sc_1:    JMP steer
 
 ; STEER: the pad that takes the record at ($36) toward (SU, SH). Out: A = pad bits.
-;   Both |2 dU| and |dH| <= 4: 0 (there). Else if the larger is more than 2.5 x the smaller: that axis's bit only;
+;   Both |2 dU| and |dH| <= 4 (|dH| <= 2 on a fly, MANUAL bit 6): 0 (there). Else if the larger is more than 2.5 x the smaller: that axis's bit only;
 ;   else both bits (diagonal).
 steer:   JSR delta
 st_fit:  LDA DU+1              ; scale both down together until they fit in a byte (keeps the ratio)
@@ -937,10 +1173,16 @@ st_fit:  LDA DU+1              ; scale both down together until they fit in a by
 st_8:    LDA DU
          CMP #5
          BCS st_go
-         LDA DH
+         BIT MANUAL            ; a fly this play (MANUAL bit 6): |dH| <= 2 (owner report: a 2B camped under a fly
+         BVC st_g5             ; 4 H to one side, the ball drifting on as it dropped, and it came down beside /
+         LDA DH                ; behind him; the game's box is -5..+6 H). Grounders and their hops keep 4.
+         CMP #3
+         BCS st_go
+         BCC st_0
+st_g5:   LDA DH
          CMP #5
          BCS st_go
-         LDA #0
+st_0:    LDA #0
          RTS
 st_go:   LDA DU
          CMP DH
@@ -1004,7 +1246,7 @@ upcore:  LDA PTR               ; the walk below borrows the game's record pointe
 up_chg:  INX
 up_same: STX CHG
          LDA LASTV
-         AND #1
+         AND #$3F              ; (bit 0: the swap latch; bit 1: land's point is on the ground, see flyline)
          ORA T
          STA LASTV
          LDA BST
@@ -1487,6 +1729,7 @@ pd_cs:   LDA CTRL
          STA SH
          LDA TGTH+1
          STA SH+1
+         JSR flyline
          JSR steerc
          LDX CTRL
          JSR nibsetc
@@ -1984,6 +2227,8 @@ u2_sw:   LDA MANUAL            ; chosen with B: kept while he is a candidate
          BCS u2_keep
 u2_s0:   JSR ctrlhas           ; any switch ends the B choice; CTRL taking the ball keeps control
          BCS u2_keep
+         JSR ifhold            ; an infielder keeps a grounder that is about to reach him (TGT set)
+         BCS u2_done
          LDA BEST2
          JSR setctrl
          LDA #0
@@ -2844,13 +3089,99 @@ ct_cl:   STA PCACHE,X
          RTS
 
 ; =====================================================================================================
-; Second code segment ($BC00-$BFFF, after the ratings code): the landing simulation (land, uadd, ld_down, mul).
+; Second code segment ($BC00-$BFFF, after the ratings code): flyline's walk and the landing simulation (land,
+; uadd, mul; ld_hi and ld_down are in the first segment).
 ; Only JSR / JMP cross between the segments.
          .org ${ASSIST.CODE2}
+; fl_lp: flyline's walk (its setup is in the first segment, before steerc).
+fl_lp:   LDA FW                ; height += 2 x dZ - 4 (two frames), dZ -= 8
+         ASL A
+         TAX
+         LDA FW+1
+         ROL A
+         TAY
+         TXA
+         SEC
+         SBC #4
+         TAX
+         TYA
+         SBC #0
+         TAY
+         CLC
+         TXA
+         ADC FZ
+         STA FZ
+         TYA
+         ADC FZ+1
+         STA FZ+1
+         BEQ fl_r              ; under 1 px: on the ground before this step, stop at the last point
+         BMI fl_r
+         SEC
+         LDA FW
+         SBC #8
+         STA FW
+         BCS fl_u
+         DEC FW+1
+fl_u:    CLC                   ; U + 2 x dU, unless that is past his U + 6
+         LDA FUF
+         ADC F2U
+         TAX
+         LDA SU
+         ADC F2U+1
+         TAY
+         LDA SU+1
+         ADC #0
+         CMP FLIM+1
+         BCC fl_ok
+         BNE fl_r
+         CPY FLIM
+         BEQ fl_ok
+         BCS fl_r
+fl_ok:   STA SU+1
+         STY SU
+         STX FUF
+         CLC                   ; H + 2 x dH
+         LDA FHF
+         ADC F2H
+         STA FHF
+         LDA SH
+         ADC F2H+1
+         STA SH
+         LDA F2H+1
+         BMI fl_hn
+         LDA SH+1
+         ADC #0
+         JMP fl_hs
+fl_hn:   LDA SH+1
+         ADC #$FF
+fl_hs:   STA SH+1
+         BMI fl_h0
+         DEC FK
+         BEQ fl_r
+         JMP fl_lp
+fl_r:    RTS
+fl_h0:   LDA #0                ; off the low edge: 0
+         STA SH
+         STA SH+1
+         RTS
+
 ; land: TGT = the ball's (U, H) on the first frame its height is under 12 px on the way down (dZ < 0 after the
-; frame's gravity), at most 255 frames ahead. Height is stepped 8 frames at a time (exact: 8 x dZ - 112, then dZ - 32)
-; and the last block is redone frame by frame; then U and H = start + velocity x frames.
-land:    LDA BZF
+; frame's gravity), at most 255 frames ahead. (For a ball that never gets up to 12 px, a hop or a low liner, that is
+; its peak.) LASTV bit 1 is set for such a ball (flyline leaves it alone): LTH is 1 until the simulated ball is at
+; 12 px or more (from the start, or at the end of an 8-frame block on the way up), then 12. (Tried: the point where
+; such a ball comes to the ground instead. In the emulator it moved grounders' hops: saved states 60 -> 54 outs.)
+; Height is stepped 8 frames at a time (exact: 8 x dZ - 112, then dZ - 32) and the last block is redone frame by
+; frame; then U and H = start + velocity x frames.
+LTH    = $06CC        ; (BITH / OTH: free while land runs)
+land:    LDY #12
+         LDA BZH
+         BNE ld_t
+         LDA BZ
+         CMP #12
+         BCS ld_t
+         LDY #1
+ld_t:    STY LTH
+         LDA BZF
          STA Z
          LDA BZ
          STA Z+1
@@ -2885,7 +3216,9 @@ ld_d2:   ASL D
          STA D+2
          LDX #0                ; X = frames simulated
 ld_blk:  CPX #248
-         BCS ld_one            ; fewer than 8 frames left before the cap
+         BCC ld_bk             ; fewer than 8 frames left before the cap: frame by frame
+         JMP ld_one
+ld_bk:
          CLC                   ; Z += D, W -= 32
          LDA Z
          ADC D
@@ -2902,7 +3235,11 @@ ld_blk:  CPX #248
          STA W
          BCS ld_b1
          DEC W+1
-ld_b1:   LDA W+1               ; inline ld_down
+ld_b1:   LDA LTH               ; (still 1: has it got up to 12 px?)
+         CMP #12
+         BEQ ld_b1a
+         JSR ld_hi
+ld_b1a:  LDA W+1               ; inline ld_down
          BPL ld_b2
          LDA Z+2
          BMI ld_undo           ; landed inside this block: redo it frame by frame
@@ -2962,6 +3299,13 @@ ld_o1:   CLC
          JSR ld_down
          BCC ld_one
 ld_n:    STX NN
+         LDA LASTV             ; bit 1: this point is where the ball comes to the ground (it never got up to 12 px),
+         AND #$FD              ; not where it comes down through 12 px (flyline)
+         LDY LTH
+         CPY #12
+         BEQ ld_nl
+         ORA #2
+ld_nl:   STA LASTV
          CPX #255
          BNE ld_n1
          LDA #2                ; capped: TGT is only where the ball will be in 255 frames (see target)
@@ -3124,19 +3468,6 @@ ua_lp:   CLC
          DEY
          BNE ua_lp
 ua_ret:  RTS
-; ld_down: carry set when W < 0 and Z < 12 px (the ball is coming down inside the catch height).
-ld_down: LDA W+1
-         BPL ld_no
-         LDA Z+2
-         BMI ld_yes
-         BNE ld_no
-         LDA Z+1
-         CMP #12
-         BCC ld_yes
-ld_no:   CLC
-         RTS
-ld_yes:  SEC
-         RTS
 
 ; mul: P (24-bit signed) = MA (16-bit signed) x NN (0-255). Changes A, Y, MA, FLAGS, T.
 mul:     LDA MA+1

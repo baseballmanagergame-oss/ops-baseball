@@ -1958,6 +1958,69 @@ for 845 frames (the 25 builds show such flags too, up to 698 frames). The WATCH 
 and split apart at the first different pitch or swing, so their counts say little; nothing in the injected and saved
 sets changed.
 
+### Owner phone notes: grounder handoff, flies camped beside, liners behind (2026-12-27, later)
+
+Three owner reports, measured in the emulator (own Vite on 5237, own tab; build 29 against the published 20eb075,
+"Y29") and in the unit model.
+
+**Grounders: control went to an outfielder too early.** The handoff (CTRL from an infielder to an outfielder) on
+grounders through the left side happened while the ball was still in front of the infielder and close to his line:
+
+| Key | before: frame, IF -> OF, ball U - his U, ball's line at his U - his H; fielder, result | after |
+|---|---|---|
+| wg11 | t56, 3B -> LF, -14, 16 (3B fielded it anyway, out) | t75, +1, 9; 3B, out |
+| wg15 | t45, -7, 16; 3B, out | t54, +1, 11; 3B, out |
+| wg17 | t33, 1B -> CF, -19, -19; 1B, out | t50, +2, -14; 1B, out |
+| c16 | t46, -6, 15; 3B, out | t54, +1, 12; 3B, out |
+| wg20, ha9, ha17 | the ball well wide of him (lateral 38, -21, 34) | unchanged |
+
+Fix (`ifhold`, in step 2's selection, before a re-pick can hand the play on): an infielder (P to SS, codes 5-10) who is
+CTRL and was seen as a candidate this frame, when the pick's best is an outfielder (code 11 or more), keeps a ball
+on the ground (AIRF 0) while it is short of him (U below his) and near him: octile(2 x dU, dH) under 64. He then steers to where the ball's line
+reaches his depth + 6 (steerc takes the 6 off, so he runs straight across): TGT walked from the ball with flyline's
+walk (below; 2-frame steps in 8.8, at most 24). Without a new TGT he ran at the ball's current point and wg17 went
+to RF, no out; a first version (4-frame steps in whole px, U = his own) left him 4-6 H off the line and moving forward
+with it, and in wg1 and c3 the ball went past the 2B to RF (no out). Injected hole grounders: no infielder-to-outfielder handoff before
+or after.
+
+**Flies: camped beside the ball.** Every fielder in time stood on the predicted point (where the ball comes down
+through 12 px) from the third frame, but STEER's dead zone left him up to 4 H to one side and the ball still drifts
+sideways as it drops: at the catch the ball was 4 H off (sR1 and blooperR +4; blooperL, sL1 and ha14 -4) against
+the game's box of -5..+6 H, so a little more drift and it comes down beside or just behind him. Fix: on a fly
+(MANUAL bit 6) the dead zone across is 2 H (4 on grounders and their hops); after: +2 / -2 in all six.
+
+**Liners: the outfielder charged in.** For a ball that gets just above 12 px the predicted point (down through 12 px)
+is far in front of where it comes to the ground, and the ball can be caught all along that stretch. Injected liner
+(dU 3.35, dH -2.21, dZ 0.47 from 6 px): point 260,277 from the first frame, the ball on the ground at 340,224 (t84);
+the LF ran in from 280,208 toward the point and it went past and behind him. Fixes:
+- `land` marks a ball that never gets up to 12 px (at the start, or at the end of an 8-frame block on the way up)
+  with LASTV bit 1 (UPDATE now keeps bits 0-5 of LASTV); its point stays its peak. Tried first: giving such a ball
+  the point where it comes to the ground (an injected liner under 12 px had its point about 100 U short). In the
+  emulator that moved grounders' hops (wg1 and c3 went from 2B, out, to RF; P and 3B lost outs): saved states 60 ->
+  54 outs, so it was dropped. No saved-state ball to the outfield stays under 12 px.
+- `flyline` (CTRL, computer side or autorun): on a fly with a 12 px point (AIRF 1, LASTV bit 1 clear) before the
+  ball gets there, a CTRL deeper than the point (his U + 6 above it) goes to the ball's line at his own depth + 6
+  (steerc takes 6 off, so the ball meets him in the middle of the catch box), or to where it comes to the ground if
+  he is deeper still. The walk: from the point, height from 11.5 px with dZ there = dZ now - 4 x (LANDF - frame
+  counter), 2-frame steps of U, H and height, at most 24; no drag (on a liner's way down it takes off at most
+  about 0.2 px a frame of dU). The pick still scores against the 12 px point.
+- Room: flyline's walk is in the second code segment; ld_hi and ld_down moved to the first.
+
+Unit model (computer side, flyPlay): liners from 7 px, dZ 0.43-0.57 (peaks 12-18 px), dU 2.4-3.2, dH from -1.3 to
++1.3 x dU, 243 balls: caught 113 -> 138, by outfielders 47 -> 70, none lost. General flies (dU 0.6-2.2, |dH| <= 1.2,
+dZ 0.5-1.4, 140 a setup; LEAD / LEAD + hole): outfield setup 56 -> 65 both; DEEP_2B 39 -> 42, 48 -> 52; DEEP_SS_COV
+45 -> 50, 58 -> 63; DEEP_SS 45 -> 51, 58 -> 63; none lost in any. Cost: the walk is about 190 cycles a step, 3,550
+at most (a 24-step liner), for CTRL in the pads phase (every second frame); ifhold's held frame about 2,300 (wg11;
+4,500 at most); first UPDATE 11,718 (was 11,274). Code: first segment to $B7B4 (75 bytes left), second to $BFEC
+(19 left); +668 bytes in all.
+
+Emulator, this build against the published one (Y29, 20eb075), keys c1 c12 ha2 ha14: grounders 25 and 25 (the same
+fielder and result in all 32), runner on first 21 and 21, the 56 flies 30 -> 32 (c1 and ha2 RCgap: CF now catches
+it), the shallow flies 15 and 15, saved states 60 -> 61 (wg21: SS catches what CF fielded on the ground; ha8, hp10
+CF -> LF, both no out; ha22, hp27, high pops to shallow right: RF catches instead of 2B, out both ways), lag set
+39 -> 41 (10, 5, 8, 5, 2, 11 frames over 250-frame windows on keys 0, 3, 4, 5, 7, 12). Not run: WATCH (the machine
+was short of memory; the computer-against-computer games split apart at the first different pitch anyway).
+
 ## Investigation: fast runners beat out grounders to short (St. Louis, 2026-12-26)
 
 Owner report: against St. Louis, their fastest runners beat out any ground ball to the owner's SS. Investigated

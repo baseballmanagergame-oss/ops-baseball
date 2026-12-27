@@ -1818,3 +1818,90 @@ for (const [name, fs, du, dh, dz] of [['DEEP_SS', DEEP_SS, 0.6, 0.45, 0.6], ['DE
     expect(infRet(on.runs), on.seq).toBe(false)
   })
 }
+
+// Owner report: on ground balls control went to an outfielder while the infielder was still about to field it
+// (saved states wg11, wg15, wg17, c16: the switch came 6-19 U before the ball reached his depth, 15-19 H to his side,
+// and he fielded it anyway). ifhold: carry set = keep an infielder CTRL rather than switch to an outfielder, while
+// the ball is on the ground, has not reached his depth, and is near him (max + min / 2 of 2 x dU and dH under 64).
+function ifholdCase({ ctrl = '3B', best = 11, ball = [148, 337], at = [163, 306], airf = 0, cand = 1, v = [0, 0], tgt }) {
+  const w = world({ on: LEAD, human: false, ball: { state: 3, u: ball[0], h: ball[1], du: v[0], dh: v[1] }, fielders: { [ctrl]: { state: 3, at } } })
+  const m = w.mem
+  m[ASSIST.CTRL] = CODES[ctrl] ?? ctrl; m[0x06c9] = best; m[ASSIST.AIRF] = airf; m[0x06df] = cand
+  const held = (w.cpu.call(ASSIST.labels.ifhold).p & 1) === 1
+  if (tgt) tgt.push(m[ASSIST.TGTU] | (m[ASSIST.TGTU + 1] << 8), m[ASSIST.TGTH] | (m[ASSIST.TGTH + 1] << 8))
+  return held
+}
+test('ifhold: an infielder keeps a grounder that is about to reach him; not past him, far away, in the air, or for an outfielder', () => {
+  expect(ifholdCase({})).toBe(true) // wg11 at the old switch: 15 U short of his depth, 31 H to his side
+  expect(ifholdCase({ ball: [158, 330] })).toBe(true)
+  expect(ifholdCase({ ball: [164, 320] })).toBe(false) // at his depth: he has it or he has missed it
+  expect(ifholdCase({ ball: [120, 360] })).toBe(false) // far (2 x 43, 54)
+  expect(ifholdCase({ ball: [150, 360] })).toBe(false) // 54 H to his side
+  expect(ifholdCase({ airf: 1 })).toBe(false)
+  expect(ifholdCase({ best: 9, ctrl: 'SS', at: [163, 306] })).toBe(false) // the new pick is not an outfielder
+  expect(ifholdCase({ ctrl: 'LF', at: [163, 306] })).toBe(false)
+  expect(ifholdCase({ cand: 0 })).toBe(false) // CTRL no longer a candidate
+  // held: TGT = where the ball's line reaches his U + 6 (2-frame steps from the ball at 148,337, not past 169; steerc
+  // takes the 6 off), wg11's grounder, (1.05, -0.98): 10 steps, 168.9 and 317.5. (The first version, 4-frame steps
+  // in whole px and U = his own, gave 163,321: 4 H off the line.)
+  const tgt = []
+  expect(ifholdCase({ v: [268 / 256, -250 / 256], tgt })).toBe(true)
+  expect(tgt).toEqual([168, 317])
+})
+
+// Owner report: a 2B camped under a shallow fly with his arms out and it came down just behind him. In the emulator
+// every in-time fielder stood at the predicted point (where the ball comes down through 12 px: right on it from the
+// third frame) but up to 4 H to one side (STEER's dead zone, |dH| <= 4), against the game's box of -5..+6 H, and the
+// ball still drifts sideways while it drops: sR1 and blooperR b = +4, blooperL, sL1 and ha14 b = -4. On a fly (the
+// ball has been above 12 px this play, MANUAL bit 6) the dead zone is 2 H; grounders and their hops keep 4.
+function steerAt(fly, [fu, fh], [su, sh]) {
+  const w = world({ on: LEAD, human: false, ball: { state: 3, u: 200, h: 400 }, fielders: { '2B': { state: 3, at: [fu, fh] } } })
+  const m = w.mem, r = recAt('2B')
+  m[0x36] = r & 255; m[0x37] = r >> 8; m[ASSIST.AIRF] = 1; m[0x06ea] = fly ? 0x40 : 0
+  m[0x06c3] = su & 255; m[0x06c4] = su >> 8; m[0x06c5] = sh & 255; m[0x06c6] = sh >> 8
+  return w.cpu.call(ASSIST.labels.steer).a & 15
+}
+test('steer: on a fly the fielder closes to 2 H of the point (4 H otherwise, a hop included)', () => {
+  expect(steerAt(0, [214, 451], [214, 455])).toBe(0)
+  expect(steerAt(1, [214, 451], [214, 455])).not.toBe(0)
+  expect(steerAt(1, [214, 451], [214, 453])).toBe(0)
+  expect(steerAt(1, [214, 455], [214, 451])).not.toBe(0)
+  expect(steerAt(2, [214, 451], [214, 454])).not.toBe(0)
+  expect(steerAt(1, [216, 451], [214, 451])).toBe(0) // U as before: |2 dU| <= 4
+})
+
+// A ball that never gets up to 12 px (a hop, a low liner) keeps its point at its peak (where it starts down inside
+// the catch height), and LASTV bit 1 marks it so flyline leaves it alone; a fly clears the bit. (The point where such
+// a ball comes to the ground was tried: in the emulator it moved grounders' hops, saved states 60 -> 54 outs.)
+test('land: a ball that never reaches 12 px keeps its peak as the point and sets LASTV bit 1; a fly clears it', () => {
+  for (const [du, dh, dz, z0, low] of [[3.7, -0.6, 0.31, 6, true], [2.5, 0, 0.4, 5, true], [2.0, 1.0, 3.0, 0, false], [3.0, 0.5, 0.55, 7, false]]) {
+    const w = world({ ball: { state: 3, u: 106, h: 384, du, dh, z: z0, dz }, fielders: { LF: { state: 3 }, CF: { state: 3 }, RF: { state: 3 } } })
+    w.mem[0x06e9] = low ? 0 : 2
+    w.contact(); w.mem[0x06e9] = low ? 0 : 2; w.nextFrame(); w.padFor('CF')
+    let u = 106 * 256, h = 384 * 256, z = z0 * 256, vz = Math.round(dz * 256)
+    const vu = Math.round(du * 256), vh = Math.round(dh * 256)
+    for (let t = 0; t < 255; t++) { u += vu; h += vh; z += vz; vz -= 4; if (vz < 0 && z < 12 * 256) break }
+    const tu = w.mem[0x06e4] | (w.mem[0x06e5] << 8), th = w.mem[0x06e6] | (w.mem[0x06e7] << 8)
+    expect(Math.abs(tu - (u >> 8)), `du ${du}`).toBeLessThanOrEqual(2)
+    expect(Math.abs(th - (h >> 8))).toBeLessThanOrEqual(2)
+    expect(w.mem[0x06e9] & 2, `du ${du}`).toBe(low ? 2 : 0)
+  }
+})
+
+// Owner report: line drives: the outfielder charged in and the ball ended up behind him (item 8). Liners to the
+// outfield that peak between about 12 and 18 px (from 7 px, dZ 0.43-0.57), aimed from 1.3 x dU left to 1.3 x dU right
+// (outfielders at the emulator's places: LF 280,208, CF 336,384, RF 280,560), computer side. Caught = taken before it
+// lands. Before flyline (and the ground point for liners under 12 px, and the 2 H dead zone on flies): 113 of 243
+// caught, 47 by outfielders; after: 138, 70, none lost. Spot checks below are cases that were not caught before.
+const LINERS = []
+for (const du of [2.4, 2.8, 3.2]) for (let k = -13; k <= 13; k++) for (const dz of [0.43, 0.5, 0.57]) LINERS.push([du, Math.round(du * k * 10) / 100, dz])
+const OFS = { LF: { state: 3, at: [280, 208] }, CF: { state: 3, at: [336, 384] }, RF: { state: 3, at: [280, 560] }, SS: { state: 3, at: [216, 336] }, '2B': { state: 3, at: [216, 432] } }
+test('liners: the picked outfielder goes to the ball\'s line at his depth, not in toward where it comes down through 12 px', () => {
+  const res = LINERS.map(([du, dh, dz]) => flyPlay(LEAD, OFS, du, dh, dz))
+  expect(res.filter((r) => r.caught).length).toBeGreaterThanOrEqual(138)
+  expect(res.filter((r) => r.caught && ['LF', 'CF', 'RF'].includes(r.by)).length).toBeGreaterThanOrEqual(70)
+  for (const [du, dh, dz, by] of [[2.8, -2.24, 0.5, 'LF'], [2.8, 2.24, 0.5, 'RF'], [2.4, -2.64, 0.43, 'LF'], [3.2, 2.56, 0.43, 'RF']]) {
+    const r = flyPlay(LEAD, OFS, du, dh, dz)
+    expect([r.caught, r.by], `${du},${dh},${dz}`).toEqual([true, by])
+  }
+}, 60000)
