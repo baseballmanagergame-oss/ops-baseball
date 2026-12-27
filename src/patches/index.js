@@ -10,6 +10,7 @@
 // (assisted fielding first, then defensive ratings): stub addresses depend on it.
 import { throwArc } from './throw-arc.js'
 import { fasterRunners } from './faster-runners.js'
+import { cpuQuickRelease, quickPivot } from './quick-throws.js'
 import { assist } from './assist-fielding.js'
 import { ratings } from './defense-ratings.js'
 import { glue } from './bank3.js'
@@ -26,7 +27,7 @@ const assistSwitch = { id: 'assist-switch', label: 'B switches fielder', require
 // An infielder the game sent to cover a base can be picked for a grounder in the hole or a shallow fly behind him;
 // his partner takes the base (FEATURES bit 2). On by default since 2026-12-27 (notes: "Covering infielders").
 const assistHole = { id: 'assist-hole', label: 'Covering infielders can make the play', requires: 'assist', patches: [] }
-export const FIXES = [throwArc, fasterRunners, assist, assistLead, assistSwitch, assistHole, assistAutorun, assistLock, ratings]
+export const FIXES = [throwArc, fasterRunners, cpuQuickRelease, quickPivot, assist, assistLead, assistSwitch, assistHole, assistAutorun, assistLock, ratings]
 // The fixes the app shows and stores settings for.
 export const MENU_FIXES = FIXES.filter((f) => !f.experimental)
 const byId = (id) => FIXES.find((f) => f.id === id)

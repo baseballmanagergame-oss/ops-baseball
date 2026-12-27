@@ -2114,6 +2114,53 @@ miss by 7-46 frames and it turns none.
 1 + 2 together give about +24 on the computer's relays (mean about -4): roughly as many computer DPs as the human
 gets. 3 alone does not reach that; 1 + 3 is the other pairing (about +27).
 
+### Done: options 1 and 2 (2026-12-27, later)
+
+The owner approved options 1 and 2. Two new switches in the Defense fixes menu, both on by default
+(`src/patches/quick-throws.js`, tests in `tests/quick-throws.test.js`):
+
+- **Computer fielders throw quickly** (`cpu-quick-release`). The 4 bytes at 6:`CEEC` (load `$C8`, compare with 4)
+  become a JSR to our helper at bank 7 `$FFD0` and a NOP. The helper gives back `$C8` for a human side and 0 for a
+  computer side (type `$C6` when `$0115` = 0, else `$C5`), with the carry as after the compare. 25 bytes. `$BA`
+  still cancels the bonus (that check comes first).
+- **Quick relay throws** (`quick-pivot`). At a catch the game copies the ball's state into the catcher's record
+  `+$0D` (6:`DDC8`), so the thrower's `+$0D` is `$0B` when he has just caught a throw. The 4 bytes at 6:`CFA2` (the
+  wind-up count load) become a JSR to our helper at `$FFE9` and a NOP; the helper loads count 4 (3 frames) for such
+  a thrower and the game's 8 (7 frames) for anyone else, with Y = `$0C` for the game's store that follows. 16 bytes.
+- Space: bank 7 `$FFD0`-`$FFF8` (41 of the 42 spare bytes before the vectors; `$FFF9` is left). The ROM holds 0xFF
+  there; a scan of all PRG for absolute operands in `$FFD0`-`$FFF9` found one hit, an inline-argument byte run after
+  a JSR in bank 1 (data, not code). A build-time check refuses helpers that run past `$FFF9`; the tests check the
+  hooks, the helpers' range, that each fix changes only its own bytes, and both helpers on the test CPU.
+
+**Emulator, against live (8a9391b), same harness and states as the investigation above:**
+
+| Set | Live | With both fixes |
+|---|---|---|
+| DP set, computer: plays with 2 outs | 0 of 42 | 7 (4 force-and-relay, 3 on the slow ball to P: P to first, then 1B to second) |
+| DP set, computer: relay to first, mean margin (best) | -28 (-7) | -11 (+9) |
+| DP set, computer: force at second, mean margin | +47 | +58 |
+| DP set, computer: all outs | 33 | 40 |
+| DP set, human: DPs / relay margin mean (best) | 6 / -5 (+15) | 6 / -1 (+21) |
+| Pivot (catch at second to release), computer / scripted human | 16 / 15 | 12 / 11 |
+| Relay caught off the bag (1B fielded it, nobody covers first) | 2 (`c4` at 1B, 1B hole) | the same 2, no new ones |
+| Routine grounders (32 plays) | 25 outs | 25, every play the same |
+| Saved states (151 plays) | 61 outs | 62 (`c5` is now a 6-4-3 DP); no other play changed, no uncovered throws |
+| Lag set (lag frames) | 41 | 49: all from `c7`, see below |
+
+- `c7` lag: not lag. The relay now reaches first 11 frames sooner, so the game's between-plays pause (its frame
+  counter stops, the ball still held) starts at frame 242 of the 250-frame window instead of 253. Run for 275
+  frames, live shows the same 12-frame pause at 253. With quick release alone it is also 10.
+- WATCH `c0` (40,000 frames): 35 plays, 16 outs, no uncovered throws, no loose-ball stall (worst 401 frames with
+  the ball loose). Live had 27 plays, 12 outs, worst 597 (the games drift apart, so only the checks compare).
+  WATCH `c12`: 22 plays, 10 outs, 2 double plays, no uncovered throws (live: 20 plays, 10 outs, 0 DPs, worst 398).
+  It raised two loose-ball flags (state 3 for over 600 frames). I replayed the first: the ball sits still at
+  (41, 369), behind home plate, with state 3 left over from a foul back. That is not a ball in play: it is the same
+  leftover state 3 as the 845-frame flag from `c12` on an earlier build (see above). I did not replay the second.
+- Steals: none came up in the WATCH games, and the saved states all start at the pitch, so none were scripted.
+  From the throw speeds: a computer catcher's throw to second now leaves at up to 0.5 px a frame more (2.5 -> 3.0
+  for an average arm), about 14 frames less on the 202 px from home to second: borderline steals against the computer become outs. Human
+  catchers already got the bonus by pressing the direction with A.
+
 ## Investigation: fast runners beat out grounders to short (St. Louis, 2026-12-26)
 
 Owner report: against St. Louis, their fastest runners beat out any ground ball to the owner's SS. Investigated
