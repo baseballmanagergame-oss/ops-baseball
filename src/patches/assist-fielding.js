@@ -20,6 +20,7 @@ export const ASSIST = {
   CTRL: 0x06e0, HOLD: 0x06e1, LASTF: 0x06e2, PLAY: 0x06e3, TGTU: 0x06e4, TGTH: 0x06e6, LASTBS: 0x06e8, LASTV: 0x06e9,
   MANUAL: 0x06ea, SCORE: 0x06eb, AIRF: 0x06f4, RR: 0x06f5, LANDF: 0x06f6, PEND: 0x06f7, FEATURES: 0xa000, CODE: 0xa010,
   SEC2: 0x06be, PCTRL: 0x06bf, PCACHE: 0x06fb,
+  CODE2: 0xbc00, // the second code segment: after the ratings code ($BA30-$BBFF), to the end of bank 3
 }
 
 const SRC = `
@@ -45,8 +46,8 @@ BZF    = $0458        ; ball height fraction
 BZ     = $0459        ; ball height, px (low byte)
 BZH    = $045A        ; ball height, high byte (the game keeps 24 bits and clamps at 0)
 POSTAB = $D9FB        ; start spots: 6-byte rows by code - 5: U lo, U hi, H lo, H hi, speed, arm
-FEATURES = ${ASSIST.FEATURES} ; bit 0: step 2 (intercept pick); bit 1: B switches (step 3); bit 3: human CTRL runs on
-                      ; his own (autorun); bit 4: lock
+FEATURES = ${ASSIST.FEATURES} ; bit 0: step 2 (intercept pick); bit 1: B switches (step 3); bit 2: covering infielders
+                      ; field balls in the hole (step 4); bit 3: human CTRL runs on his own (autorun); bit 4: lock
 WINDOW = 12           ; step 1: the pick switches with no hysteresis while frame counter - contact frame < 12
                       ; (the contact frame and the 11 after it), once per play
 
@@ -678,7 +679,9 @@ oc_y:    PLA
          RTS
 oc_n:    CLC
          RTS
-; setctrl: CTRL = A, with the swap above when he is covering. Changes A, X, Y, PTR.
+; setctrl: CTRL = A, with the swap above when he is covering. Changes A, X, Y, PTR. Not gated on FEATURES bit 2:
+; every caller hands it a candidate (iscand, or pickat / scan / bpress, which use it), and iscand takes a covering
+; fielder only with bit 2 on, so with it off the new CTRL is always a chaser (state 2/3) and nothing is swapped.
 setctrl: STA CTRL
          CMP #5
          BCC sc_r
@@ -1058,347 +1061,6 @@ tgball:  LDA BU                ; TGT = the ball
          STA TGTH+1
 tg_ret:  RTS
 
-; land: TGT = the ball's (U, H) on the first frame its height is under 12 px on the way down (dZ < 0 after the
-; frame's gravity), at most 255 frames ahead. Height is stepped 8 frames at a time (exact: 8 x dZ - 112, then dZ - 32)
-; and the last block is redone frame by frame; then U and H = start + velocity x frames.
-land:    LDA BZF
-         STA Z
-         LDA BZ
-         STA Z+1
-         LDA BZH
-         STA Z+2
-         LDA VZ
-         STA W
-         STA D
-         LDA VZ+1
-         STA W+1
-         STA D+1
-         LDY #0                ; D = 8 x dZ - 112, 24-bit signed
-         AND #$80
-         BEQ ld_d1
-         DEY
-ld_d1:   STY D+2
-         LDX #3
-ld_d2:   ASL D
-         ROL D+1
-         ROL D+2
-         DEX
-         BNE ld_d2
-         SEC
-         LDA D
-         SBC #112
-         STA D
-         LDA D+1
-         SBC #0
-         STA D+1
-         LDA D+2
-         SBC #0
-         STA D+2
-         LDX #0                ; X = frames simulated
-ld_blk:  CPX #248
-         BCS ld_one            ; fewer than 8 frames left before the cap
-         CLC                   ; Z += D, W -= 32
-         LDA Z
-         ADC D
-         STA Z
-         LDA Z+1
-         ADC D+1
-         STA Z+1
-         LDA Z+2
-         ADC D+2
-         STA Z+2
-         SEC
-         LDA W
-         SBC #32
-         STA W
-         BCS ld_b1
-         DEC W+1
-ld_b1:   LDA W+1               ; inline ld_down
-         BPL ld_b2
-         LDA Z+2
-         BMI ld_undo           ; landed inside this block: redo it frame by frame
-         BNE ld_b2
-         LDA Z+1
-         CMP #12
-         BCC ld_undo
-ld_b2:   LDA D+1               ; D -= 256
-         BNE ld_b3
-         DEC D+2
-ld_b3:   DEC D+1
-         TXA
-         CLC
-         ADC #8
-         TAX
-         JMP ld_blk
-ld_undo: SEC                   ; Z -= D, W += 32
-         LDA Z
-         SBC D
-         STA Z
-         LDA Z+1
-         SBC D+1
-         STA Z+1
-         LDA Z+2
-         SBC D+2
-         STA Z+2
-         CLC
-         LDA W
-         ADC #32
-         STA W
-         BCC ld_one
-         INC W+1
-ld_one:  CPX #255
-         BEQ ld_n
-         INX
-         LDY #0                ; Z += sign-extended W
-         LDA W+1
-         BPL ld_o1
-         DEY
-ld_o1:   CLC
-         LDA Z
-         ADC W
-         STA Z
-         LDA Z+1
-         ADC W+1
-         STA Z+1
-         TYA
-         ADC Z+2
-         STA Z+2
-         SEC                   ; W -= 4 (gravity)
-         LDA W
-         SBC #4
-         STA W
-         LDA W+1
-         SBC #0
-         STA W+1
-         JSR ld_down
-         BCC ld_one
-ld_n:    STX NN
-         CPX #255
-         BNE ld_n1
-         LDA #2                ; capped: TGT is only where the ball will be in 255 frames (see target)
-         STA AIRF
-ld_n1:   LDA DRAG
-         BEQ ld_nod
-         JMP ld_drag           ; dU shrinks during the flight: walk U in 4-frame steps
-ld_nod:  LDA VU                ; TGTU = (U.frac + dU x N) / 256
-         STA MA
-         LDA VU+1
-         STA MA+1
-         JSR mul
-         CLC
-         LDA BUF
-         ADC P
-         LDA BU
-         ADC P+1
-         STA TGTU
-         LDA BU+1
-         ADC P+2
-         STA TGTU+1
-ld_h:    LDA VH                ; TGTH = (H.frac + dH x N) / 256 (no drag on H)
-         STA MA
-         LDA VH+1
-         STA MA+1
-         JSR mul
-         CLC
-         LDA BHF
-         ADC P
-         LDA BH
-         ADC P+1
-         STA TGTH
-         LDA BH+1
-         ADC P+2
-         STA TGTH+1
-         LDA TGTU+1            ; a landing point off the low edge counts as 0 (keeps STEER's unsigned compare right)
-         BPL ld_c1
-         LDA #0
-         STA TGTU
-         STA TGTU+1
-ld_c1:   LDA TGTH+1
-         BPL ld_c2
-         LDA #0
-         STA TGTH
-         STA TGTH+1
-ld_c2:   RTS
-
-; ld_drag: TGTU with the game's drag. Assumes the ball's next update is on frame counter + 1, so drag lands after
-; simulated frame k when (frame counter + k) & 3 = 0. UA = U (24-bit), V4 = 4 x dU (24-bit), D4 = 4 x DRAG.
-; Frames are added in chunks up to each drag step (a whole chunk adds V4), then the rest; H follows at ld_h.
-ld_drag: LDA BUF
-         STA UA
-         LDA BU
-         STA UA+1
-         LDA BU+1
-         STA UA+2
-         LDA VU
-         STA V4
-         LDA VU+1
-         STA V4+1
-         LDY #0
-         AND #$80
-         BEQ ld_r1
-         DEY
-ld_r1:   STY V4+2
-         ASL V4
-         ROL V4+1
-         ROL V4+2
-         ASL V4
-         ROL V4+1
-         ROL V4+2
-         LDA DRAG
-         ASL A
-         ASL A
-         STA D4
-         LDA FRAME             ; first chunk: 4 - (frame counter & 3) frames, then the first drag step
-         AND #3
-         EOR #3
-         CLC
-         ADC #1
-         STA T
-         LDX NN                ; X = frames still to add
-         CPX T
-         BCC ld_rest           ; lands before the first drag step
-         TXA
-         SEC
-         SBC T
-         TAX
-         LDY T
-         JSR uadd
-         JMP ld_drg
-ld_rnx:  CPX #4                ; whole 4-frame chunks, each followed by a drag step
-         BCC ld_rest
-         DEX
-         DEX
-         DEX
-         DEX
-         CLC
-         LDA UA
-         ADC V4
-         STA UA
-         LDA UA+1
-         ADC V4+1
-         STA UA+1
-         LDA UA+2
-         ADC V4+2
-         STA UA+2
-ld_drg:  LDA V4+2              ; drag step: only while dU >= 0, and never again once it is negative
-         BPL ld_dsub
-         LDA #0
-         STA D4
-ld_dsub: SEC
-         LDA V4
-         SBC D4
-         STA V4
-         BCS ld_rnx
-         LDA V4+1
-         SBC #0
-         STA V4+1
-         LDA V4+2
-         SBC #0
-         STA V4+2
-         JMP ld_rnx
-ld_rest: TXA                   ; the last 0-3 frames
-         TAY
-         JSR uadd
-         LDA UA+1
-         STA TGTU
-         LDA UA+2
-         STA TGTU+1
-         JMP ld_h
-; uadd: UA += Y frames of dU (Y = 0..4; V4 is 4 x dU, always a multiple of 4). Changes A, Y, MA.
-uadd:    CPY #0
-         BEQ ua_ret
-         LDA V4                ; MA = V4 / 4
-         STA MA
-         LDA V4+1
-         STA MA+1
-         LDA V4+2
-         STA MA+2
-         CMP #$80
-         ROR MA+2
-         ROR MA+1
-         ROR MA
-         LDA MA+2
-         CMP #$80
-         ROR MA+2
-         ROR MA+1
-         ROR MA
-ua_lp:   CLC
-         LDA UA
-         ADC MA
-         STA UA
-         LDA UA+1
-         ADC MA+1
-         STA UA+1
-         LDA UA+2
-         ADC MA+2
-         STA UA+2
-         DEY
-         BNE ua_lp
-ua_ret:  RTS
-; ld_down: carry set when W < 0 and Z < 12 px (the ball is coming down inside the catch height).
-ld_down: LDA W+1
-         BPL ld_no
-         LDA Z+2
-         BMI ld_yes
-         BNE ld_no
-         LDA Z+1
-         CMP #12
-         BCC ld_yes
-ld_no:   CLC
-         RTS
-ld_yes:  SEC
-         RTS
-
-; mul: P (24-bit signed) = MA (16-bit signed) x NN (0-255). Changes A, Y, MA, FLAGS, T.
-mul:     LDA MA+1
-         STA FLAGS             ; sign in bit 7
-         BPL mu_pos
-         SEC
-         LDA #0
-         SBC MA
-         STA MA
-         LDA #0
-         SBC MA+1
-         STA MA+1
-mu_pos:  LDA #0
-         STA MA+2
-         STA P
-         STA P+1
-         STA P+2
-         LDA NN
-         STA T
-         LDY #8
-mu_lp:   LSR T
-         BCC mu_sh
-         CLC
-         LDA P
-         ADC MA
-         STA P
-         LDA P+1
-         ADC MA+1
-         STA P+1
-         LDA P+2
-         ADC MA+2
-         STA P+2
-mu_sh:   ASL MA
-         ROL MA+1
-         ROL MA+2
-         DEY
-         BNE mu_lp
-         LDA FLAGS
-         BPL mu_ret
-         SEC
-         LDA #0
-         SBC P
-         STA P
-         LDA #0
-         SBC P+1
-         STA P+1
-         LDA #0
-         SBC P+2
-         STA P+2
-mu_ret:  RTS
-
 ; =====================================================================================================
 ; aim: SU/SH = the point the pick is made against: TGT (the ball, or its landing point in the air), carried on along
 ; the ball's line while that is short of the infielders' depth (U 180) and dU > 0, for a grounder or a hop that stays
@@ -1424,15 +1086,15 @@ am_hi:   LDA MANUAL
          ORA #$40
          STA MANUAL
 am_lo:   BIT MANUAL
-         BVS mu_ret             ; a fly or pop-up this play
+         BVS am_q               ; a fly or pop-up this play
          LDA VZ+1
          BMI am_dn
-         BNE mu_ret            ; rising at 1 px a frame or more
+         BNE am_q              ; rising at 1 px a frame or more
          LDA VZ
          CMP #$9D
-         BCS mu_ret            ; rising at 0.61 or more: it will go above the catch window
+         BCS am_q              ; rising at 0.61 or more: it will go above the catch window
 am_dn:   LDA VU+1
-         BMI mu_ret
+         BMI am_q
          STA T                 ; T = 8 x dU, T+1 = 8 x dH, whole px: the high bytes after 3 left shifts (signed for
          LDA VH+1              ; dH; real speeds are far below the 32 px a frame that would overflow)
          STA T+1
@@ -1574,7 +1236,8 @@ ac_hit:  LDA AEU,X
          PLA
 ac_r:    RTS
 
-; pickat: score every chaser (state 2 or 3, code 5..13) against SU/SH (from aim). Out: BEST / BESTS (BEST = 0 if
+; pickat: score every candidate (chasers, state 2 or 3, code 5..13; with step 4 also covering infielders, see iscand)
+; against SU/SH (from aim). Out: BEST / BESTS (BEST = 0 if
 ; none), SCORE[code - 5] (255 for non-candidates), FLAGS bit 0 = CTRL is a candidate. Leaves ($36) on the last fielder.
 pickat:
          LDA #0
@@ -2063,11 +1726,12 @@ addoff:  STA T
 
 ; =====================================================================================================
 ; STEP 2 (FEATURES bit 0): pick and steer by intercept time. Same entry conditions as step 1's part of UPDATE.
-; Every candidate (state 2/3) has a score in SCORE: 8 x the first 8-frame step at which he can reach the ball's
+; Every candidate (state 2/3; step 4: also a covering infielder, see iscand) has a score in SCORE: 8 x the first 8-frame step at which he can reach the ball's
 ; ground line (0..120) + 8 - his position bias, or, if he can't within 16 steps, $B0 + step 1's score to the walk's
 ; last point / 4 ($FD: stopped early, cannot beat the bound it was scored under; 255: not a candidate). One
 ; candidate is re-scored per frame (round robin); all of them on a change (contact, ball state or direction, take-off
-; or landing). TGT is CTRL's intercept point while the ball is on the ground; in the air it stays the landing point.
+; or landing). TGT is CTRL's point while the ball is on the ground (eval's search: his first reach, or a little on
+; for slack); in the air it stays the landing point. A grounder's low hops count as on the ground (target2).
 update2: JSR target2
          PHP                   ; (target2's carry is read below)
          LDA CTRL
@@ -2318,7 +1982,12 @@ ef_r:    RTS
 
 ; target2: as target, but on the ground TGT is left alone (it is CTRL's intercept point) and the walk starts at the
 ; ball; a take-off or a landing counts as a change. Out: T0, DS, carry set when the landing simulation ran; in the
-; air TGT = landing point, LANDF.
+; air TGT = landing point, LANDF. On the ground: ball states other than 3, under 12 px and falling, and (unlike
+; target) a low hop, under 12 px and rising at under 0.25 px a frame (from the ground: 2 px high, 32 frames), on a
+; play whose ball has never been above 12 px (MANUAL bit 6, set here as in aim): a grounder's hops (seen in the
+; emulator: off the bat at 7 px rising 0.09, then bounces of a pixel or so) no longer make it a flight, so its fielder
+; is steered at his point on the ground line instead of at each little hop's landing point (and no re-pick at each
+; hop). A low liner (0.47 rising: 7 px high, 60 frames) is still a flight, so the outfielder gets it at once.
 target2: LDA #0                ; DS = 32 x DRAG while dU >= 0 (the game's drag: DRAG/256 off dU every 4th frame)
          LDX DRAG
          BEQ t2_d1
@@ -2335,14 +2004,23 @@ t2_d1:   STA DS
          CMP #3
          BNE t2_gnd
          LDA BZH
-         BNE t2_air
+         BNE t2_hi
          LDA BZ
          CMP #12
-         BCS t2_air
+         BCS t2_hi
          LDA VZ+1
          BMI t2_gnd
-         ORA VZ
+         BNE t2_air            ; rising at 1 px a frame or more
+         LDA VZ
          BEQ t2_gnd
+         CMP #64
+         BCS t2_air            ; rising at 0.25 or more: a flight (a low liner too: its landing point goes to the
+         BIT MANUAL            ; outfielders at once)
+         BVC t2_gnd            ; a low hop on a play that has stayed low (a grounder): on the ground
+         BVS t2_air
+t2_hi:   LDA MANUAL            ; above the catch window: a fly or pop-up this play (MANUAL bit 6, as aim)
+         ORA #$40
+         STA MANUAL
 t2_air:  LDA AIRF
          BNE t2_a1
          INC CHG               ; took off
@@ -2388,7 +2066,8 @@ t2_g1:   LDA #0
          CLC
          RTS
 
-; iscand: Z set when slot X is a candidate: its record has code X + 5 and state 2 or 3. Sets PTR. Keeps X.
+; iscand: Z set when slot X is a candidate: its record has code X + 5 and state 2 or 3, or (step 4, FEATURES bit 2) he
+; is a covering 1B, 2B, 3B or SS (state 8-F) as described at STEP 4 above. Sets PTR. Keeps X.
 iscand:  TXA
          ASL A
          TAY
@@ -2407,10 +2086,15 @@ iscand:  TXA
          AND #$FE
          CMP #2
          BEQ ic_r              ; chasing
-         CMP #8                ; step 4: covering (Z clear below 8)
-         BCC ic_r
+         AND #$F8              ; step 4: covering, 8-F (Z clear otherwise; the stumble, $10/$11, is not covering)
+         CMP #8
+         BNE ic_r
          LDA FEATURES          ; (1B..SS only: pa/pb below hold no other code)
          AND #4
+         BEQ ic_no
+         LDA PEND              ; not for step 2's provisional pick at contact (PEND 1, before the re-pick starts):
+         AND #$0F              ; it is made by distance and the re-pick often drops him a few frames later, each
+         CMP #1                ; swap sending his partner off to cover (seen: 1B > 2B > back, the out lost)
          BEQ ic_no
          LDA AIRF              ; on the ground, or a hop that comes down within 16 frames (a grounder's
          BEQ ic_g              ; first bounce; not a pop-up or a liner)
@@ -2701,7 +2385,7 @@ wk_lp:   LDX RU+1              ; |RU| whole px, if under 256
          CMP #$FF
          BNE wk_fu
          TXA
-         BEQ wk_far
+         BEQ wk_fa
          EOR #$FF
          ADC #0                ; carry is set (CMP #$FF matched): negate
          TAX
@@ -2712,7 +2396,7 @@ wk_u:    STX TA
          CMP #$FF
          BNE wk_fh2
          TXA
-         BEQ wk_far
+         BEQ wk_fa
          EOR #$FF
          ADC #0
          TAX
@@ -2732,10 +2416,17 @@ wk_o1:   STA TB                ; max
          ADC TA
          ADC TB
          BCS wk_far
+         STA TB                ; TB = his distance to the point
+         LDA FL
+         AND #$20
+         BNE wk_sj             ; past CTRL's first reach: the search below
+         LDA TB
          CMP RAD+1
          BEQ wk_hj
          BCS wk_far
 wk_hj:   JMP wk_hit            ; within his reach
+wk_sj:   JMP wk_sr
+wk_fa:   JMP wk_far
 wk_l2:   JMP wk_lp
 ; 256 px or more away on one axis (his reach never gets that far). Under a bound only a reach matters, so stop if
 ; that axis can no longer close: the walk is stopped at the fence, or the ball moves away on it (U only without drag).
@@ -2757,7 +2448,11 @@ wk_fx:   TAY
          BEQ wk_nv
          BNE wk_far
 wk_nv:   JMP wk_nev
-wk_far:  LDA K
+wk_bj:   JMP wk_bk
+wk_far:  LDA FL
+         AND #$20
+         BNE wk_bj             ; searching: this point is out of his reach, so the last one
+         LDA K
          CMP CUR
          BNE wk_k
          JMP wk_none           ; no reach up to step KM
@@ -2831,7 +2526,13 @@ wk_in:   LDA DS                ; drag on the next step, while the U step is not 
          SBC #0
          STA SVU+2
 wk_j:    JMP wk_lp
-wk_out:  SEC                   ; outside the box: back to the last point inside and stop there
+wk_out:  JSR wk_sub              ; outside the box: back to the last point inside and stop there
+         LDA FL
+         ORA #1
+         STA FL
+         JMP wk_lp
+; wk_sub: RU/RH back by one step (with the step as it is now: after a drag step that is a fraction of a pixel off).
+wk_sub:  SEC
          LDA RU
          SBC SVU
          STA RU
@@ -2851,10 +2552,7 @@ wk_out:  SEC                   ; outside the box: back to the last point inside 
          LDA RH+2
          SBC SVH+2
          STA RH+2
-         LDA FL
-         ORA #1
-         STA FL
-         JMP wk_lp
+         RTS
 wk_hit:  LDA K                 ; reached at step K: score 8 x K + 8 - bias
          ASL A
          ASL A
@@ -2866,7 +2564,42 @@ wk_hit:  LDA K                 ; reached at step K: score 8 x K + 8 - bias
          SBC bias2,X
          JSR ofpen
          STA SCORE,X
-         JMP ev_pt
+         LDA AIRF              ; in the air the point is where he catches it; CTRL on the ground: the search
+         BNE wk_pt
+         TXA
+         CLC
+         ADC #5
+         CMP CTRL
+         BNE wk_pt
+         LDA FL
+         ORA #$20
+         STA FL
+         LDA #0
+         STA CUR
+; The search (CTRL, ball on the ground): the first point he reaches can be one he gets to only just in time, and the
+; 8-way pad and the pickup box (11 H wide) then let the ball by (owner report, balls in the hole: about 8 px wide).
+; So walk on while his slack (reach - distance, whole px) grows, and stop at the first point with SLACK or more, the
+; point before the slack fell (or he no longer reaches it), or step 15. A ball coming at him gives slack fast (he still
+; charges it); one passing beside him gives it near the point across from him, which also turns his run across the
+; ball's line instead of along it. CUR (the step limit, always 15 for CTRL) holds the slack so far. TGT = the point.
+SLACK  = 12
+wk_sr:   SEC
+         LDA RAD+1
+         SBC TB
+         BCC wk_bk
+         CMP CUR
+         BCC wk_bk
+         CMP #SLACK
+         BCS wk_end
+         STA CUR
+         LDA K
+         CMP #15
+         BEQ wk_end
+         JMP wk_k
+wk_bk:   JSR wk_sub
+wk_end:  JSR ev_pt
+         JMP settgt
+wk_pt:   JMP ev_pt
 wk_none: LDA FL
          AND #2
          BEQ wk_n15
@@ -3023,9 +2756,358 @@ ct_cl:   STA PCACHE,X
          SBC #1
          STA LASTF             ; (also makes the bank-7 stub go through the far call)
          RTS
+
+; =====================================================================================================
+; Second code segment ($BC00-$BFFF, after the ratings code): the landing simulation (land, uadd, ld_down, mul).
+; Only JSR / JMP cross between the segments.
+         .org ${ASSIST.CODE2}
+; land: TGT = the ball's (U, H) on the first frame its height is under 12 px on the way down (dZ < 0 after the
+; frame's gravity), at most 255 frames ahead. Height is stepped 8 frames at a time (exact: 8 x dZ - 112, then dZ - 32)
+; and the last block is redone frame by frame; then U and H = start + velocity x frames.
+land:    LDA BZF
+         STA Z
+         LDA BZ
+         STA Z+1
+         LDA BZH
+         STA Z+2
+         LDA VZ
+         STA W
+         STA D
+         LDA VZ+1
+         STA W+1
+         STA D+1
+         LDY #0                ; D = 8 x dZ - 112, 24-bit signed
+         AND #$80
+         BEQ ld_d1
+         DEY
+ld_d1:   STY D+2
+         LDX #3
+ld_d2:   ASL D
+         ROL D+1
+         ROL D+2
+         DEX
+         BNE ld_d2
+         SEC
+         LDA D
+         SBC #112
+         STA D
+         LDA D+1
+         SBC #0
+         STA D+1
+         LDA D+2
+         SBC #0
+         STA D+2
+         LDX #0                ; X = frames simulated
+ld_blk:  CPX #248
+         BCS ld_one            ; fewer than 8 frames left before the cap
+         CLC                   ; Z += D, W -= 32
+         LDA Z
+         ADC D
+         STA Z
+         LDA Z+1
+         ADC D+1
+         STA Z+1
+         LDA Z+2
+         ADC D+2
+         STA Z+2
+         SEC
+         LDA W
+         SBC #32
+         STA W
+         BCS ld_b1
+         DEC W+1
+ld_b1:   LDA W+1               ; inline ld_down
+         BPL ld_b2
+         LDA Z+2
+         BMI ld_undo           ; landed inside this block: redo it frame by frame
+         BNE ld_b2
+         LDA Z+1
+         CMP #12
+         BCC ld_undo
+ld_b2:   LDA D+1               ; D -= 256
+         BNE ld_b3
+         DEC D+2
+ld_b3:   DEC D+1
+         TXA
+         CLC
+         ADC #8
+         TAX
+         JMP ld_blk
+ld_undo: SEC                   ; Z -= D, W += 32
+         LDA Z
+         SBC D
+         STA Z
+         LDA Z+1
+         SBC D+1
+         STA Z+1
+         LDA Z+2
+         SBC D+2
+         STA Z+2
+         CLC
+         LDA W
+         ADC #32
+         STA W
+         BCC ld_one
+         INC W+1
+ld_one:  CPX #255
+         BEQ ld_n
+         INX
+         LDY #0                ; Z += sign-extended W
+         LDA W+1
+         BPL ld_o1
+         DEY
+ld_o1:   CLC
+         LDA Z
+         ADC W
+         STA Z
+         LDA Z+1
+         ADC W+1
+         STA Z+1
+         TYA
+         ADC Z+2
+         STA Z+2
+         SEC                   ; W -= 4 (gravity)
+         LDA W
+         SBC #4
+         STA W
+         LDA W+1
+         SBC #0
+         STA W+1
+         JSR ld_down
+         BCC ld_one
+ld_n:    STX NN
+         CPX #255
+         BNE ld_n1
+         LDA #2                ; capped: TGT is only where the ball will be in 255 frames (see target)
+         STA AIRF
+ld_n1:   LDA DRAG
+         BEQ ld_nod
+         JMP ld_drag           ; dU shrinks during the flight: walk U in 4-frame steps
+ld_nod:  LDA VU                ; TGTU = (U.frac + dU x N) / 256
+         STA MA
+         LDA VU+1
+         STA MA+1
+         JSR mul
+         CLC
+         LDA BUF
+         ADC P
+         LDA BU
+         ADC P+1
+         STA TGTU
+         LDA BU+1
+         ADC P+2
+         STA TGTU+1
+ld_h:    LDA VH                ; TGTH = (H.frac + dH x N) / 256 (no drag on H)
+         STA MA
+         LDA VH+1
+         STA MA+1
+         JSR mul
+         CLC
+         LDA BHF
+         ADC P
+         LDA BH
+         ADC P+1
+         STA TGTH
+         LDA BH+1
+         ADC P+2
+         STA TGTH+1
+         LDA TGTU+1            ; a landing point off the low edge counts as 0 (keeps STEER's unsigned compare right)
+         BPL ld_c1
+         LDA #0
+         STA TGTU
+         STA TGTU+1
+ld_c1:   LDA TGTH+1
+         BPL ld_c2
+         LDA #0
+         STA TGTH
+         STA TGTH+1
+ld_c2:   RTS
+
+; ld_drag: TGTU with the game's drag. Assumes the ball's next update is on frame counter + 1, so drag lands after
+; simulated frame k when (frame counter + k) & 3 = 0. UA = U (24-bit), V4 = 4 x dU (24-bit), D4 = 4 x DRAG.
+; Frames are added in chunks up to each drag step (a whole chunk adds V4), then the rest; H follows at ld_h.
+ld_drag: LDA BUF
+         STA UA
+         LDA BU
+         STA UA+1
+         LDA BU+1
+         STA UA+2
+         LDA VU
+         STA V4
+         LDA VU+1
+         STA V4+1
+         LDY #0
+         AND #$80
+         BEQ ld_r1
+         DEY
+ld_r1:   STY V4+2
+         ASL V4
+         ROL V4+1
+         ROL V4+2
+         ASL V4
+         ROL V4+1
+         ROL V4+2
+         LDA DRAG
+         ASL A
+         ASL A
+         STA D4
+         LDA FRAME             ; first chunk: 4 - (frame counter & 3) frames, then the first drag step
+         AND #3
+         EOR #3
+         CLC
+         ADC #1
+         STA T
+         LDX NN                ; X = frames still to add
+         CPX T
+         BCC ld_rest           ; lands before the first drag step
+         TXA
+         SEC
+         SBC T
+         TAX
+         LDY T
+         JSR uadd
+         JMP ld_drg
+ld_rnx:  CPX #4                ; whole 4-frame chunks, each followed by a drag step
+         BCC ld_rest
+         DEX
+         DEX
+         DEX
+         DEX
+         CLC
+         LDA UA
+         ADC V4
+         STA UA
+         LDA UA+1
+         ADC V4+1
+         STA UA+1
+         LDA UA+2
+         ADC V4+2
+         STA UA+2
+ld_drg:  LDA V4+2              ; drag step: only while dU >= 0, and never again once it is negative
+         BPL ld_dsub
+         LDA #0
+         STA D4
+ld_dsub: SEC
+         LDA V4
+         SBC D4
+         STA V4
+         BCS ld_rnx
+         LDA V4+1
+         SBC #0
+         STA V4+1
+         LDA V4+2
+         SBC #0
+         STA V4+2
+         JMP ld_rnx
+ld_rest: TXA                   ; the last 0-3 frames
+         TAY
+         JSR uadd
+         LDA UA+1
+         STA TGTU
+         LDA UA+2
+         STA TGTU+1
+         JMP ld_h
+; uadd: UA += Y frames of dU (Y = 0..4; V4 is 4 x dU, always a multiple of 4). Changes A, Y, MA.
+uadd:    CPY #0
+         BEQ ua_ret
+         LDA V4                ; MA = V4 / 4
+         STA MA
+         LDA V4+1
+         STA MA+1
+         LDA V4+2
+         STA MA+2
+         CMP #$80
+         ROR MA+2
+         ROR MA+1
+         ROR MA
+         LDA MA+2
+         CMP #$80
+         ROR MA+2
+         ROR MA+1
+         ROR MA
+ua_lp:   CLC
+         LDA UA
+         ADC MA
+         STA UA
+         LDA UA+1
+         ADC MA+1
+         STA UA+1
+         LDA UA+2
+         ADC MA+2
+         STA UA+2
+         DEY
+         BNE ua_lp
+ua_ret:  RTS
+; ld_down: carry set when W < 0 and Z < 12 px (the ball is coming down inside the catch height).
+ld_down: LDA W+1
+         BPL ld_no
+         LDA Z+2
+         BMI ld_yes
+         BNE ld_no
+         LDA Z+1
+         CMP #12
+         BCC ld_yes
+ld_no:   CLC
+         RTS
+ld_yes:  SEC
+         RTS
+
+; mul: P (24-bit signed) = MA (16-bit signed) x NN (0-255). Changes A, Y, MA, FLAGS, T.
+mul:     LDA MA+1
+         STA FLAGS             ; sign in bit 7
+         BPL mu_pos
+         SEC
+         LDA #0
+         SBC MA
+         STA MA
+         LDA #0
+         SBC MA+1
+         STA MA+1
+mu_pos:  LDA #0
+         STA MA+2
+         STA P
+         STA P+1
+         STA P+2
+         LDA NN
+         STA T
+         LDY #8
+mu_lp:   LSR T
+         BCC mu_sh
+         CLC
+         LDA P
+         ADC MA
+         STA P
+         LDA P+1
+         ADC MA+1
+         STA P+1
+         LDA P+2
+         ADC MA+2
+         STA P+2
+mu_sh:   ASL MA
+         ROL MA+1
+         ROL MA+2
+         DEY
+         BNE mu_lp
+         LDA FLAGS
+         BPL mu_ret
+         SEC
+         LDA #0
+         SBC P
+         STA P
+         LDA #0
+         SBC P+1
+         STA P+1
+         LDA #0
+         SBC P+2
+         STA P+2
+mu_ret:  RTS
+
 `
-const { bytes, labels } = assemble(SRC, ASSIST.CODE)
+const { segments, labels } = assemble(SRC, ASSIST.CODE)
+const [bytes, bytes2] = segments.map((g) => g.bytes)
+if (segments.length !== 2 || segments[1].origin !== ASSIST.CODE2) throw new Error('assist-fielding: expected two code segments')
 if (ASSIST.CODE + bytes.length - 1 > 0xb7ff) throw new Error('assist-fielding: code passes $B7FF (ratings tables start at $B800)')
+if (ASSIST.CODE2 + bytes2.length - 1 > 0xbfff) throw new Error('assist-fielding: second code segment passes $BFFF (end of bank 3)')
 // PADSEL's bank-7 fast path: once UPDATE has run this frame (LASTF = frame counter), every later chaser's pad comes
 // straight from PCACHE, with no far call. It changes Y (the game reloads X and Y after the hook and masks A to its
 // low 4 bits). Otherwise it falls through to the normal far call.
@@ -3072,6 +3154,7 @@ ASSIST.padselStub = padsel.addr
 ASSIST.contactStub = contact.addr
 ASSIST.idleStub = idle.addr
 ASSIST.SIZE = bytes.length
+ASSIST.SIZE2 = bytes2.length
 ASSIST.labels = labels // for tests and profiling tools
 
 export const assist = {
@@ -3087,6 +3170,7 @@ export const assist = {
       { offset: 0xf047, bytes: [0x20, idle.addr & 255, idle.addr >> 8, 0xea] },
       bank3Patch(ASSIST.FEATURES, [features]),
       bank3Patch(ASSIST.CODE, bytes),
+      bank3Patch(ASSIST.CODE2, bytes2),
     ]
   },
 }

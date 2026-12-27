@@ -159,6 +159,7 @@ test('every ratings patch lies in its reserved range', () => {
   expect(RATINGS.CODE).toBe(0xba30)
   expect(RATINGS.CODE + RATINGS.SIZE - 1).toBeLessThanOrEqual(0xbbff)
   expect(ASSIST.CODE + ASSIST.SIZE - 1).toBeLessThan(RATINGS.POSMAP)
+  expect(ASSIST.CODE2).toBeGreaterThan(RATINGS.CODE_END) // assist's second code segment follows the ratings code
 })
 
 test('registry: ratings is on by default, in the menu, after the assist sub-fixes; its stubs come after assist\'s', () => {

@@ -97,6 +97,13 @@ export function assemble(source, origin, symbols = {}) {
     if (!m) throw new Error(`line ${lineNo}: cannot parse "${line}"`)
     const name = m[1].toUpperCase()
     const operand = m[2].trim()
+    if (name === '.ORG') { // a new segment from here (its origin must be known in pass 1)
+      const r = evalExpr(operand || 'x', pc, lineNo, false)
+      if (!r.known) throw new Error(`line ${lineNo}: .org needs a known address`)
+      pc = r.value
+      items.push({ kind: '.ORG', pc, lineNo })
+      return
+    }
     if (name === '.BYTE' || name === '.WORD') {
       const exprs = operand.split(',')
       items.push({ kind: name, exprs, pc, lineNo })
@@ -124,9 +131,11 @@ export function assemble(source, origin, symbols = {}) {
     pc += MODE_SIZE[mode]
   })
 
-  // Pass 2: emit bytes.
-  const bytes = []
+  // Pass 2: emit bytes, a segment per .org (the first at origin).
+  const segments = [{ origin, bytes: [] }]
+  let bytes = segments[0].bytes
   for (const it of items) {
+    if (it.kind === '.ORG') { segments.push({ origin: it.pc, bytes: (bytes = []) }); continue }
     if (it.kind === '.BYTE' || it.kind === '.WORD') {
       for (const e of it.exprs) {
         const v = evalExpr(e, it.pc, it.lineNo, true).value
@@ -157,5 +166,5 @@ export function assemble(source, origin, symbols = {}) {
       bytes.push(v & 0xff, (v >> 8) & 0xff)
     }
   }
-  return { bytes, labels }
+  return { bytes: segments[0].bytes, segments, labels }
 }

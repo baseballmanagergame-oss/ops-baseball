@@ -1394,8 +1394,9 @@ Results (shipping config, throws and runners on, the snapshot replays described 
 **2026-12-26:** owner: "Using B to switch fielders is confusing." `assist-switch` is now experimental (off by default, not
 in the menu); its code stays. The automatic pick is the only way control changes. See "Outfield flies" below.
 
-'assist-switch' ("B switches fielder", FEATURES bit 1) is a menu sub-switch, on by default; the default FEATURES byte
-is now 27 (lead + switch + autorun + lock).
+'assist-switch' ("B switches fielder", FEATURES bit 1) was a menu sub-switch, on by default, from this step until
+2026-12-26 (default FEATURES 27: lead + switch + autorun + lock). Since 2026-12-26 it is experimental and the default
+is 25.
 
 - **The button.** `$012A` holds the new presses of the fielding side, filled by 7:`F99B` from the controller that
   `$0128` comes from (picked by `$0115` and the controller types). Bit 6 (0x40) is B and bit 7 (0x80) is A. The
@@ -1541,7 +1542,8 @@ Frames are counted from contact.
   - P starting for first at contact on any zone 0-1 ball, which gains about 3 frames only;
   - 1B taking it to the bag himself. The computer already does this, and a human can press B and right.
 - **No runner-on-first sample.** No saved state has a runner on first with a ball to 1B. The logic never leaves
-  second open: 2B goes there when nobody covers it.
+  second open: 2B goes there when nobody covers it. (Correction, 2026-12-26: 32 saved states do have a runner on
+  first, `$B6` non-zero. The earlier check looked for a runner standing on the bag, and runners take leads.)
 
 ### Emulator check of the first version (WATCH and 1P, own Vite on 5237)
 
@@ -1627,7 +1629,8 @@ never be picked, and B can't reach him either.
   - Not applied in a capped flight (AIRF 2): that point is the 239-frame point, not where the ball comes down.
 - **B switch (`assist-switch`, bit 1) is experimental now (off, not in the menu).** Its code is unchanged and nothing
   else changed with it.
-- Default FEATURES = 25 (lead + autorun + lock). Code ends at **$B7FC**, 3 bytes short of the $B7FF limit.
+- Default FEATURES = 25 (lead + autorun + lock). Code ended at **$B7FC**, 3 bytes short of the $B7FF limit (since
+  2026-12-26 the landing simulation lives in a second segment at $BC00; see the next section).
   - To fit, `iscand` lost its 1B..SS range check (the `pa`/`pb` tables hold only codes 7-10, so it was redundant).
   - `opchk` rounds by a pixel here and there.
   - `pickat` no longer skips covering fielders when bit 2 is off. That costs about 40 cycles per covering fielder in
@@ -1675,8 +1678,8 @@ Method:
   2. Fix the intercept for hopping grounders (aim at the nearest point of the ball's line he can reach, not the
      hop's landing point) and re-test.
   3. Hand the pad to the covering fielder without changing his job (needs research: PADSEL only feeds chasers).
-- Throws: no throw went to an uncovered base in any config. No saved state has a runner on first, so force outs and
-  double plays with a runner on first were not checked in the emulator; see the long WATCH run below.
+- Throws: no throw went to an uncovered base in any config. (This said no saved state has a runner on first; that
+  was wrong, see the correction above. The next section checks force plays from those states.)
 
 **Saved-state suite (151 real plays), live 27 vs ship 25:**
 - outs 50 vs 52 (ha11 and hp13 became outs; LF fields in both);
@@ -1687,7 +1690,8 @@ Method:
 reference of about 37. The live-27 rerun was lost when Chrome discarded the tab.
 
 **Long WATCH run (c0, 40000 frames), ship 25:** 28 plays, 16 outs, 14 throws, none to an uncovered base, no loose-ball
-stretch (worst 515 frames). No runner on first came up, so no double play was tried.
+stretch (worst 515 frames). (It said no runner on first came up; the old check was wrong. Counted by `$B6`, 5 plays
+had a runner on first, 2 outs, no double play.)
 
 **Flies: frame of the first pick of the outfielder who takes the ball, live 27 vs ship 25.**
 - 56 injected flies (LF, CF, RF, both gaps, shallow LF/CF/RF, liners at 60 frames, three bloopers just over the
@@ -1707,6 +1711,83 @@ stretch (worst 515 frames). No runner on first came up, so no double play was tr
   - a shallow fly down the right-field line (U under 224);
   - nobody able to reach (an outfielder, not P);
   - an infield fly (no change).
+
+## Assisted fielding: intercept search on grounders, hole swap retried (2026-12-26)
+
+Owner's request: steer a grounder's CTRL to the nearest point of the ball's ground track that he reaches before the
+ball, not to the next hop's landing point; then retry `assist-hole`.
+
+### What was built
+
+- **Intercept search (part of `assist-lead`, bit 0; no new switch).** `eval`'s walk steps along the ball's track 8
+  frames at a time and stops at the first step where the fielder's reach covers the ball. For the fielder who is CTRL
+  on a ground ball it now walks on and keeps the step with the most spare reach (reach minus distance, in pixels),
+  stopping when that spare reaches 12 px, starts to fall, is lost, or at the last step (15). The point is stored as
+  TGT. The pick itself (who is CTRL) still uses the first in-time step, as before.
+  - Why: the first in-time step is often only just in time. With an 8-way pad and the 11 px wide pickup box, a
+    fielder aimed there arrives as the ball passes and it goes by him. A point a little further along leaves him time
+    to square up.
+  - SLACK 6, 8, 12 and 16 made little difference in the unit model; 12 was kept.
+- **Low hops count as ground.** In the emulator a grounder leaves the bat at about 7 px rising about 0.09 px a frame,
+  then bounces by about a pixel. These used to set AIRF (airborne), so the target was the hop's landing point. Now a
+  ball under 12 px that rises at less than 0.25 px a frame (`VZ` under 64) counts as on the ground, unless it has
+  been above 12 px this play (MANUAL bit 6). A low liner rises at about 0.47 and still counts as a flight.
+- **Second code segment.** The landing simulation (`land`, `uadd`, `ld_down`, `mul`, 824 bytes) moved to
+  $BC00-$BF37, assembled with a new `.org` directive in our assembler. Bank 3 is all $FF in the ROM from $BC00 to the
+  end and nothing else uses it. The first segment now ends at $B548 (limit $B7FF). Both limits are checked at build.
+- **Reviewer fixes.**
+  - `iscand` takes covering states 8-F only (`AND #$F8 / CMP #8`), so the error stumble ($10/$11) is not taken for a
+    covering fielder (new test).
+  - `iscand` does not admit a covering infielder at the provisional pick of the contact frame (PEND 1). That pick is
+    by distance, and the re-pick often dropped him a few frames later. Each swap sent his partner off to cover, and in
+    the emulator one play went 1B, then 2B, then back, and the out was lost.
+  - `setctrl`'s swap is not gated on bit 2: every caller passes a candidate, and `iscand` admits covering fielders
+    only with bit 2 (comment added).
+  - A test for step 2's "nobody can reach it" case (CTRL is the fielder with the best end-of-track score, TGT his
+    last walk point).
+  - Cycle-test limits sit about 5% above the measured cost, with comments. The budget is the emulator lag check.
+- **Cycle costs (unit model):** first update 11274 (15991 with drag), idle 4813, round robin max 6979 / mean 4498,
+  full re-pick max 9407. A frame is about 29,800.
+
+### Emulator check (Vite on 5237, own tab)
+
+Configs: **live 25** = the current default (lead + autorun + lock + ratings, old steering); **new 25** = the same
+with the intercept search; **new 29** = new 25 + `assist-hole`. Runner on first is `$B6` non-zero.
+
+| Check | live 25 | new 25 | new 29 |
+|---|---|---|---|
+| Injected grounders (32: holes, middle, slow rollers), outs | 23 | 26 | 24 |
+| Same, runner on first (4 states x 6 grounders), outs / double plays | 11 / 0 | 13 / 0 | 21 / 0 |
+| Saved-state suite (151 plays), outs | 52 | 61 | 60 |
+| ... same fielder as live | - | 141 | 139 |
+| ... plays with a runner on first (31), outs | 15 | 19 | 18 |
+| ... plays with 2 outs | 1 | 1 | 0 |
+| Throws to an uncovered base | 0 | 0 | 0 |
+| Lag set, slow frames | 37 | 42 | 41 |
+| Long WATCH (c0, 40000 frames): plays, outs | 28, 16 | 36, 16 | 31, 11 |
+| ... runner on first: plays, outs; double plays | 5, 2; 0 | 14, 8; 0 | 8, 2; 0 |
+| ... worst loose-ball stretch (frames) | 515 | 511 | 650 (2 over 600) |
+
+- The lag set is deterministic (the live rerun gave 37 again), so the search costs about 5 slow frames in 1478.
+- The new 25's extra outs on the saved states (52 to 61) are all plays where the same infielder now gets the ball
+  in time, or a ball that used to get through is now fielded by an infielder who makes the out.
+- Flies (56 injected and the real ones) are unchanged: the right outfielder at frame 3, same outs.
+- Who fields the holes, runner-on-first set (keys c4 c5 ha3 hp3): new 25 has SS fielding the SS-3B hole twice and
+  LF/3B the other two; 2B or RF in the 1B-2B hole. New 29 has SS (4 of 4) and 2B (4 of 4), all outs.
+- The long WATCH runs diverge after the first different play, so they are not play-for-play comparable. In new 29's
+  two long stretches (frames 7100-7700 and 13840-14440) no assisted play was active (PLAY 0, CTRL 0): the ball sat
+  by home and the first fielder slot kept cycling through cover states (4, A/C/E, F/10/12). It looks like the game's
+  own between-pitch behaviour, but that was not confirmed.
+- Brief swaps: with bit 2, a covering infielder can be CTRL for a few frames (the re-pick then moves on). The base
+  stays covered because his partner takes it over.
+
+### Decision
+
+- The intercept search is on (it is part of `assist-lead`): it raised outs in every check.
+- `assist-hole` stays experimental (off, not in the menu). Against live 25 it gives more outs everywhere, but against
+  new 25 (what ships now) it is mixed: more outs with a runner on first in the injected set (21 against 13), but fewer
+  on grounders (24 against 26), the saved states (60 against 61) and the long WATCH run, the one 2-out play is lost,
+  and the WATCH run had two long stretches.
 
 ## Ratings data (Task 12)
 

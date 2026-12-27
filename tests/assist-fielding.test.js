@@ -299,7 +299,7 @@ test('a new play resets the state at contact', () => {
   expect(w.mem[0x06e8]).toBe(0xff)
 })
 
-test('patch layout: hooks, FEATURES byte and code inside $A010-$B7FF', () => {
+test('patch layout: hooks, FEATURES byte and code inside $A010-$B7FF and $BC00-$BFFF', () => {
   const ps = assist.build(() => false)
   expect(ps[0]).toEqual({ offset: 0xdadc, bytes: [0x20, ASSIST.padselStub & 255, ASSIST.padselStub >> 8] })
   expect(ps[1]).toEqual({ offset: 0xc9a7, bytes: [0x20, ASSIST.contactStub & 255, ASSIST.contactStub >> 8] })
@@ -308,6 +308,11 @@ test('patch layout: hooks, FEATURES byte and code inside $A010-$B7FF', () => {
   expect(ps[3]).toEqual({ offset: 0x6010, bytes: [0] })
   expect(ps[4].offset).toBe(0x6020)
   expect(ps[4].bytes.length).toBeLessThanOrEqual(0xb800 - 0xa010) // ratings tables start at $B800
+  // the rest of the code after the ratings code (which ends at $BBFF), up to the end of the bank
+  expect(ps[5].offset).toBe(0x6010 + 0x1c00)
+  expect(ps[5].bytes.length).toBeGreaterThan(0)
+  expect(ps[5].bytes.length).toBeLessThanOrEqual(0x400)
+  expect(ps).toHaveLength(6)
   expect(assist.build((id) => id === 'assist-lead')[3].bytes).toEqual([1])
   expect(assist.build((id) => id === 'assist-switch')[3].bytes).toEqual([2])
 })
@@ -376,10 +381,13 @@ test('per-frame cost stays small', () => {
   // A frame is about 29,800 CPU cycles. The landing simulation runs once per flight (cached after that; a capped
   // flight reruns it every 8 frames until it lands inside the cap). The contact frame also works out every chaser's
   // pad once (about 1,000 more than before the pad cache).
-  expect(plain.first).toBeLessThan(11300) // (11000 before step 4 and the outfield-fly rule: about 370 more)
-  expect(dragged.first).toBeLessThan(16000)
-  expect(plain.idle).toBeLessThan(4900) // (4500 before step 4 and the outfield-fly rule: about 300 more; covering fielders now go through iscand)
-  expect(dragged.rerun).toBeLessThan(14300) // (14000 before step 4 and the outfield-fly rule)
+  // Limits sit about 5% above the measured cost (11274, 15991, 4813, 14118 on 2026-12-26), so a real increase shows
+  // up here; they are a tripwire, not the budget. The budget is the emulator lag check (frames the game drops over
+  // the saved-state lag set: 37 before the intercept search, 42 with it), since UPDATE runs in the game's idle loop.
+  expect(plain.first).toBeLessThan(11900) // (11300 before the intercept search; 11000 before step 4)
+  expect(dragged.first).toBeLessThan(16800) // (16000 before the intercept search)
+  expect(plain.idle).toBeLessThan(5100) // (4900 before the intercept search; 4500 before step 4)
+  expect(dragged.rerun).toBeLessThan(14900) // (14300 before the intercept search)
   expect(plain.frame).toBeLessThan(5 * 70)
 })
 
@@ -437,8 +445,26 @@ function walkModel(slot, f, b, du, dh, drag, t0, bound = 0xff) {
     else if (ds && svu >= 0) svu -= ds
   }
   if (hit < 0 && bound < 0xb0) return { score: 0xfd } // under a bound only a reach can matter
-  const point = [Math.max(0, f.u + (intPart(ru) >> 1)), Math.max(0, f.h + intPart(rh))]
-  return { score: hit >= 0 ? 8 * hit : 0xb0 + (score1(slot, f, ...point) >> 2), point }
+  const pt = () => [Math.max(0, f.u + (intPart(ru) >> 1)), Math.max(0, f.h + intPart(rh))]
+  const point = pt()
+  if (hit < 0) return { score: 0xb0 + (score1(slot, f, ...point) >> 2), point }
+  // CTRL's steering point on the ground (the search): on from the first reach while his slack (reach - distance,
+  // whole px) grows; stop at the first point with 12 or more, at the point before the slack fell or he lost the reach,
+  // or at step 15.
+  const octOf = () => { const a = near(ru), c = near(rh); if (a === null || c === null) return 256; const mx = Math.max(a, c), mn = Math.min(a, c); return mx + (mn >> 2) + (mn >> 3) }
+  let prev = 0, k = hit
+  for (;;) {
+    const oct = octOf(), slack = (rad >> 8) - oct
+    if (oct > 255 || slack < 0 || slack < prev) { ru -= svu; rh -= svh; break }
+    if (slack >= 12 || k === 15) break
+    prev = slack; k++
+    rad = Math.min(0xffff, rad + 8 * f.speed)
+    if (frozen) continue
+    ru += svu; rh += svh
+    if ((checkU && intPart(ru) >= lu) || (up ? intPart(rh) >= lh : intPart(rh) < lh)) { ru -= svu; rh -= svh; frozen = true }
+    else if (ds && svu >= 0) svu -= ds
+  }
+  return { score: 8 * hit, point, aim: pt() }
 }
 const effOf = (slot, score, others) => score < 0xb0 ? score + 8 - BIAS2[slot] + (slot < 2 && others ? 8 : 0) : score
 // The pick on a change (all candidates scored), read from the test world's memory (ball on the ground, so t0 = 0):
@@ -533,9 +559,11 @@ test('step 2: bunt: the smallest time wins, but C and P only when they are bette
 test('step 2: the computer steers its pick at the intercept point, not at the ball', () => {
   const { w, model } = leadPick({ u: 99, h: 384, du: 1.2, dh: -1.0 }, INF, {}, false)
   expect(w.ctrl()).toBe(10)
-  expect([w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]).toEqual(model.raw[5].point)
+  // He first reaches the ball at (185, 312); with 12 px of slack at (194, 304), one step on, across from him
   expect(model.raw[5].point).toEqual([185, 312])
-  expect(w.padFor('SS', 0x01)).toBe(0x06) // down and left toward (185, 312); toward the ball (99, 384) would be down only
+  expect(model.raw[5].aim).toEqual([194, 304])
+  expect([w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]).toEqual(model.raw[5].aim)
+  expect(w.padFor('SS', 0x01)).toBe(0x06) // down and left toward (188, 304), 6 U below it; toward the ball (99, 384) would be down only
 })
 
 test('step 2: cost of the round robin and of a full re-pick', () => {
@@ -564,10 +592,12 @@ test('step 2: cost of the round robin and of a full re-pick', () => {
   const mean = (a) => Math.round(a.reduce((x, y) => x + y) / a.length)
   console.log(`step 2 cycles: round robin max ${Math.max(...rr)} mean ${mean(rr)}; full re-pick ${full.join(" ")}; fly landing frame ${land}`)
   // (These first calls now also run the pads phase for every chaser, which the chasers' own calls used to do.)
-  expect(Math.max(...rr)).toBeLessThan(6650) // (6500 before padwatch / lock; 6600 before step 4's call, about 25 with bit 2 off)
-  expect(mean(rr)).toBeLessThan(4300) // (was 4000; the loose-ball checks add about 100)
+  // About 5% above the measured cost (6979, 4498, 9407 on 2026-12-26); see the note in the cost test above. The
+  // intercept search walks on past the first in-time step (up to 15 steps) when the evaluated fielder is CTRL.
+  expect(Math.max(...rr)).toBeLessThan(7400) // (6650 before the intercept search; 6500 before padwatch / lock)
+  expect(mean(rr)).toBeLessThan(4750) // (4300 before the intercept search; 4000 before the loose-ball checks)
   // the last re-pick frame may also work out the new CTRL's point (7500 before the loose-ball checks)
-  expect(Math.max(...full)).toBeLessThan(8500) // (8100 before step 4 and the outfield-fly penalty)
+  expect(Math.max(...full)).toBeLessThan(9900) // (8500 before the intercept search; 8100 before step 4)
 })
 
 test('step 2: round robin evaluates one candidate a frame and keeps the pick without a change', () => {
@@ -1036,9 +1066,9 @@ test('step 2 + autorun: the autorunning human CTRL is steered at his intercept p
   const w = world({ on: LEADRUN, ball: { state: 5, u: 99, h: 384, du: 1.2, dh: -1.0 }, fielders: ALLC(...INF) })
   w.contact(); repick(w, 'SS')
   expect(w.ctrl()).toBe(10)
-  expect([w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]).toEqual([185, 312])
+  expect([w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]).toEqual([194, 304]) // (the search's point)
   w.nextFrame(); w.nextFrame()
-  expect(w.padFor('SS', 0)).toBe(0x06) // down and left toward (185, 312) with no pad; at the ball would be down only
+  expect(w.padFor('SS', 0)).toBe(0x06) // down and left toward (194, 304) with no pad; at the ball would be down only
 })
 
 test('step 1 + autorun: the autorunning human CTRL is steered at the crossing point too', () => {
@@ -1475,5 +1505,160 @@ test('step 4: a grounder that starts with a small hop (in the air for a few fram
   }
   expect(w.ctrl(), seq.join(' ')).toBe(10)
   expect([2, 3]).toContain(stateOf(w, 'SS'))
+  expect(stateOf(w, '3B')).toBe(0x0c)
+})
+
+// ---- A small play simulation: the ball rolls, every chaser moves by the pad the patch gives him, coverers run to
+// their bases, and the game's pickup box decides who fields it (see the notes, "The pickup box"). Movement: the 8-way
+// pad, speed/256 px a frame in the walk's metric (a U pixel counts twice; diagonals x 0.707). Ball: velocity, the
+// drag on dU every 4th frame, gravity 4/256 and a bounce at half speed for hops. Not the game's code: a model of it.
+const BASES = [[151, 491], [200, 384], [151, 275], [99, 384]]
+function simPlay(w, { frames = 200, pad = 0 } = {}) {
+  const m = w.mem
+  const pos = Object.keys(CODES)
+  // (fractions of the fielders' and the ball's positions are kept between calls in w.sim)
+  const rd16 = (a) => { const v = m[a] | (m[a + 1] << 8); return v >= 0x8000 ? v - 0x10000 : v }
+  w.sim ??= {
+    f: Object.fromEntries(pos.map((p) => { const r = recAt(p); return [p, { u: m[r + 2] | (m[r + 3] << 8), h: m[r + 4] | (m[r + 5] << 8) }] })),
+    bu: (m[0x0452] | (m[0x0453] << 8)) * 256 + m[0x0456], bh: (m[0x0454] | (m[0x0455] << 8)) * 256 + m[0x0457],
+    bz: m[0x0459] * 256 + m[0x0458], vu: rd16(0x013c), vh: rd16(0x013e), vz: rd16(0x0140), drag: m[0x017e],
+  }
+  const f = w.sim.f
+  let { bu, bh, bz, vu, vh, vz, drag } = w.sim
+  const save = () => Object.assign(w.sim, { bu, bh, bz, vu, vh, vz, drag })
+  const ctrlSeq = []
+  for (let t = 1; t <= frames; t++) {
+    w.nextFrame()
+    for (const p of pos) {
+      const r = recAt(p), st = m[r + 1]
+      let du = 0, dh = 0
+      if (st === 2 || st === 3) {
+        if (st === 2) m[r + 1] = 3
+        m[0x0128] = pad; m[0x36] = r & 255; m[0x37] = r >> 8
+        const pd = w.cpu.call(ASSIST.padselStub).a & 15
+        du = (pd & 8 ? 1 : 0) - (pd & 4 ? 1 : 0); dh = (pd & 1 ? 1 : 0) - (pd & 2 ? 1 : 0)
+      } else if (st >= 8 && st < 0x10) {
+        const [tu, th] = BASES[(st >> 1) & 3]
+        const eu = 2 * (tu - f[p].u), eh = th - f[p].h, d = Math.hypot(eu, eh)
+        if (d > 1) { du = eu / d; dh = eh / d } else m[r + 1] = st | 1
+      }
+      const k = du && dh && (st === 2 || st === 3) ? Math.SQRT1_2 : 1
+      const sp = m[r + 9] / 256
+      f[p].u += du * k * sp / 2; f[p].h += dh * k * sp
+      const U = Math.round(f[p].u), H = Math.round(f[p].h)
+      m[r + 2] = U & 255; m[r + 3] = U >> 8; m[r + 4] = H & 255; m[r + 5] = H >> 8
+    }
+    ctrlSeq.push(w.ctrl())
+    bu += vu; bh += vh; bz += vz
+    if (drag && ((m[0x01] & 3) === 0)) { if (vu >= 0) vu -= drag; else drag = 0 }
+    if (bz > 0 || vz > 0) vz -= 4
+    if (bz < 0) { bz = 0; vz = vz < -64 ? Math.round(-vz / 2) : 0 }
+    const BU = Math.floor(bu / 256), BH = Math.floor(bh / 256)
+    m[0x0452] = BU & 255; m[0x0453] = BU >> 8; m[0x0456] = bu & 255; m[0x0454] = BH & 255; m[0x0455] = BH >> 8; m[0x0457] = bh & 255
+    m[0x0458] = bz & 255; m[0x0459] = bz >> 8
+    m[0x013c] = vu & 255; m[0x013d] = (vu >> 8) & 255; m[0x0140] = vz & 255; m[0x0141] = (vz >> 8) & 255
+    if (bz < 12 * 256) {
+      for (const p of pos) {
+        const st = m[recAt(p) + 1]
+        if (!(st === 3 || (st >= 8 && st < 0x10))) continue
+        const a = BU - Math.round(f[p].u), b = BH - Math.round(f[p].h)
+        if (a >= 1 && a <= 12 && b >= -5 && b <= 6) { save(); return { by: p, t, ctrlSeq, f, ball: [BU, BH] } }
+      }
+    }
+  }
+  save()
+  return { by: null, t: frames, ctrlSeq, f, ball: [Math.floor(bu / 256), Math.floor(bh / 256)] }
+}
+const ctrlName = (c) => Object.keys(CODES).find((p) => CODES[p] === c) ?? '-'
+
+const ZJOBS = { 4: '041203', 3: '041230', 2: '041032', 1: '040132' }
+const GC = { holeL: [230, 300, 2.8, 4], holeR: [230, 465, 2.8, 1], midSS: [240, 378, 2.8, 3], mid2B: [240, 392, 2.8, 2], slowP: [150, 384, 1.0, 3], slowC: [118, 384, 0.6, 3], slow1B: [150, 470, 1.2, 1], slow3B: [150, 298, 1.2, 4], hole3B: [200, 290, 2.0, 4], hole1B: [200, 480, 2.0, 1], hopL: [230, 300, 2.8, 4, 0.2] }
+function gcase(name, on, human) {
+  const [U, H, sp, zone, vz = 0] = GC[name]
+  const u0 = 106, h0 = 384, len = Math.hypot(2 * (U - u0), H - h0)
+  const jobs = {}
+  ;['P', 'C', '1B', '2B', '3B', 'SS'].forEach((p, k) => { const j = +ZJOBS[zone][k]; jobs[p] = { state: j === 0 ? 3 : 6 + 2 * j } })
+  ;['LF', 'CF', 'RF'].forEach((p) => { jobs[p] = { state: 3 } })
+  const w = world({ human, on, ball: { state: vz ? 3 : 5, u: u0, h: h0, du: sp * (U - u0) / len, dh: sp * (H - h0) / len, z: 0, dz: vz }, fielders: jobs })
+  w.contact()
+  return simPlay(w, { frames: 300 })
+}
+// Grounders through the holes (zone jobs as the game hands them out): with the switch on, the SS / 2B is swapped in
+// and steered at his point with slack (before that, on these lines, he was steered at a point he only just reached
+// and the ball went by him: LF / RF or nobody fielded it in this model). Both sides.
+for (const human of [true, false]) {
+  test(`sim, ${human ? 'human' : 'computer'}: the swapped-in SS / 2B fields balls in the holes`, () => {
+    for (const name of ['holeL', 'hole3B', 'hopL']) { // (hopL: off the bat rising at 0.2, bouncing at half speed)
+      const r = gcase(name, ALL6, human)
+      expect(r.by, name).toBe('SS')
+      expect(r.ctrlSeq.at(-1), name).toBe(10) // (on hole3B 3B is CTRL for the first frames)
+    }
+    for (const name of ['holeR', 'hole1B']) expect(gcase(name, ALL6, human).by, name).toBe('2B')
+    const w = holeCase({ on: ALL6, human, ball: { state: 5, u: 110, h: 377, du: 1.3, dh: -0.84 } })
+    expect(simPlay(w).by).toBe('SS')
+  })
+}
+
+test('sim: slow rollers are still charged (P, 1B, 3B field them well before they stop)', () => {
+  for (const on of [SHIP, ALL6]) {
+    for (const [name, who] of [['slowP', 'P'], ['slowC', 'P'], ['slow1B', '1B'], ['slow3B', '3B']]) {
+      const r = gcase(name, on, false)
+      expect(r.by, name).toBe(who)
+      expect(r.t, name).toBeLessThan(80)
+    }
+  }
+})
+
+test('step 2: a grounder\'s low hops (rising under 0.25 px a frame, never above 12 px) count as on the ground', () => {
+  const w = world({ on: SHIP, ball: { state: 3, u: 106, h: 384, du: 1.2, dh: -0.8, z: 7, dz: 0.2 }, fielders: ALLC(...INF) })
+  w.contact()
+  for (let i = 0; i < 6; i++) { w.nextFrame(); w.padFor('SS'); expect(w.mem[0x06f4], `frame ${i}`).toBe(0) } // AIRF
+  expect(w.mem[0x06ea] & 0x40).toBe(0)
+  // a ball above the catch window once makes it a fly play: its later low hops are flights again
+  w.mem[0x0459] = 14; w.nextFrame(); w.padFor('SS')
+  expect(w.mem[0x06ea] & 0x40).toBe(0x40)
+  expect(w.mem[0x06f4]).toBe(1)
+  w.mem[0x0459] = 2; w.nextFrame(); w.padFor('SS')
+  expect(w.mem[0x06f4]).toBe(1)
+  // a low liner (off the bat at 7 px rising at 0.47: 14 px high, under 12 again after about 46 frames, in the outfield)
+  // is a flight from the first frame,
+  // so the outfielder is picked at once, not an infielder first
+  const f = world({ on: SHIP, ball: { state: 3, u: 106, h: 384, du: 2.6, dh: -1.5, z: 7, dz: 0.47 }, fielders: ALLC(...INF) })
+  f.contact()
+  const seq = []
+  for (let i = 0; i < 12; i++) { f.nextFrame(); f.padFor('LF'); seq.push(f.ctrl()); if (i === 0) expect(f.mem[0x06f4]).toBe(1) }
+  expect(seq.filter((c) => c !== 0).every((c) => c === 11), seq.join(' ')).toBe(true)
+})
+
+test('step 4: a fielder in the error stumble (state $10/$11) is not taken for a covering one', () => {
+  // 1B stumbling with the ball at his feet while 2B chases: by state number alone ($10 >> 1 & 3 = "first") he would
+  // look like the 1B-2B pair's coverer at first.
+  for (const st of [0x10, 0x11]) {
+    const w = holeCase({ ball: { state: 5, u: 150, h: 470 }, jobs: JOBS_R, fielders: { '1B': { state: st, at: [146, 470] }, '2B': { state: 3 } } })
+    w.run(15)
+    expect(w.mem[0x06eb + 2], `state ${st.toString(16)}`).toBe(0xff) // SCORE of 1B: not a candidate
+    expect(stateOf(w, '1B')).toBe(st)
+    expect(stateOf(w, '2B')).toBe(3)
+  }
+})
+
+test('step 2: when nobody can reach the ball, the pick still goes to the best, and his point is the walk\'s last', () => {
+  // A hard ball down the left-field line: every candidate scores $B0 or more (step 1's score to the walk's last point).
+  const { w, model } = leadPick({ u: 220, h: 200, du: 3.0, dh: -1.5 }, ['P', '3B', 'SS', 'LF', 'CF'])
+  for (const slot of [0, 4, 5, 6, 7]) expect(model.raw[slot].score, `slot ${slot}`).toBeGreaterThanOrEqual(0xb0)
+  expect(w.ctrl()).toBe(model.code)
+  expect(w.ctrl()).toBe(11)
+  expect([w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]).toEqual(model.raw[6].point)
+})
+
+test('step 4: no swap at the provisional pick of the contact frame, only at the contact re-pick', () => {
+  // The provisional pick (step 1's distance) can name a covering fielder that the re-pick then drops a few frames
+  // later; each swap sends his partner to cover, so the emulator saw 1B > 2B swaps back and forth and the out lost.
+  const w = holeCase({ on: ALL6, ball: HOLE_L })
+  w.run(1)
+  expect(w.ctrl()).not.toBe(0)
+  expect(stateOf(w, 'SS')).toBe(0x0d)
+  w.run(12)
+  expect(w.ctrl()).toBe(10)
   expect(stateOf(w, '3B')).toBe(0x0c)
 })

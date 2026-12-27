@@ -87,14 +87,14 @@ Read `docs/rbi-fielding-notes.md` before starting any task. The sections that ma
 
 | CPU | Use |
 |---|---|
-| `$A000` | FEATURES byte for assisted fielding. Bit 0 = aim ahead (step 2), bit 1 = B switch (step 3), bit 2 = cover bases (step 4) |
-| `$A010-$B7FF` | Assisted fielding code (limit raised from $A7FF, then $AFFF, on 2026-12-25) |
+| `$A000` | FEATURES byte for assisted fielding. Bit 0 = aim ahead (step 2), bit 1 = B switch (step 3), bit 2 = covering infielders field balls in the hole (step 4), bit 3 = autorun, bit 4 = lock |
+| `$A010-$B7FF` | Assisted fielding code, first segment (limit raised from $A7FF, then $AFFF, on 2026-12-25) |
 | `$B800-$B84F` | POSMAP (80) |
 | `$B850-$B8EF` | SPEED deltas (160) |
 | `$B8F0-$B98F` | ARM deltas (160) |
 | `$B990-$BA2F` | ERROR bytes (160) |
 | `$BA30-$BBFF` | Ratings code |
-| `$AC00-$BFFF` | Spare |
+| `$BC00-$BFFF` | Assisted fielding code, second segment (the landing simulation; added 2026-12-26, assembled with `.org`; the bank is all $FF in the ROM and nothing else uses it) |
 
 **Bank 7 glue** at `$EEE1-$EFDB`: the far-call routine plus one stub per hook (see Task 3).
 

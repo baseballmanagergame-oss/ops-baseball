@@ -121,3 +121,12 @@ test('whitespace inside parentheses', () => {
   expect(asm('LDA ( $12 , X )')).toEqual([0xa1, 0x12])
   expect(asm('LDA ( $12 ) , Y')).toEqual([0xb1, 0x12])
 })
+
+test('.org starts a new segment: labels resolve across segments, bytes is the first segment', () => {
+  const { bytes, segments, labels } = assemble('s1: JSR s2\nRTS\n.org $BC00\ns2: JMP s1', 0xa010)
+  expect(segments).toEqual([{ origin: 0xa010, bytes: [0x20, 0x00, 0xbc, 0x60] }, { origin: 0xbc00, bytes: [0x4c, 0x10, 0xa0] }])
+  expect(bytes).toEqual([0x20, 0x00, 0xbc, 0x60])
+  expect(labels.s2).toBe(0xbc00)
+  expect(assemble('NOP', 0xa000).segments).toEqual([{ origin: 0xa000, bytes: [0xea] }])
+  expect(() => assemble('.org xx', 0xa000)).toThrow(/org/)
+})
