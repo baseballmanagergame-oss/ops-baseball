@@ -35,7 +35,7 @@ const html = `
 export function mountTouchControls(root, sink, { vibrate = true } = {}) {
   root.classList.add('touch-controls')
   root.innerHTML = html
-  const buzz = () => { if (vibrate && navigator.vibrate) navigator.vibrate(12) }
+  const buzz = () => { if (vibrate && navigator.vibrate) navigator.vibrate(30) }
   const cleanups = []
   const releasers = []
   const on = (el, type, fn) => { el.addEventListener(type, fn); cleanups.push(() => el.removeEventListener(type, fn)) }
