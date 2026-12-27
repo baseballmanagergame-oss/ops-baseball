@@ -2043,6 +2043,77 @@ Emulator against the live build (5c3db7f; the same assist code as 20eb075): grou
 each, computer against computer: from c0 27 plays, 12 outs, no uncovered throw, longest loose ball 597 frames (the
 flag is at 600); from c12 20 plays, 10 outs, none uncovered, longest 398 (the live build: c0 20 plays, 5 outs, 589).
 
+## Investigation: double plays (2026-12-27)
+
+Question (owner): we have seen 0 double plays in the emulator sets. Are they broken? Investigated only; nothing
+changed.
+
+**Method.** `tools/feel-measure.html`, saved states with a runner on first and fewer than 2 outs. Computer fielding:
+`c4`, `c5`, `wg2`, `wg26`; human fielding: `ha3`, `hp3` (same play, two pads), each with 9 injected ground balls
+(the SS-3B hole, the 1B-2B hole, the 3B and 1B holes, at SS, at 2B, at 3B, at 1B, slow to P), plus all 27 saved
+states that have a runner on first and fewer than 2 outs, with their own ball. The human side is scripted the R.B.I.
+way: 6 frames after a fielder has the ball, up + A (second), and 6 frames after the next catch, right + A (first).
+Per throw: thrower, catcher, who stands within 24 px of the base at the catch, and the margin of the forced runner
+(frames from the catch to his arrival; + = out). Margins of runners still on the way are estimated from their last 8
+frames of speed (about +-6 frames); the out counts are exact. Three builds: the original game (`fixes=none`), live
+(8a9391b, all fixes), and live without `faster-runners`.
+
+**Results** (a relay = a force at second followed by a throw to first; DP = two outs on the play):
+
+| Build | Side | Plays | Force at 2nd made | Relays | DPs | Force margin, mean | Relay margin, mean (best) |
+|---|---|---|---|---|---|---|---|
+| Original | computer | 42 | 9 | 9 | 2 | +78 | -32 (-3) |
+| Original | human | 39 | 13 | 13 | 4 | +50 | -4 (+33) |
+| Live | computer | 42 | 21 | 21 | **0** | +47 | -28 (-7) |
+| Live | human | 39 | 13 | 13 | 6 | +47 | -5 (+15) |
+| Live without faster-runners | computer | 39 | 24 | 21 | 14 | +80 | +5 (+32) |
+| Live without faster-runners | human | 12 | 7 | 7 | 6 | | |
+
+On the 12 human plays run in all three builds: original 2 DPs, live 3, without faster-runners 6.
+
+**Why we saw 0 DPs.**
+1. **Our scripts.** The human sets threw only to first (the harness's single scripted throw is right + A), so they
+   could not turn two. With up + A then right + A, the human side turns DPs on the live build: the SS-3B and 1B-2B
+   holes at +10 and +15 frames, the slow ball to P at -5 to +5 (the out count says DP); 3-6-? and balls in the 3B
+   hole come up 14 frames short.
+2. **Faster runners (the main cause on the computer side).** Every live computer relay is late, by 7 to 46 frames.
+   The same plays with `faster-runners` off: 14 DPs in 21, mean +5. The x19/16 run speed takes about 33 frames off
+   each relay (the batter's 106 H) and about 33 off the force at second, which stays safe for the fielders (+47).
+3. **The computer throws without the quick-release bonus.** The game adds up to 0.5 px a frame to a throw when the
+   d-pad direction was pressed less than 4 frames before (counter `$C8`). Our scripted human gets it (SS to 2nd at
+   3.4 px a frame, the relay at 3.0); the computer's throws came out at 2.56 (`$C8` 5 and 8 at the wind-up). Same
+   play, live: human SS to 2nd 20 frames and relay 48; computer 27 and 57. About 16 frames per DP.
+4. **Pivot.** The receiver at second throws 16 frames after the catch on the computer side (catch, about 8 frames
+   held, the game's 7-frame wind-up), 15 for our quick scripted human. The same in all builds; not the cause.
+5. **Covering.** Second is covered on every force throw (2B on balls left of second, SS on balls right of it). First
+   is covered by the 1B on every relay except when the 1B fielded the ball himself (`c4` at the 1B and in the 1B
+   hole: the SS's relay reaches the 1B more than 24 px from the bag; nobody else covers first). In the original
+   game those balls went through to RF, and on 2 balls in the 1B-2B hole nobody caught the relay at all (it rolled
+   away); the assist covering fixed that. No stalls (the two "long" human plays are our script stopping after two
+   throws).
+
+So double plays are not broken: the human can turn them on the live build (more often than in the original game),
+and the original computer turned them rarely (2 in 9 relays, mean -32). With `faster-runners` the computer's relays
+miss by 7-46 frames and it turns none.
+
+**Fix options** (speeds and arms are the owner's call; none applied):
+1. **Quick release for the computer's throws.** Make the throw-speed code see `$C8` as 0 when the fielding side is
+   the computer (side type `$C5`/`$C6` per `$0115`, as 7:`F99B` uses). About +16 frames per DP (both throws), mean
+   relay margin about -12: a few DPs on the best plays. Room: the 4 bytes at 6:`CEEC` become a JSR plus a NOP, and a
+   helper of about 14 bytes in bank 7 (`$FFD0`-`$FFF9`, 42 spare). It also speeds every computer throw (routine
+   outs at first, steals) by up to 0.5 px a frame, so it is an arm change.
+2. **A shorter wind-up on a throw by a fielder who caught a throw** (the pivot): 7 -> 3 frames, +4 on the relay only
+   (+8 if every throw). Small alone. Room: a check in the wind-up countdown, about 10-15 bytes (bank 7 spare or bank
+   3 with FAR, 3 bytes of call there plus the stub).
+3. **Less boost on the batter's run to first after a force throw**, or the boost cut to x9/8 (drop the s/16 term,
+   which saves 4 bytes in the speed helper): x9/8 gives back about 11 frames on every grounder and relay; it also
+   gives back part of what the faster throws needed on long throws and steals (see E6 and the speed-spread section).
+   0 extra bytes for x9/8; a force-play-only rule needs the runner's identity in the helper (about 10 bytes more,
+   the helper sits at $EFA0-$EFDB with no room after it, so it would move to `$FFD0`).
+
+1 + 2 together give about +24 on the computer's relays (mean about -4): roughly as many computer DPs as the human
+gets. 3 alone does not reach that; 1 + 3 is the other pairing (about +27).
+
 ## Investigation: fast runners beat out grounders to short (St. Louis, 2026-12-26)
 
 Owner report: against St. Louis, their fastest runners beat out any ground ball to the owner's SS. Investigated
