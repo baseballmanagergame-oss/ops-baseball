@@ -1,11 +1,13 @@
 import { test, expect } from 'vitest'
 import { FIXES, MENU_FIXES, buildPatches, PATCHABLE_CRC, isOn, fixPatches } from '../src/patches/index.js'
 import { glue, GLUE_END } from '../src/patches/bank3.js'
+
 import { SPEED_HELPER_ADDR, SPEED_HELPER_OFFSET } from '../src/patches/faster-runners.js'
 import { applyPatches } from '../src/rom-patcher.js'
 import { ARC_ROUTINE_OFFSET, ARC_ROUTINE_END } from '../src/patches/throw-arc.js'
 import { Cpu } from './tools/cpu6502.js'
 
+const BANK7_FREE_END = 0xefdb // the end of the unused filler in bank 7 ($EEC4-$EFDB)
 const byId = (id) => FIXES.find((f) => f.id === id)
 
 test('fixes have unique ids and labels', () => {
@@ -72,7 +74,7 @@ test('faster-runners hooks both runner-movement routines to our speed helper in 
     { offset: 0xd16a, bytes: [0x20, 0xa0, 0xef, 0x49, 0xff, 0xa0, 0x07, 0x38, 0x71, 0x36, 0xea] }, // bank 6 $D15A
   ])
   expect(ps).toHaveLength(3)
-  expect(SPEED_HELPER_ADDR + helperPatch().bytes.length - 1).toBeLessThanOrEqual(0xefdb) // end of the free space
+  expect(SPEED_HELPER_ADDR + helperPatch().bytes.length - 1).toBeLessThanOrEqual(BANK7_FREE_END)
   expect(GLUE_END).toBeLessThan(SPEED_HELPER_ADDR) // the bank-3 glue stops short of it
 })
 

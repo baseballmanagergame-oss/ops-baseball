@@ -1787,3 +1787,34 @@ test('effx: P and C with + 8 stay a reach ($AF at most), never in the "cannot re
     expect(w.cpu.call(ASSIST.labels.effx, { x: 0 }).a, sc.toString(16)).toBe(want)
   }
 })
+// Review cases (synthetic sweep, computer side, LEAD against LEADHOLE): a covering infielder must not hold a fly he
+// can only field on the roll (the game's cover run, or the outfielder picked at once, catches it), and covering
+// infielders are swapped in at most once a play (no A -> B -> A, each swap sending the other to cover).
+function flyPlay(on, fielders, du, dh, dz) {
+  const w = world({ on, human: false, ball: { state: 3, u: 106, h: 384, du, dh, z: 7, dz }, fielders })
+  w.contact()
+  let landed = false, r
+  const seq = []
+  for (let t = 0; t < 260; t++) {
+    r = simPlay(w, { frames: 1 }); seq.push(...r.ctrlSeq)
+    if (r.by) break
+    if (w.sim.bz === 0) landed = true
+  }
+  const runs = []
+  for (const c of seq) if (c && (!runs.length || runs[runs.length - 1] !== c)) runs.push(c)
+  return { caught: !!r.by && !landed, by: r.by, runs, seq: runs.map(ctrlName).join(' ') }
+}
+const infRet = (runs) => runs.some((c, i) => i >= 2 && c === runs[i - 2] && c >= 7 && c <= 10 && runs[i - 1] >= 7 && runs[i - 1] <= 10)
+for (const [name, fs, du, dh, dz] of [['DEEP_2B', DEEP_2B, 0.6, 0.45, 1.0], ['DEEP_2B', DEEP_2B, 0.8, 0.15, 0.78], ['DEEP_2B', DEEP_2B, 0.6, 0.6, 1.0],
+  ['DEEP_2B', DEEP_2B, 1.2, 0.9, 0.6], ['DEEP_SS_COV', DEEP_SS_COV, 0.6, 0.45, 1.0], ['DEEP_SS_COV', DEEP_SS_COV, 1.2, -0.15, 0.6], ['DEEP_SS_COV', DEEP_SS_COV, 1.4, -0.15, 0.6]]) {
+  test(`step 4, fly ${name} du ${du} dh ${dh} dz ${dz}: caught with the switch on whenever it is caught with it off`, () => {
+    const off = flyPlay(LEAD, fs, du, dh, dz), on = flyPlay(LEADHOLE, fs, du, dh, dz)
+    if (off.caught) expect(on.caught, `off ${off.seq} (${off.by}), on ${on.seq} (${on.by})`).toBe(true)
+  })
+}
+for (const [name, fs, du, dh, dz] of [['DEEP_SS', DEEP_SS, 0.6, 0.45, 0.6], ['DEEP_SS', DEEP_SS, 0.6, -0.45, 0.6], ['DEEP_SS_COV', DEEP_SS_COV, 0.8, 0, 0.6], ['DEEP_SS', DEEP_SS, 0.6, 0, 0.78], ['DEEP_SS_COV', DEEP_SS_COV, 0.6, 0, 1.0]]) {
+  test(`step 4, fly ${name} du ${du} dh ${dh} dz ${dz}: no infielder gets the play back after a swap`, () => {
+    const on = flyPlay(LEADHOLE, fs, du, dh, dz)
+    expect(infRet(on.runs), on.seq).toBe(false)
+  })
+}

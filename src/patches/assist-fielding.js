@@ -59,7 +59,8 @@ PLAY   = ${ASSIST.PLAY}       ; non-zero = a batted-ball play is on (CONTACT set
 TGTU   = ${ASSIST.TGTU}       ; target point (landing point of a fly, else the ball)
 TGTH   = ${ASSIST.TGTH}
 LASTBS = ${ASSIST.LASTBS}     ; ball state at the last UPDATE
-LASTV  = ${ASSIST.LASTV}      ; sign bits of ball dU (bit 7) and dH (bit 6) at the last UPDATE
+LASTV  = ${ASSIST.LASTV}      ; sign bits of ball dU (bit 7) and dH (bit 6) at the last UPDATE; bit 0: step 4's swap
+                      ; latch (a covering infielder has been swapped in this play: no more swaps; CONTACT clears it)
 MANUAL = ${ASSIST.MANUAL}     ; bit 7: step 1's no-hysteresis window is over; bit 6: the ball went above the catch
                       ; window this play (a fly or pop-up: aim leaves it alone); bits 1-5: padwatch (human side);
                       ; bit 0: step 3, the player chose CTRL with B: no automatic switch while he is a candidate
@@ -458,7 +459,10 @@ bpress:  LDA FEATURES
          LDA CTRL              ; nobody picked yet (the contact frame): ignored
          BNE bp_go
 bp_r:    RTS
-bp_go:   LDX #3                ; the point: the landing point in the air, else aim's point from the ball (where
+bp_go:   LDA LASTV             ; a B press is the player's choice: step 4's swap latch does not hold it back (a swap
+         AND #$FE              ; it makes sets the latch again)
+         STA LASTV
+         LDX #3                ; the point: the landing point in the air, else aim's point from the ball (where
          LDA AIRF              ; the line reaches the infielders' depth or the fielder it meets first), as step 1 picks
          BEQ bp_b
 bp_t:    LDA TGTU,X
@@ -604,13 +608,16 @@ bp_e0:   CLC
          RTS
 
 ; =====================================================================================================
-; STEP 4 (FEATURES bit 2): infielders the game sent to cover a base can field balls in the hole (owner report: the
-; SS covering third on a ball in the SS-3B hole, the 2B covering first on one in the 1B-2B hole). iscand also takes
-; a covering 1B, 2B, 3B or SS (state 8-F, +E clear) while the ball is on the ground or in the air with a landing point
-; (AIRF 0/1; the outfield-fly rule, ofpen, still puts outfielders who catch it first) and not on special plays, when his partner chases (state 2/3, +E clear): the other infielder of the pair for his base (pa/pb:
-; 1B-2B at first, 2B-SS at second, 3B-SS at third). Scores, margins and B are as for any
-; candidate. When he becomes CTRL (setctrl), the swap: he starts chasing (state 2) and his partner takes his base's
-; "start covering" state (8/A/C/E), as the job hand-out at contact does (+C = 0), so the base is never left open.
+; STEP 4 (FEATURES bit 2): infielders the game sent to cover a base can make the play: grounders in the hole (owner
+; report: the SS covering third on a ball in the SS-3B hole, the 2B covering first on one in the 1B-2B hole) and
+; shallow flies behind them. iscand also takes a covering 1B, 2B, 3B or SS (state 8-F, +E clear) while the ball is
+; on the ground or in the air with a landing point (AIRF 0/1), not on special plays, when his partner chases (state
+; 2/3, +E clear): the other infielder of the pair for his base (pa/pb: 1B-2B at first, 2B-SS at second, 3B-SS at
+; third). On a fly he counts only if he catches it (aircov; the outfield-fly rule, ofpen, still puts an outfielder
+; who catches it first). Scores, margins and B are as for any candidate. When he becomes CTRL (setctrl), the swap:
+; he starts chasing (state 2) and his partner takes his base's "start covering" state (8/A/C/E), as the job
+; hand-out at contact does (+C = 0), so the base is never left open. One swap a play (LASTV bit 0), so the two never
+; trade back and forth.
 SPBA   = $BA
 SPBB   = $BB
 SP11A  = $011A
@@ -697,6 +704,28 @@ oc_y:    PLA
          RTS
 oc_n:    CLC
          RTS
+; aircov: carry set when slot X's step-K score must not count: the ball is in the air (on a fly or pop-up play,
+; MANUAL bit 6; else with more than 15 frames to go), he does not catch it (K > 0: only on the roll) and he is still covering a base (step 4's candidate, not swapped
+; in yet). The game's cover run often takes such a fly on the way to the base (the reviewer's sweep: 2B covering
+; first, SS covering second, 3B covering third); steered to the roll instead he came late. Grounders' first hops
+; (under 16 frames to go) are left alone. Keeps X; uses PTR (his record).
+aircov:  LDA AIRF
+         BEQ acv_n
+         LDA K
+         BEQ acv_n
+         BIT MANUAL            ; a fly or pop-up this play (bit 6): always
+         BVS acv_c
+         LDA LANDF
+         SEC
+         SBC FRAME
+         CMP #16
+         BCC acv_r
+acv_c:   LDY #1
+         LDA (PTR),Y
+         CMP #8                ; carry set: covering (8-F; the stumble, $10/11, is not a candidate)
+acv_r:   RTS
+acv_n:   CLC
+         RTS
 ; setctrl: CTRL = A, with the swap above when he is covering. Changes A, X, Y, PTR. Not gated on FEATURES bit 2:
 ; every caller hands it a candidate (iscand, or pickat / scan / bpress, which use it), and iscand takes a covering
 ; fielder only with bit 2 on, so with it off the new CTRL is always a chaser (state 2/3) and nothing is swapped.
@@ -708,6 +737,11 @@ setctrl: STA CTRL
          LDA (PTR),Y
          CMP #8
          BCC sc_r              ; a chaser: nothing to swap
+         TAY
+         LDA LASTV             ; the swap latch: one swap a play
+         ORA #1
+         STA LASTV
+         TYA
          AND #$FE
          PHA
          LSR A                 ; his partner (as iscand found him): the other one of the pair for that base
@@ -961,14 +995,17 @@ upcore:  LDA PTR               ; the walk below borrows the game's record pointe
          ORA T
          STA T
          LDX #0
-         CMP LASTV
+         EOR LASTV             ; (bits 7 and 6 only: bit 0 is the swap latch)
+         AND #$C0
          BNE up_chg
          LDA BST
          CMP LASTBS
          BEQ up_same
 up_chg:  INX
 up_same: STX CHG
-         LDA T
+         LDA LASTV
+         AND #1
+         ORA T
          STA LASTV
          LDA BST
          STA LASTBS
@@ -2120,6 +2157,9 @@ iscand:  TXA
          LDA FEATURES          ; (1B..SS only: pa/pb below hold no other code)
          AND #4
          BEQ ic_no
+         LDA LASTV             ; one swap a play (the latch): no swapping back and forth
+         LSR A
+         BCS ic_no
          LDA CTRL              ; not for step 2's provisional pick at contact (no CTRL yet, PEND 1): it is made by
          BNE ic_pv             ; distance and the re-pick often drops him a few frames later, each swap sending
          LDA PEND              ; his partner off to cover (seen: 1B > 2B > back, the out lost). (PEND is 1 at
@@ -2594,6 +2634,12 @@ wk_hit:  LDA K                 ; reached at step K: score 8 x K + 8 - bias
          SBC bias2,X
          JSR ofpen
          STA SCORE,X
+         JSR aircov            ; step 4: a covering infielder must catch a fly
+         BCC wk_ac
+         LDA #$FD
+         STA SCORE,X
+         BNE wk_pt
+wk_ac:
          LDA AIRF              ; in the air the point is where he catches it; CTRL on the ground: the search
          BNE wk_pt
          TXA
@@ -2783,6 +2829,7 @@ contact: LDA #1
          STA PEND
          STA SEC2
          STA PCTRL
+         STA LASTV             ; (and the swap latch)
          LDA #$FF
          STA LASTBS            ; and everyone stands (pad 0, stored EOR $F) until the first pads phase
          LDX #4

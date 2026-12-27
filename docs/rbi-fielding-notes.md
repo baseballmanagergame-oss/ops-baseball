@@ -1593,6 +1593,8 @@ with nobody in its cover states at release or in flight.
 
 ## Assisted fielding, step 4: infielders in the hole (experimental) and outfield flies (2026-12-26)
 
+(Superseded 2026-12-27: `assist-hole` is on by default and in the menu; see "Covering infielders: the losses checked, shallow flies, default on".)
+
 Owner report: on balls in the SS-3B hole, 3B is the controlled fielder and the SS runs to cover third. On balls in the
 1B-2B hole, the 2B covers first. Then two more owner requests: B switching is confusing (the best fielder should be
 picked automatically), and outfielders must be assigned at once on flies that reach the outfield.
@@ -1604,7 +1606,7 @@ never be picked, and B can't reach him either.
 ### What was built
 
 - **FEATURES bit 2, `assist-hole`, "Infielders field balls in the hole": experimental, off by default, not in the
-  menu** (see the emulator check below). The pitcher-covers-first code is gone; it was off by owner decision. That
+  menu** (superseded: on by default since 2026-12-27) (see the emulator check below). The pitcher-covers-first code is gone; it was off by owner decision. That
   freed the space.
   - `iscand` also takes a covering 1B, 2B, 3B or SS (state 8-F, `+E` clear) when all of these hold:
     - the ball is on the ground, or in a grounder's first hop (AIRF 0, or LANDF less than 16 frames ahead; not a
@@ -1784,7 +1786,7 @@ with the intercept search; **new 29** = new 25 + `assist-hole`. Runner on first 
 ### Decision
 
 - The intercept search is on (it is part of `assist-lead`): it raised outs in every check.
-- `assist-hole` stays experimental (off, not in the menu). Against live 25 it gives more outs everywhere, but against
+- `assist-hole` stays experimental (off, not in the menu; superseded 2026-12-27, now on by default). Against live 25 it gives more outs everywhere, but against
   new 25 (what ships now) it is mixed: more outs with a runner on first in the injected set (21 against 13), but fewer
   on grounders (24 against 26), the saved states (60 against 61) and the long WATCH run, the one 2-out play is lost,
   and the WATCH run had two long stretches.
@@ -1837,7 +1839,7 @@ the current one (segments go up, so they cannot overlap).
 - New 29 is level on saved states and lag and better with a runner on first. On the plain grounder set it gains 2
   outs in the 1B-2B hole (2B fields them on the human side) but loses 4 on the human side (`ha2` up the middle both
   ways, `ha2` slow roller to 3B, `ha14` slow roller to 1B). It still does not beat new 25 everywhere, so
-  `assist-hole` stays experimental.
+  `assist-hole` stays experimental (superseded 2026-12-27, now on by default).
 
 ### Shallow flies behind the infield: a catch before a ball on the roll (2026-12-26, later)
 
@@ -1915,6 +1917,46 @@ The WATCH games diverge after the first different play, so their play counts are
 
 Decision: 29 matches or beats 25 everywhere except one saved-state out lost to the random drop, so bit 2 is on by
 default and back in the menu as "Covering infielders can make the play" (FEATURES 29).
+
+### Review follow-up: late handoffs and swaps back on flies (2026-12-27, later)
+
+A synthetic sweep (unit model, computer side, LEAD against LEAD + hole; DEEP_2B, DEEP_SS_COV and DEEP_SS setups;
+du 0.6-2.0, |dh| 0-1.2, dz 0.4-1.3; 360 flies a setup) found two faults:
+
+- **Late handoff.** A covering infielder who could only field the fly on the roll (step K > 0) was swapped in and
+  held it, while the game's cover run (switch off) took the fly on his way to the base, or the outfielder picked at
+  once caught it. Fix (`aircov`): on a fly or pop-up play (MANUAL bit 6; otherwise more than 15 frames before the
+  ball comes down, so a grounder's first hop is left alone) a covering infielder's score counts only if he catches
+  it (K = 0); else it is $FD. A chaser is unaffected.
+- **Swaps back (A -> B -> A).** Each swap sends the other one to cover, so the pick could trade them back. Fix: a
+  once-a-play latch, LASTV bit 0 (UPDATE compares and keeps only bits 7 and 6 for the direction check; CONTACT
+  clears it): `setctrl` sets it at a swap and `iscand` takes no covering infielder once it is set. A B press (step 3,
+  experimental) clears it first: the player's choice is not held back.
+
+Sweep (caught with the switch off -> on; lost = caught off, not on; swaps back):
+
+| Setup | before the fix | after |
+|---|---|---|
+| DEEP_2B (2B covers first) | 91 -> 144, lost 5, swaps back 8 | 91 -> 140, lost 2, 0 |
+| DEEP_SS_COV (SS covers second) | 74 -> 129, lost 3, swaps back 15 | 74 -> 120, lost 0, 0 |
+| DEEP_SS (3B covers third) | 133 -> 148, lost 5, swaps back 25 | 133 -> 146, lost 5, 0 |
+
+The 7 still lost are not a covering infielder holding the fly: on DEEP_SS the SS (a chaser in both builds) is judged
+unable to reach the landing point in both and handed to an outfielder, and with the switch off he happens to be a
+frame or two nearer when it comes down and catches it anyway (the extra candidates move the round robin by a frame
+or two); the two DEEP_2B ones are liners under 12 px (scored as grounders) where the swapped 2B is steered to the
+intercept point and misses, while the cover run crosses the ball. Both come from step 2's reach model (the landing
+point, not the earlier catch window and the pickup box ahead of him) and are left for a separate change. Regression
+tests: the reviewer's examples, as unit tests (caught on if caught off; no infielder gets the play back).
+
+Emulator, this build against the published one (f0ed590), keys c1 c12 ha2 ha14: grounders 25 and 25 (the same fielder
+and result in all 32), runner on first 21 and 21 (no double plays, no uncovered throws in either), the 56 flies 30
+and 30, the shallow flies behind SS and 2B 15 and 15 caught (identical), saved states 59 -> 60 (wg5: P's random drop
+did not happen this time; the same fielder in all 151), lag set 38 -> 39. WATCH from c0: 20 plays, 5 outs, no
+loose-ball flag (the published build: 26 plays, 16 outs, 1 flag); from c12: 19 plays, 10 outs, one ball in state 3
+for 845 frames (the 25 builds show such flags too, up to 698 frames). The WATCH games are computer against computer
+and split apart at the first different pitch or swing, so their counts say little; nothing in the injected and saved
+sets changed.
 
 ## Investigation: fast runners beat out grounders to short (St. Louis, 2026-12-26)
 
