@@ -2121,18 +2121,36 @@ The owner approved options 1 and 2. Two new switches in the Defense fixes menu, 
 
 - **Computer fielders throw quickly** (`cpu-quick-release`). The 4 bytes at 6:`CEEC` (load `$C8`, compare with 4)
   become a JSR to our helper at bank 7 `$FFD0` and a NOP. The helper gives back `$C8` for a human side and 0 for a
-  computer side (type `$C6` when `$0115` = 0, else `$C5`), with the carry as after the compare. 25 bytes. `$BA`
-  still cancels the bonus (that check comes first).
-- **Quick relay throws** (`quick-pivot`). At a catch the game copies the ball's state into the catcher's record
-  `+$0D` (6:`DDC8`), so the thrower's `+$0D` is `$0B` when he has just caught a throw. The 4 bytes at 6:`CFA2` (the
-  wind-up count load) become a JSR to our helper at `$FFE9` and a NOP; the helper loads count 4 (3 frames) for such
-  a thrower and the game's 8 (7 frames) for anyone else, with Y = `$0C` for the game's store that follows. 16 bytes.
-- Space: bank 7 `$FFD0`-`$FFF8` (41 of the 42 spare bytes before the vectors; `$FFF9` is left). The ROM holds 0xFF
-  there; a scan of all PRG for absolute operands in `$FFD0`-`$FFF9` found one hit, an inline-argument byte run after
-  a JSR in bank 1 (data, not code). A build-time check refuses helpers that run past `$FFF9`; the tests check the
-  hooks, the helpers' range, that each fix changes only its own bytes, and both helpers on the test CPU.
+  computer side (type `$C6` when `$0115` = 0, else `$C5`, non-zero = computer, which includes a real pad pressed on
+  a computer side), with the carry as after the compare. 21 bytes (25 in 0ef6d55). `$BA` still cancels the bonus
+  (that check comes first).
+- **Quick release after catching a throw** (`quick-pivot`; "Quick relay throws" in 0ef6d55). Two hooks:
+  - In the catch code, 6:`DDD0` (every catch; `($64)` = the ball, `($36)` = the catcher), the game's "Y = 1, load
+    the ball's state" becomes a JSR to our helper at `$EEC4` and a NOP. The helper does the same load and also
+    keeps the ball's state at the catch in the ball record's `+$0D`, a byte the game never uses (watched: always 0;
+    a value poked there stays across plays). `$0B` there = the holder caught a thrown ball, at any base.
+  - At the wind-up, 6:`CFA2` (the count load), our helper at `$EECF` loads count 4 (3 frames) when that byte is
+    `$0B`, else the game's 8 (7 frames), with Y = `$0C` for the game's store that follows.
+  - The marker always belongs to the thrower: the throw code takes him from the holder pointer `$62/$63`, and the
+    only store to that pointer in any bank is in the same catch code (6:`DE09`), after our hook. A drop (the catch
+    code's error exit) writes the marker but not the holder; the pickup goes through the catch code again. A pivot
+    man who runs with the ball before throwing keeps the quick wind-up (noted, not fixed).
+  - **Review fix (2026-12-27):** 0ef6d55 read the thrower's own record `+$0D` instead. That byte is the catcher's
+    own state at the catch (the game copies it at 6:`DDC8` and puts it back, AND `$FE`, after the catch animation;
+    bank 1's computer-player code also writes it), so `$0B` there meant "covering second": it gave the quick
+    wind-up to anyone who caught any ball while covering second (a grounder fielded by the man on second
+    included) and missed throws caught at first, third and home. The marker above fixes both; we no longer read
+    the fielder's `+$0D`.
+- Space: bank 7 `$FFD0`-`$FFE4` (cpu-quick-release, 21 of the 42 spare bytes before the vectors) and `$EEC4`-`$EEDE`
+  (quick-pivot, 27 bytes of the 29-byte filler gap the first faster-runners helper left before the bank-3 glue at
+  `$EEE1`). The ROM holds 0xFF in both; a scan of all PRG for absolute operands in `$FFD0`-`$FFF9` found one hit, an
+  inline-argument byte run after a JSR in bank 1 (data, not code), and no branch in banks 6/7 lands inside the
+  three replaced 4-byte runs. Build-time checks refuse helpers that run past `$FFF9` or into the glue; the tests
+  check the hooks, the helpers' ranges, that each fix changes only its own bytes, and the helpers on the test CPU
+  (a batted ball caught while covering second keeps 7 frames; a throw caught at any base gives 3).
 
-**Emulator, against live (8a9391b), same harness and states as the investigation above:**
+**Emulator, against live (8a9391b), same harness and states as the investigation above** (0ef6d55, before the
+review fix; the rerun with the fix follows the table):
 
 | Set | Live | With both fixes |
 |---|---|---|
@@ -2158,8 +2176,18 @@ The owner approved options 1 and 2. Two new switches in the Defense fixes menu, 
   leftover state 3 as the 845-frame flag from `c12` on an earlier build (see above). I did not replay the second.
 - Steals: none came up in the WATCH games, and the saved states all start at the pitch, so none were scripted.
   From the throw speeds: a computer catcher's throw to second now leaves at up to 0.5 px a frame more (2.5 -> 3.0
-  for an average arm), about 14 frames less on the 202 px from home to second: borderline steals against the computer become outs. Human
-  catchers already got the bonus by pressing the direction with A.
+  for an average arm), about 14 frames less on the 202 px from home to second: borderline steals against the computer
+  become outs. Human catchers already got the bonus by pressing the direction with A.
+
+**Rerun with the review fix** (the catch marker; same sets): the DP set gives the same totals as 0ef6d55 (computer
+40 outs, 7 two-out plays, relay mean -11, pivot 12 frames; human unchanged; the same 2 relays caught off the bag).
+Four plays changed, all the slow ball to P: the 1B who takes the pitcher's throw at first now winds up in 3 frames
+before his throw to second (4 frames sooner than in 0ef6d55, which missed throws caught at first). No play in the
+set had a batted ball caught by a man covering second, so 0ef6d55's wrong quick wind-ups did not show here.
+Routine grounders 25 outs (every play the same), saved states 62 (identical to 0ef6d55, so one more than live: c5's
+DP), WATCH `c0` 37 plays, 16 outs, no uncovered throws, no loose-ball flag (worst 401), WATCH `c12` the same as
+before (22 plays, 10 outs, 2 DPs, the two leftover-state-3 flags). Lag was not rerun (the fix adds one 8-instruction
+call per catch).
 
 ## Investigation: fast runners beat out grounders to short (St. Louis, 2026-12-26)
 
