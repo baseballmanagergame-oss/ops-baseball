@@ -2,7 +2,8 @@
 // Bank 3 is mapped at $A000 (MMC3 R7) for the call and the game's bank is put back afterwards, the same way the
 // game itself maps its computer-player module (see docs/rbi-fielding-notes.md, "Far call to bank 3").
 //
-// Bank-7 glue, at $EEE1-$EFDB (free space after the faster-runners helper):
+// Bank-7 glue, at $EEE1-$EF9F (free space; $EEC4-$EEE0 held the first faster-runners helper and is unused now, and the
+// speed helper sits at $EFA0-$EFDB):
 //   FAR    the far-call routine;
 //   stubs  one per hook, packed after FAR in registration order. A hook in the game's code is a 3-byte JSR to its
 //          stub; the stub runs its optional `before` instruction(s), saves A, puts the bank-3 target in TGT and
@@ -24,7 +25,7 @@ import { assemble } from './asm6502.js'
 // the assist pad cache).
 export const RAM = { SAVEA: 0x06f8, TGT: 0x06f9 }
 export const FAR_ADDR = 0xeee1
-export const GLUE_END = 0xefdb
+export const GLUE_END = 0xef9f // (the faster-runners speed helper starts at $EFA0)
 export const R7_SHADOW = 0x20 // the game's RAM copy of MMC3 R7 (the 8 KB bank at $A000)
 const BANK7_FILE = (cpu) => 0xe010 + (cpu - 0xe000)
 const OUR_BANK = 3
@@ -86,7 +87,7 @@ const farBytes = () => assemble(FAR_SRC, FAR_ADDR).bytes
 function layout() {
   let pc = FAR_ADDR + farBytes().length
   for (const s of stubs) { s.addr = pc; pc += assemble(stubSrc(s), pc).bytes.length }
-  if (pc - 1 > GLUE_END) throw new Error('bank 7 glue overflows $EFDB')
+  if (pc - 1 > GLUE_END) throw new Error('bank 7 glue overflows $EF9F (the speed helper follows)')
 }
 // One patch for the whole bank-7 glue: FAR plus every registered stub.
 export function glue() {

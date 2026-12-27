@@ -1,6 +1,7 @@
 import { test, expect } from 'vitest'
 import { FIXES, MENU_FIXES, buildPatches, PATCHABLE_CRC, isOn, fixPatches } from '../src/patches/index.js'
-import { glue } from '../src/patches/bank3.js'
+import { glue, GLUE_END } from '../src/patches/bank3.js'
+import { SPEED_HELPER_ADDR, SPEED_HELPER_OFFSET } from '../src/patches/faster-runners.js'
 import { applyPatches } from '../src/rom-patcher.js'
 import { ARC_ROUTINE_OFFSET, ARC_ROUTINE_END } from '../src/patches/throw-arc.js'
 import { Cpu } from './tools/cpu6502.js'
@@ -58,18 +59,21 @@ test('throw-arc touches only its routine and the 12 arm bytes', () => {
   expect(changed).toEqual([...routine, ...ARM_OFFSETS])
 })
 
-const RUNNER_HELPER = [
-  0x8a, 0x48, 0xa0, 0x09, 0xb1, 0x36, 0x4a, 0x4a, 0x4a, 0x48, 0x4a, 0xba, 0x18, 0x7d, 0x01, 0x01, 0x18, 0x71,
-  0x36, 0x90, 0x02, 0xa9, 0xff, 0xa8, 0x68, 0x68, 0xaa, 0x98, 0x60,
-]
+// The speed helper (our own code, assembled in faster-runners.js) sits at bank 7 $EFA0 (file 0xEFB0).
+const helperPatch = () => byId('faster-runners').patches.find((p) => p.offset === SPEED_HELPER_OFFSET)
 
 test('faster-runners hooks both runner-movement routines to our speed helper in free bank 7 space', () => {
   expect(byId('faster-runners').label).toBe('Faster runners')
-  expect(byId('faster-runners').patches).toEqual([
-    { offset: 0xd156, bytes: [0x20, 0xc4, 0xee, 0xea] }, // bank 6 $D146: JSR $EEC4; NOP
-    { offset: 0xd16a, bytes: [0x20, 0xc4, 0xee, 0x49, 0xff, 0xa0, 0x07, 0x38, 0x71, 0x36, 0xea] }, // bank 6 $D15A
-    { offset: 0xeed4, bytes: RUNNER_HELPER }, // bank 7 $EEC4
+  expect(SPEED_HELPER_ADDR).toBe(0xefa0)
+  expect(SPEED_HELPER_OFFSET).toBe(0xefb0)
+  const ps = byId('faster-runners').patches
+  expect(ps.slice(0, 2)).toEqual([
+    { offset: 0xd156, bytes: [0x20, 0xa0, 0xef, 0xea] }, // bank 6 $D146: JSR $EFA0; NOP
+    { offset: 0xd16a, bytes: [0x20, 0xa0, 0xef, 0x49, 0xff, 0xa0, 0x07, 0x38, 0x71, 0x36, 0xea] }, // bank 6 $D15A
   ])
+  expect(ps).toHaveLength(3)
+  expect(SPEED_HELPER_ADDR + helperPatch().bytes.length - 1).toBeLessThanOrEqual(0xefdb) // end of the free space
+  expect(GLUE_END).toBeLessThan(SPEED_HELPER_ADDR) // the bank-3 glue stops short of it
 })
 
 test('faster-runners comes after throw-arc and touches only its own bytes', () => {
@@ -79,28 +83,34 @@ test('faster-runners comes after throw-arc and touches only its own bytes', () =
   const out = applyPatches(rom, byId('faster-runners').patches)
   const changed = [...out.keys()].filter((i) => out[i] !== rom[i])
   const span = (from, n) => Array.from({ length: n }, (_, i) => from + i)
-  expect(changed).toEqual([...span(0xd156, 4), ...span(0xd16a, 11), ...span(0xeed4, RUNNER_HELPER.length)])
+  expect(changed).toEqual([...span(0xd156, 4), ...span(0xd16a, 11), ...span(SPEED_HELPER_OFFSET, helperPatch().bytes.length)])
 })
 
-// Run the helper on the test CPU to check the arithmetic: speed x 19/16 (s + s/8 + s/16), 0xFF when it
-// would reach 0x100, X preserved.
+// Run the helper on the test CPU: the rating is pulled halfway to $80 (rounding toward $80), then x 19/16
+// (s + s/8 + s/16); $FF (the game's "leave the field" speed) stays $FF; X kept.
 function runHelper(speed, x = 0x37) {
   const mem = new Uint8Array(0x10000)
-  mem.set(RUNNER_HELPER, 0xeec4)
+  mem.set(helperPatch().bytes, SPEED_HELPER_ADDR)
   mem[0x36] = 0x00; mem[0x37] = 0x04; mem[0x0409] = speed
-  const { a, x: xOut } = new Cpu(mem).call(0xeec4, { x })
+  const { a, x: xOut } = new Cpu(mem).call(SPEED_HELPER_ADDR, { x })
   return { a, x: xOut }
 }
 
-test('the runner speed helper returns speed x 1.1875, capped at 0xFF, and keeps X', () => {
-  for (const s of [0x76, 0x7a, 0x80, 0x8c, 0x94]) {
-    const { a, x } = runHelper(s)
-    expect(a).toBe(s + (s >> 3) + (s >> 4))
+test('the runner speed helper narrows the rating spread by half around $80, then x 1.1875, and keeps X', () => {
+  const narrow = (r) => 0x80 + Math.trunc((r - 0x80) / 2)
+  const boost = (s) => s + (s >> 3) + (s >> 4)
+  for (const [r, n] of [[0x70, 0x78], [0x7c, 0x7e], [0x7d, 0x7f], [0x7f, 0x80], [0x80, 0x80], [0x81, 0x80], [0x8c, 0x86], [0x90, 0x88], [0x94, 0x8a]]) {
+    expect(narrow(r)).toBe(n)
+    const { a, x } = runHelper(r)
+    expect(a, `rating ${r.toString(16)}`).toBe(boost(n))
     expect(x).toBe(0x37)
   }
-  expect(runHelper(0x80).a).toBe(0x98)
+  expect(runHelper(0x94).a).toBe(163) // Coleman: 0.637 px a frame (was 175 before the narrowing)
+  expect(runHelper(0x7c).a).toBe(148)
+  for (let r = 0; r < 0xff; r++) expect(runHelper(r).a, `rating ${r}`).toBe(boost(narrow(r))) // never past $FF
+  expect(runHelper(0xfe).a).toBe(225)
+  expect(runHelper(0x00).a).toBe(76)
   expect(runHelper(0xff).a).toBe(0xff)
-  expect(runHelper(0xd8).a).toBe(0xff)
 })
 
 test('no two fixes patch the same byte', () => {

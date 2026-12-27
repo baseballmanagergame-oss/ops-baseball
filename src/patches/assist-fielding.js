@@ -123,7 +123,9 @@ SVH    = $06C6        ; 3 (SH hi, DU): H step, 8 x dH
 RS     = $06C9        ; 2 (DH): reach growth per step, 8 x speed, 8.8 px
 LU     = $06CB        ; 2 (BITU, BITH): fence limit for RU (whole px)
 LH     = $06CD        ; 2 (T): fence limit for RH
-FL     = $06CF        ; (T+2) bit 7: check U; bit 6: H rising (check the high side); bit 0: walk stopped at the fence
+FL     = $06CF        ; (T+2) bit 7: check U; bit 6: H rising (check the high side); bit 5: the intercept search is
+                      ; on (CTRL on the ground, past his first reach); bit 4: no search (evaly, UPDATE's "just picked"
+                      ; call); bit 1: scored under a bound; bit 0: walk stopped at the fence
 T0     = $06D0        ; (W) frames before the ball can be caught (0 on the ground)
 EVS    = $06D1        ; (W+1) slot scored last in this UPDATE ($FF = none)
 RU     = $06D2        ; 3 (D): 2 x (ball U - his U) at the walk's point, 1/256 px, signed
@@ -2001,6 +2003,9 @@ effx:    LDA SCORE,X
          LDY FLAGS
          BEQ ef_r
          ADC #8                ; (carry clear)
+         CMP #$B0              ; a reach stays a reach: not past $AF into the "cannot reach" range
+         BCC ef_r
+         LDA #$AF
 ef_r:    RTS
 
 ; target2: as target, but on the ground TGT is left alone (it is CTRL's intercept point) and the walk starts at the
@@ -2719,6 +2724,9 @@ sn_lp:   LDX order,Y
 sn_cp:   LDX OTH
          BEQ sn_c
          ADC #8                ; (carry clear)
+         CMP #$B0              ; (capped at $AF, as effx)
+         BCC sn_c
+         LDA #$AF
 sn_c:    CMP BESTS2
          BCS sn_nx
          STA BESTS2
@@ -2757,6 +2765,9 @@ sn_ok:   LDA #$FF
          LDY OTH
          BEQ sn_cs
          ADC #8
+         CMP #$B0
+         BCC sn_cs
+         LDA #$AF
 sn_cs:   STA CTRLS
 sn_r:    RTS
 order:   .byte 2, 3, 4, 5, 6, 7, 8, 0, 1

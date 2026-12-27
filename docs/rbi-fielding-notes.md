@@ -1939,6 +1939,43 @@ speed: $94 against $7C is 30 frames.
 1 fixes the cause (the spread) and leaves the average play alone; 3 or 4 help a little everywhere. Runner speed and
 arm values are the owner's call.
 
+### Done: option 1, the spread halved (2026-12-27)
+
+The owner chose option 1. `faster-runners` (same switch, same label) now moves a runner by s x 19/16 / 256 H a frame,
+s = $80 + (rating - $80) / 2 rounded toward $80; $FF (the trot) stays $FF. The helper moved to bank 7 $EFA0-$EFDB
+(it grew from 29 to 39 bytes) and the bank-3 glue now ends at $EF9F (room for FAR and 6 stubs; 3 used). The steal
+check and the lead-off still read the raw rating.
+
+| Rating | s | Speed (/256 H a frame) | Before | Time vs before |
+|---|---|---|---|---|
+| $70 | $78 | 142 | 133 | 0.94 |
+| $7C | $7E | 148 | 147 | 0.99 |
+| $80 | $80 | 152 | 152 | 1.00 |
+| $8C | $86 | 159 | 166 | 1.04 |
+| $90 | $88 | 161 | 171 | 1.06 |
+| $94 | $8A | 163 | 175 | 1.07 |
+
+**Margins at the bag (same method, frames, positive = out):**
+
+| Rating | At SS, 2.8 | At SS, 2.4 | Hole, 2.8 |
+|---|---|---|---|
+| $7C | +35 (was +36) | +24 (+26) | +31 to +33 (+33 to +35) |
+| $8C | +22 (+14 to +15) | +13 (+5) | +19 to +21 (+12 to +14) |
+| $90 | +19 (+9) | +9 (safe) | +17 (+7) |
+| $94 | +17 (+6) | +7 (safe, -4) | +14 to +16 (+2 to +4) |
+
+All twelve are now outs with the 8-frame scripted press; Coleman stays out on the routine grounder at 2.8 with up to
+about 25 frames of reaction (was 14).
+
+**What fast runners lose.** Steals and long throws are run at their speed as well: a $94 runner needs 7% more time
+(a $90 6%, a $8C 4%): about 11 frames more over a full 106-H base length (155 -> 166), against the same catcher's
+throw, so the borderline steals of the fastest runners turn into outs, and the computer still tries them (its steal
+check reads the raw rating, $90 and up). Slow runners ($70-$78) gain 3-6%. The fly-ball set (56 flies, no runners on)
+went from 24 to 25 outs (a line drive to LF); the saved-state suite went from 61 to 60 outs (`c5`: the second out of
+a double play is now beaten by the batter, a slow-rated runner who gained speed). Lag and loose-ball checks: no
+change (lag counts within one of before; the WATCH game ran 36 plays, 16 outs, no stuck ball). Steal success was not
+measured in the emulator (the harness has no steal set): the numbers above are from the speed table.
+
 ## Ratings data (Task 12)
 
 Two local-only scripts build the committed data; neither file holds names or ROM bytes.

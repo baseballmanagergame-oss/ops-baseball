@@ -1,7 +1,6 @@
 import { test, expect } from 'vitest'
 import { assemble } from '../src/patches/asm6502.js'
 import { OPCODES, DECODE } from '../src/patches/opcodes6502.js'
-import { fasterRunners, SPEED_HELPER_OFFSET } from '../src/patches/faster-runners.js'
 
 const asm = (src, org = 0xa000, symbols) => assemble(src, org, symbols).bytes
 
@@ -59,34 +58,6 @@ test('errors', () => {
   expect(() => asm('STA #1')).toThrow(/mode/)
   expect(() => asm('LDA nowhere')).toThrow(/nowhere/)
   expect(() => asm('here: ' + 'NOP\n'.repeat(130) + 'BNE here')).toThrow(/range/)
-})
-
-test('re-assembles the faster-runners helper exactly', () => {
-  const src = `
-    TXA
-    PHA
-    LDY #$09
-    LDA ($36),Y
-    LSR
-    LSR
-    LSR
-    PHA
-    LSR
-    TSX
-    CLC
-    ADC $0101,X
-    CLC
-    ADC ($36),Y
-    BCC ok
-    LDA #$FF
-  ok: TAY
-    PLA
-    PLA
-    TAX
-    TYA
-    RTS`
-  const helper = fasterRunners.patches.find((p) => p.offset === SPEED_HELPER_OFFSET).bytes
-  expect(asm(src, 0xeec4)).toEqual(helper)
 })
 
 test('range checks', () => {

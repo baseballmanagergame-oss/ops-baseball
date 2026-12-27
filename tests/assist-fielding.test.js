@@ -501,14 +501,15 @@ function repick(w, pos) {
 }
 const ALLC = (...ps) => Object.fromEntries(ps.map((p) => [p, { state: 3 }]))
 const tgtOf = (w) => [w.mem[0x06e4] | (w.mem[0x06e5] << 8), w.mem[0x06e6] | (w.mem[0x06e7] << 8)]
-// Frames until the round robin has scored CTRL again (his intercept search runs then); returns the model at that frame.
+// Right after a pick, RR is the slot before CTRL's (wrapping from P, slot 0, to RF, slot 8), so the round robin
+// scores him, with his intercept search, in the very next frame; returns the model for that frame.
 function toSearch(w, pos) {
-  for (let n = 0; n < 10; n++) {
-    const model = modelPick(w)
-    w.nextFrame(); w.padFor(pos)
-    if (w.mem[ASSIST.RR] === CODES[pos] - 5) return model
-  }
-  throw new Error('round robin never reached CTRL')
+  const slot = CODES[pos] - 5
+  expect(w.mem[ASSIST.RR]).toBe(slot === 0 ? 8 : slot - 1)
+  const model = modelPick(w)
+  w.nextFrame(); w.padFor(pos)
+  expect(w.mem[ASSIST.RR]).toBe(slot)
+  return model
 }
 function leadPick(ball, chasers, extra = {}, human = true) {
   const fielders = { ...ALLC(...chasers), ...extra }
@@ -1714,3 +1715,44 @@ for (const [name, on, human] of [['step 2 + autorun, human', LEADRUN, true], ['s
     expect(r2.by).toBe('SS') // he catches it
   })
 }
+
+test('step 2: a just-picked P (slot 0) is scored by the round robin next frame (RR wraps to RF, slot 8)', () => {
+  // A slow roller in front of the mound: P is picked by the contact re-pick.
+  const w = world({ on: LEAD, human: false, ball: { state: 5, u: 106, h: 384, du: 0.6, dh: 0 }, fielders: ALLC('P', '1B', '3B') })
+  w.contact()
+  let n = 0
+  do { w.nextFrame(); w.padFor('P'); n++ } while ((w.mem[ASSIST.PEND] || w.mem[ASSIST.HOLD] !== 0) && n < 12)
+  expect(w.ctrl()).toBe(5)
+  toSearch(w, 'P')
+})
+
+test('ofpen: the four tiers on a fly into the outfield, the $AF cap, and nothing on an infield fly', () => {
+  const w = world({ on: LEAD, ball: { state: 3, u: 99, h: 384 }, fielders: {} })
+  const ofpen = ASSIST.labels.ofpen
+  const run = (slot, k, a, tu = 300) => {
+    w.mem[ASSIST.AIRF] = 1
+    w.mem[ASSIST.TGTU] = tu & 255; w.mem[ASSIST.TGTU + 1] = tu >> 8; w.mem[ASSIST.TGTH] = 384 & 255; w.mem[ASSIST.TGTH + 1] = 384 >> 8
+    w.mem[0x06da] = k // K: the step he first reaches it at (0: at the landing point, a catch)
+    return w.cpu.call(ofpen, { a, x: slot }).a
+  }
+  expect(run(7, 0, 0x05)).toBe(0x05) // CF catches it: as is
+  expect(run(5, 0, 0x05)).toBe(0x45) // SS catches it: + $40
+  expect(run(7, 2, 0x20)).toBe(0x80) // CF on the roll: + $60
+  expect(run(5, 2, 0x20)).toBe(0xa0) // SS on the roll: + $80
+  expect(run(7, 9, 0x60)).toBe(0xaf) // capped
+  expect(run(0, 9, 0x40)).toBe(0xaf)
+  expect(run(2, 3, 0x7f)).toBe(0xaf) // (+ $80 would carry)
+  expect(run(5, 2, 0x20, 200)).toBe(0x20) // lands in the infield: no change
+  w.mem[ASSIST.AIRF] = 0
+  expect(w.cpu.call(ofpen, { a: 0x20, x: 5 }).a).toBe(0x20) // on the ground: no change
+})
+
+test('effx: P and C with + 8 stay a reach ($AF at most), never in the "cannot reach" range', () => {
+  const w = world({ on: LEAD, ball: { state: 5, u: 99, h: 384 }, fielders: {} })
+  const FLAGS = 0x06df
+  w.mem[FLAGS] = 1
+  for (const [sc, want] of [[0x20, 0x28], [0xa7, 0xaf], [0xa8, 0xaf], [0xaf, 0xaf], [0xb0, 0xb0]]) {
+    w.mem[ASSIST.SCORE] = sc
+    expect(w.cpu.call(ASSIST.labels.effx, { x: 0 }).a, sc.toString(16)).toBe(want)
+  }
+})

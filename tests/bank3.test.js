@@ -98,7 +98,7 @@ test('stub with a preceding instruction keeps the caller A for the target', () =
   expect(cpu.call(s.addr, { a: 0x5c }).a).toBe(0x5c)
 })
 
-test('glue stays inside $EEE1-$EFDB and bank3Patch maps addresses', () => {
+test('glue stays inside $EEE1-$EF9F and bank3Patch maps addresses', () => {
   resetStubs()
   for (let i = 0; i < 6; i++) stub('s' + i, 0xa010 + i)
   const g = glue()
@@ -111,23 +111,24 @@ test('glue stays inside $EEE1-$EFDB and bank3Patch maps addresses', () => {
   expect(RAM.SAVEA).toBe(0x06f8)
 })
 
-test('the glue never overlaps the faster-runners helper (bank 7 $EEC4-$EEE0, file 0xEED4-0xEEF0)', () => {
+test('the glue never overlaps the faster-runners helper (bank 7 $EFA0 to $EFDB at most, after GLUE_END)', () => {
   resetStubs()
-  for (let i = 0; i < 12; i++) stub('s' + i, 0xa010 + i)
+  for (let i = 0; i < 6; i++) stub('s' + i, 0xa010 + i)
   const g = glue()
   const runner = fasterRunners.patches.find((p) => p.offset === SPEED_HELPER_OFFSET)
-  expect(runner.offset).toBe(0xeed4)
-  expect(runner.offset + runner.bytes.length - 1).toBe(0xeef0)
-  expect(g.offset).toBeGreaterThan(runner.offset + runner.bytes.length - 1)
+  expect(runner.offset).toBe(0xefb0)
+  expect(runner.offset + runner.bytes.length - 1).toBeLessThanOrEqual(0xefeb) // $EFDB: the free space ends there
+  expect(g.offset + g.bytes.length - 1).toBeLessThan(runner.offset)
+  expect(0xe010 + (GLUE_END - 0xe000)).toBeLessThan(runner.offset)
   resetStubs()
 })
 
-test('stubs are packed after FAR in registration order, and the glue throws when it would pass $EFDB', () => {
+test('stubs are packed after FAR in registration order, and the glue throws when it would pass $EF9F', () => {
   resetStubs()
   const a = stub('a', 0xa010)
   const b = stub('b', 0xa020, { before: 'NOP' })
   expect(a.addr).toBeGreaterThan(FAR_ADDR)
   expect(b.addr).toBe(a.addr + 16) // STA abs, LDA #, STA abs, LDA #, STA abs, JMP abs
-  expect(() => { for (let i = 0; i < 40; i++) stub('x' + i, 0xa000) }).toThrow(/EFDB/)
+  expect(() => { for (let i = 0; i < 40; i++) stub('x' + i, 0xa000) }).toThrow(/EF9F/)
   resetStubs()
 })
