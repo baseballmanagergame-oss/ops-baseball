@@ -223,7 +223,10 @@ export async function startApp() {
       if (s?.thumbnail) {
         const img = new Image(); img.src = URL.createObjectURL(s.thumbnail); div.querySelector('.thumb').append(img)
       }
-      div.querySelector('[data-save]').onclick = async () => { await store.putSlot(state.crc, n, await state.emu.saveState()); renderMenu() }
+      div.querySelector('[data-save]').onclick = async () => {
+        // A save right after a load can be refused (the core has not run the load yet): try again in a moment.
+        try { await store.putSlot(state.crc, n, await state.emu.saveState()); renderMenu() } catch (err) { console.warn('save failed', err); alertInMenu('Could not save just now. Resume for a moment, then try again.') }
+      }
       div.querySelector('[data-load]').onclick = async () => { await state.emu.loadState(s.state); closeMenu() }
       box.append(div)
     }
@@ -252,7 +255,10 @@ export async function startApp() {
     if (action === 'reset') { state.emu.reset(); closeMenu() }
     if (action === 'home') { menu.close(); await autoSave(); await stopGame(); document.fullscreenElement && document.exitFullscreen?.().catch(() => {}); renderHome() }
     if (action === 'guide') { menu.close(); showGuide() }
-    if (action === 'roster') { menu.close(); ratings.openRoster() } // stays paused; closing the roster resumes
+    if (action === 'roster') {
+      if (ratings.canOpenRoster()) { menu.close(); ratings.openRoster() } // stays paused; closing the roster resumes
+      else closeMenu()
+    }
     if (action === 'export') downloadJson(await store.exportSaves(), 'ops-baseball-saves.json')
   })
 

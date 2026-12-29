@@ -231,3 +231,73 @@ test('a button press brings the retry wait back to 3 s (the screen is about to c
   expect(fake.saveState).toHaveBeenCalledTimes(4)
   spy.mockRestore()
 })
+
+test('launching with a saved state counts as a load: no RAM search for the first 500 ms', async () => {
+  fake.getEmscriptenModule = () => ({ HEAPU8: new Uint8Array(16) })
+  fake.saveState.mockClear()
+  let now = 0
+  const spy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const emu = await createEmulator({ canvas: document.createElement('canvas'), romBytes: new Uint8Array([1]), romName: 'z.nes', state: new Blob(['s']) })
+  expect(await emu.ram()).toBeNull()
+  now += 499
+  expect(await emu.ram()).toBeNull()
+  expect(fake.saveState).not.toHaveBeenCalled()
+  now += 1
+  await emu.ram()
+  expect(fake.saveState).toHaveBeenCalledTimes(1)
+  // without a state there is nothing to wait for
+  fake.saveState.mockClear()
+  const fresh = await createEmulator({ canvas: document.createElement('canvas'), romBytes: new Uint8Array([1]), romName: 'z.nes' })
+  await fresh.ram()
+  expect(fake.saveState).toHaveBeenCalledTimes(1)
+  spy.mockRestore()
+})
+
+test('after exit, ram() and queued searches give null', async () => {
+  fake.getEmscriptenModule = () => ({ HEAPU8: new Uint8Array(16) })
+  fake.saveState.mockClear()
+  let now = 0
+  const spy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const emu = await createEmulator({ canvas: document.createElement('canvas'), romBytes: new Uint8Array([1]), romName: 'z.nes' })
+  const before = emu.ram() // searching now
+  emu.exit()
+  expect(await before).toBeNull()
+  expect(await emu.ram()).toBeNull()
+  now += 60000
+  expect(await emu.ram()).toBeNull()
+  expect(fake.saveState).toHaveBeenCalledTimes(0)
+  spy.mockRestore()
+})
+
+test('a save right after a load waits until the game has run 500 ms (at most), and fails rather than hang when paused', async () => {
+  fake.getEmscriptenModule = () => ({ HEAPU8: new Uint8Array(16) })
+  fake.saveState.mockClear()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] })
+  try {
+    const emu = await createEmulator({ canvas: document.createElement('canvas'), romBytes: new Uint8Array([1]), romName: 'z.nes' })
+    await emu.loadState(new Blob(['x']))
+    await vi.advanceTimersByTimeAsync(200)
+    const saving = emu.saveState()
+    await vi.advanceTimersByTimeAsync(250)
+    expect(fake.saveState).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(60)
+    await saving
+    expect(fake.saveState).toHaveBeenCalledTimes(1)
+
+    // settled saves do not wait
+    await emu.saveState()
+    expect(fake.saveState).toHaveBeenCalledTimes(2)
+
+    // loaded while paused: the load has not happened in the core yet, so a save is refused
+    emu.pause()
+    await emu.loadState(new Blob(['y']))
+    await expect(emu.saveState()).rejects.toThrow(/not ready/)
+    expect(fake.saveState).toHaveBeenCalledTimes(2)
+    // once it has run 500 ms it is settled for good, even if paused again
+    emu.resume()
+    await vi.advanceTimersByTimeAsync(500)
+    emu.pause()
+    await emu.saveState()
+    expect(fake.saveState).toHaveBeenCalledTimes(3)
+  } finally { vi.useRealTimers() }
+})

@@ -8,3 +8,7 @@ dist/
 
 public/cores/
 .superpowers/
+
+# Local caches
+.vite/
+scripts/__pycache__/
