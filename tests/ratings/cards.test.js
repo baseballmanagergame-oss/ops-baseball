@@ -84,6 +84,9 @@ describe('card layout CSS', () => {
   it('side bars are measured against the picture as RetroArch draws it (8:7 pixels: height x 64/49)', () => {
     expect(css).toMatch(/--pic-w:\s*min\(100vw,\s*calc\(var\(--game-h\)\s*\*\s*64\s*\/\s*49\)\)/)
   })
+  it('portrait: the game area is exactly the 8:7 picture (no dead band above and below it)', () => {
+    expect(css).toMatch(/body\.has-touch #play \{ --game-h: min\(100dvh, calc\(100vw \* 49 \/ 64\)\); \}/)
+  })
   it('cards are hidden when there is no room (class set by the ratings module) and scroll if too tall', () => {
     expect(css).toMatch(/\.ratings-cards\.no-room \{ display: none; \}/)
     expect(css).toMatch(/\.rc-card \{[^}]*overflow-y: auto/)

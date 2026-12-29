@@ -26,9 +26,10 @@ button:disabled { opacity: .4; }
 body:not(.has-touch) #touch { display: none; }
 .overlay[hidden] { display: none; }
 
-/* Portrait on a phone: game across the top, controls in the space below it. */
+/* Portrait on a phone: game across the top, controls in the space below it. The picture is drawn with 8:7
+   pixels (256 x 8/7 : 224 = 64:49), so the game area is 49/64 of the width. */
 @media (orientation: portrait) {
-  body.has-touch #play { --game-h: min(100dvh, calc(100vw * 224 / 256)); }
+  body.has-touch #play { --game-h: min(100dvh, calc(100vw * 49 / 64)); }
 }
 
 /* Touch controls float over the screen; only the controls themselves catch touches. */
@@ -125,8 +126,8 @@ body:not(.has-touch) #ball-touch { display: none; }
 .rc-bar-fill { height: 100%; background: #3fb950; transition: width .3s; }
 .rc-bar-fill[data-level=mid] { background: #e3c341; }
 .rc-bar-fill[data-level=low] { background: #e5534b; }
-/* Short screens (phones in landscape): tighter cards. */
-@media (max-height: 440px) {
+/* Short landscape screens and small portrait phones: tighter cards. */
+@media (max-height: 440px), (orientation: portrait) and (max-height: 760px) {
   .rc-card { padding: 4px 7px; font-size: 11px; line-height: 1.2; }
   .rc-name { font-size: 13px; }
   .rc-line { font-size: 10px; }
@@ -150,10 +151,10 @@ body.has-touch .ratings-roster:not([hidden]) ~ .ratings-cards .rc-batter { top: 
 /* Portrait: with touch controls, both cards side by side under the game, between Select/Start and the stick /
    A-B; the roster button at the right end of the Select/Start row. Without touch: no cards, button top right. */
 @media (orientation: portrait) {
-  body.has-touch .rc-card { top: calc(var(--game-h) + 50px); width: calc(50% - 12px); max-height: calc(100% - var(--game-h) - 50px - 170px); }
+  body.has-touch .rc-card { top: calc(var(--game-h) + 46px); width: calc(50% - 12px); max-height: calc(100% - var(--game-h) - 46px - 142px); }
   body.has-touch .rc-batter { left: 8px; }
   body.has-touch .rc-pitcher { right: 8px; }
-  body.has-touch .ratings-roster:not([hidden]) ~ .ratings-cards .rc-batter { top: calc(var(--game-h) + 50px); max-height: calc(100% - var(--game-h) - 50px - 170px); }
+  body.has-touch .ratings-roster:not([hidden]) ~ .ratings-cards .rc-batter { top: calc(var(--game-h) + 46px); max-height: calc(100% - var(--game-h) - 46px - 142px); }
   .ratings-roster { max-width: none; }
   body.has-touch .ratings-roster { top: calc(var(--game-h) + 10px); left: auto; right: max(env(safe-area-inset-right), 12px); }
   body:not(.has-touch) .ratings-roster { top: 10px; left: auto; right: 12px; }
