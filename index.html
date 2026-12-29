@@ -27,6 +27,7 @@
   <section id="play" class="screen" hidden>
     <div class="stage"><canvas id="screen"></canvas></div>
     <div id="touch"></div>
+    <button id="ratings-roster" class="ratings-roster" type="button" aria-label="Full roster" hidden>Roster</button>
     <div id="ratings-cards" aria-live="polite"></div>
     <div id="tap-to-start" class="overlay"><button class="big-btn">Tap to start</button></div>
     <div id="launch-error" class="overlay" hidden><p class="error"></p><button class="big-btn">Retry</button></div>
@@ -98,6 +99,7 @@
       <button data-action="reset">Reset</button>
       <button data-action="home">Home</button>
       <button data-action="guide">Controls guide</button>
+      <button data-action="roster" id="menu-roster" hidden>Full roster</button>
     </div>
     <div class="menu-row toggles">
       <label><input type="checkbox" data-setting="sound" /> Sound</label>

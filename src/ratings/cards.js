@@ -29,12 +29,13 @@ function card(kind, title, sub, c, showRaw) {
 
 const level = (f) => (f > 0.5 ? 'high' : f > 0.25 ? 'mid' : 'low')
 
-export function mountCards(el, { onRoster = () => {} } = {}) {
+export function mountCards(el) {
   el.classList.add('ratings-cards')
   let lastKey = null
 
-  function render(batter, pitcher, { mode = 'atbat', raw = false } = {}) {
-    const key = JSON.stringify([batter, pitcher, mode, raw])
+  // mode ('atbat' | 'timeout') is accepted for callers; both look the same (the roster button is separate).
+  function render(batter, pitcher, { raw = false } = {}) {
+    const key = JSON.stringify([batter, pitcher, raw])
     if (key !== lastKey) {
       lastKey = key
       const parts = []
@@ -53,14 +54,6 @@ export function mountCards(el, { onRoster = () => {} } = {}) {
           p.append(h('div', 'rc-label rc-stamina', 'STAMINA'), bar)
         }
         parts.push(p)
-      }
-      if (mode === 'timeout') {
-        const btn = h('button', 'rc-roster', 'Full roster')
-        btn.type = 'button'
-        btn.dataset.action = 'roster'
-        btn.addEventListener('click', () => onRoster())
-        if (parts[0]) parts[0].append(btn)
-        else parts.push(btn)
       }
       el.replaceChildren(...parts)
     }

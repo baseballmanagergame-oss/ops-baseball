@@ -2,7 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { makeTestRom } from '../fixtures/make-test-rom.js'
 import { PLAYER_TABLE, RECORD_SIZE, RAM, PLAYING_MODE } from '../../src/ratings/rbi-layout.js'
 import { PATCHABLE_CRC } from '../../src/patches/index.js'
-import { startRatings } from '../../src/ratings/index.js'
+import { startRatings as start, roomFor } from '../../src/ratings/index.js'
+
+// Wide landscape with room for cards and the roster button unless a test says otherwise.
+const WIDE = () => ({ width: 915, height: 412, gameH: 412, touch: true })
+const startRatings = (o) => start({ measure: WIDE, ...o })
 
 // Synthetic ROM: team 3 slot 2 is a hitter whose name starts "AB"; team 7 slot 12 a pitcher "CD".
 function rom() {
@@ -37,7 +41,7 @@ const tick = async (ms = 100) => { await vi.advanceTimersByTimeAsync(ms) }
 
 beforeEach(() => {
   vi.useFakeTimers()
-  document.body.innerHTML = '<div id="ratings-cards"></div><dialog id="roster"></dialog>'
+  document.body.innerHTML = '<button id="ratings-roster" hidden></button><div id="ratings-cards"></div><dialog id="roster"></dialog>'
 })
 afterEach(() => vi.useRealTimers())
 
@@ -103,7 +107,7 @@ describe('startRatings', () => {
     const emu = fakeEmu([mem({ timeout: 1 })])
     const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false } })
     await tick()
-    cards().querySelector('[data-action=roster]').click()
+    document.querySelector('#ratings-roster').click()
     expect(emu.pause).toHaveBeenCalled()
     const dlg = document.querySelector('#roster')
     expect(dlg.open).toBe(true)
@@ -118,9 +122,59 @@ describe('startRatings', () => {
     const emu = fakeEmu([mem({ timeout: 1 })])
     const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false } })
     await tick()
-    cards().querySelector('[data-action=roster]').click()
+    document.querySelector('#ratings-roster').click()
     r.stop()
     expect(document.querySelector('#roster').open).toBe(false)
     expect(emu.resume).not.toHaveBeenCalled()
+  })
+  it('the roster button shows in a timeout even with cards off, and hides outside it', async () => {
+    const emu = fakeEmu([mem({ timeout: 1 }), mem({ timeout: 1 }), mem({ phase: 7 })])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: false, raw: false } })
+    const btn = document.querySelector('#ratings-roster')
+    await tick()
+    expect(btn.hidden).toBe(false)
+    expect(cards().classList.contains('show')).toBe(false)
+    expect(r.canOpenRoster()).toBe(true)
+    await tick(); await tick()
+    expect(btn.hidden).toBe(true)
+    r.stop()
+    expect(btn.hidden).toBe(true)
+  })
+  it('the roster button shows even where the cards have no room', async () => {
+    const emu = fakeEmu([mem({ timeout: 1 })])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false }, measure: () => ({ width: 667, height: 375, gameH: 375, touch: true }) })
+    await tick()
+    expect(cards().classList.contains('no-room')).toBe(true)
+    expect(document.querySelector('#ratings-roster').hidden).toBe(false)
+    r.stop()
+  })
+  it('tells the app when the roster opens and closes; rosterOpen() follows', async () => {
+    const onRoster = vi.fn()
+    const emu = fakeEmu([mem({ timeout: 1 })])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false }, onRoster })
+    await tick()
+    r.openRoster()
+    expect(onRoster).toHaveBeenLastCalledWith(true)
+    expect(r.rosterOpen()).toBe(true)
+    expect(document.querySelector('#ratings-roster').hidden).toBe(true)
+    document.querySelector('#roster [data-action=close]').click()
+    expect(onRoster).toHaveBeenLastCalledWith(false)
+    expect(r.rosterOpen()).toBe(false)
+    r.stop()
+  })
+})
+
+describe('roomFor', () => {
+  it('landscape: cards need side bars of 150 px, the roster button 76 px (picture = height x 64/49)', () => {
+    expect(roomFor({ width: 915, height: 412, gameH: 412, touch: true })).toEqual({ cards: true, rosterButton: true })
+    expect(roomFor({ width: 844, height: 390, gameH: 390, touch: true })).toEqual({ cards: true, rosterButton: true })
+    expect(roomFor({ width: 667, height: 375, gameH: 375, touch: true })).toEqual({ cards: false, rosterButton: true })
+    expect(roomFor({ width: 1440, height: 900, gameH: 900, touch: false })).toEqual({ cards: false, rosterButton: true }) // 16:10
+    expect(roomFor({ width: 1024, height: 768, gameH: 768, touch: false })).toEqual({ cards: false, rosterButton: false }) // 4:3
+  })
+  it('portrait: cards below the game with touch controls; the button always (below the game, or in the top bar)', () => {
+    expect(roomFor({ width: 412, height: 915, gameH: 360, touch: true })).toEqual({ cards: true, rosterButton: true })
+    expect(roomFor({ width: 375, height: 667, gameH: 328, touch: true })).toEqual({ cards: true, rosterButton: true })
+    expect(roomFor({ width: 600, height: 900, gameH: 900, touch: false })).toEqual({ cards: false, rosterButton: true })
   })
 })

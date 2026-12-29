@@ -39,3 +39,23 @@ test('attachKeyboard sends down/up once, ignores repeat, handles menu', () => {
   fire('keydown', 'KeyX')
   expect(sink.down).toHaveBeenCalledTimes(1)
 })
+
+test('attachKeyboard forwards nothing while blocked (e.g. the roster is open), and lets the page have the keys', () => {
+  const target = new EventTarget()
+  const sink = { down: vi.fn(), up: vi.fn() }
+  const onMenu = vi.fn()
+  let blocked = true
+  attachKeyboard(target, sink, () => DEFAULT_KEYMAP, onMenu, { blocked: () => blocked })
+  for (const code of ['KeyX', 'Enter', 'Escape']) {
+    const e = new KeyboardEvent('keydown', { code, cancelable: true })
+    target.dispatchEvent(e)
+    expect(e.defaultPrevented).toBe(false) // Escape reaches the dialog (cancel), Enter its buttons
+  }
+  target.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyX', cancelable: true }))
+  expect(sink.down).not.toHaveBeenCalled()
+  expect(sink.up).not.toHaveBeenCalled()
+  expect(onMenu).not.toHaveBeenCalled()
+  blocked = false
+  target.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyX', cancelable: true }))
+  expect(sink.down).toHaveBeenCalledWith('a', 1)
+})

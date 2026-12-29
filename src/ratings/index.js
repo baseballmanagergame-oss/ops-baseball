@@ -15,6 +15,27 @@ import ratingsData from '../../data/rbi-ratings.json'
 
 export const POLL_MS = 100
 const POSITIONS = 8
+const PICTURE_ASPECT = 64 / 49 // RetroArch draws NES pixels 8:7 wide: picture width = height x 64/49
+const CARD_BAR_PX = 150 // side bar needed for a card
+const BUTTON_BAR_PX = 76 // side bar needed for the roster button
+const BUTTON_ROW_PX = 44 // free strip above the picture needed for the button (portrait without touch controls)
+
+// Where the cards and the roster button fit without covering the game picture or the touch controls.
+// gameH: height of the game area (#play .stage); touch: touch controls shown.
+export function roomFor({ width, height, gameH, touch }) {
+  if (width > height) {
+    const bar = (width - Math.min(width, gameH * PICTURE_ASPECT)) / 2
+    return { cards: bar >= CARD_BAR_PX, rosterButton: bar >= BUTTON_BAR_PX }
+  }
+  if (touch) return { cards: true, rosterButton: true } // below the game, beside Select/Start
+  const picH = Math.min(gameH, width / PICTURE_ASPECT)
+  return { cards: false, rosterButton: (gameH - picH) / 2 >= BUTTON_ROW_PX }
+}
+
+function measureDom() {
+  const stage = document.querySelector('#play .stage')
+  return { width: innerWidth, height: innerHeight, gameH: stage?.clientHeight || innerHeight, touch: document.body.classList.contains('has-touch') }
+}
 
 // One team's data (index = R.B.I. team slot 0-9): every list holds that team's 16 roster slots.
 function teamData(t, all) {
@@ -30,8 +51,14 @@ function teamData(t, all) {
   }
 }
 
-export function startRatings({ emu, romBytes, crc, settings = {}, el = document.querySelector('#ratings-cards'), rosterEl = document.querySelector('#roster'), now = () => Date.now() }) {
-  if (crc !== PATCHABLE_CRC || !el) return { stop() {}, setSettings() {} }
+// onRoster(open): told when the roster screen opens (true) and closes (false), so the app can hold game input.
+export function startRatings({
+  emu, romBytes, crc, settings = {}, onRoster = () => {}, now = () => Date.now(), measure = measureDom,
+  el = document.querySelector('#ratings-cards'), rosterEl = document.querySelector('#roster'),
+  rosterBtn = document.querySelector('#ratings-roster'),
+}) {
+  const none = { stop() {}, setSettings() {}, canOpenRoster: () => false, openRoster() {}, rosterOpen: () => false }
+  if (crc !== PATCHABLE_CRC || !el) return none
 
   let opts = { cards: true, raw: false, ...settings }
   const players = readPlayers(romBytes)
@@ -45,11 +72,15 @@ export function startRatings({ emu, romBytes, crc, settings = {}, el = document.
   let stopped = false
   let roster = null // the open roster screen
 
-  const cards = mountCards(el, { onRoster: showRoster })
+  const cards = mountCards(el)
+  const onBtn = () => showRoster()
+  rosterBtn?.addEventListener('click', onBtn)
+  const canOpenRoster = () => !stopped && !roster && last?.phase === 'timeout' && !last.teams.includes(null)
 
   function showRoster() {
-    if (!last || roster || last.teams.includes(null)) return
+    if (!canOpenRoster()) return
     emu.pause()
+    onRoster(true)
     const s = last
     const fielding = s.batting == null ? null : 1 - s.batting
     const current = [0, 1].map((side) => ({
@@ -63,17 +94,22 @@ export function startRatings({ emu, romBytes, crc, settings = {}, el = document.
     }))
     roster = openRoster({
       el: rosterEl, teams: sides, humanTeam: s.humanTeam, battingTeam: s.batting, current, used: s.used, raw: opts.raw,
-      onClose: () => { roster = null; if (!stopped) emu.resume() },
+      onClose: () => { roster = null; onRoster(false); if (!stopped) emu.resume() },
     })
+    if (rosterBtn) rosterBtn.hidden = true
   }
 
   function draw(s) {
     const out = controller.update(s, now())
-    if (!opts.cards || !out.show) return cards.hide()
+    const room = measure()
+    const fit = roomFor(room)
+    if (rosterBtn) rosterBtn.hidden = !(fit.rosterButton && canOpenRoster())
+    el.classList.toggle('no-room', !fit.cards)
+    if (!opts.cards || !out.show || !fit.cards) return cards.hide()
     const b = s.batter, p = s.pitcher
     const bc = b?.team != null && b.slot != null ? batterCard({ ...team(b.team), slot: b.slot, spot: s.battingSpot }) : null
     const pc = p?.team != null && p.slot != null ? pitcherCard({ ...team(p.team), slot: p.slot, stamina: s.stamina, staminaStart: s.staminaStart }) : null
-    if (!bc && !pc && out.mode !== 'timeout') return cards.hide()
+    if (!bc && !pc) return cards.hide()
     cards.render(bc, pc, { mode: out.mode, raw: opts.raw })
   }
 
@@ -83,11 +119,12 @@ export function startRatings({ emu, romBytes, crc, settings = {}, el = document.
     try {
       const ram = await emu.ram()
       if (stopped) return
-      if (!ram) { last = null; cards.hide(); return }
+      if (!ram) { last = null; cards.hide(); if (rosterBtn) rosterBtn.hidden = true; return }
       last = readGameState(ram.dump(), { players })
       draw(last)
     } catch {
       cards.hide() // never let a bad read reach the game
+      if (rosterBtn) rosterBtn.hidden = true
     } finally {
       busy = false
     }
@@ -96,6 +133,17 @@ export function startRatings({ emu, romBytes, crc, settings = {}, el = document.
   const timer = setInterval(tick, POLL_MS)
   return {
     setSettings(s) { opts = { ...opts, ...s }; if (last) draw(last) },
-    stop() { stopped = true; clearInterval(timer); roster?.close(); cards.destroy() },
+    canOpenRoster,
+    openRoster: showRoster,
+    rosterOpen: () => !!roster,
+    stop() {
+      stopped = true
+      clearInterval(timer)
+      roster?.close()
+      cards.destroy()
+      el.classList.remove('no-room')
+      rosterBtn?.removeEventListener('click', onBtn)
+      if (rosterBtn) rosterBtn.hidden = true
+    },
   }
 }

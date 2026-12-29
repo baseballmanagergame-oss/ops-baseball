@@ -57,16 +57,10 @@ describe('cards', () => {
     expect([...el.querySelectorAll('.rc-batter .rc-raw')].map((r) => r.textContent)).toEqual(['9', '900', ''])
     expect(el.querySelectorAll('.rc-pitcher .rc-raw')[1].textContent).toBe('9/3')
   })
-  it('timeout mode adds the Full roster button, which calls onRoster', () => {
-    const onRoster = vi.fn()
-    const { el, cards } = mount({ onRoster })
-    cards.render(batter, pitcher, { mode: 'atbat' })
-    expect(el.querySelector('[data-action=roster]')).toBeNull()
+  it('cards never carry the roster button (it is separate)', () => {
+    const { el, cards } = mount()
     cards.render(batter, pitcher, { mode: 'timeout' })
-    const btn = el.querySelector('[data-action=roster]')
-    expect(btn.textContent).toBe('Full roster')
-    btn.click()
-    expect(onRoster).toHaveBeenCalled()
+    expect(el.querySelector('[data-action=roster]')).toBeNull()
   })
   it('names are text, not HTML', () => {
     const { el, cards } = mount()
@@ -90,7 +84,8 @@ describe('card layout CSS', () => {
   it('side bars are measured against the picture as RetroArch draws it (8:7 pixels: height x 64/49)', () => {
     expect(css).toMatch(/--pic-w:\s*min\(100vw,\s*calc\(var\(--game-h\)\s*\*\s*64\s*\/\s*49\)\)/)
   })
-  it('cards are hidden in landscape when the bars are too narrow (below 7:4)', () => {
-    expect(css).toMatch(/@media \(orientation: landscape\) and \(max-aspect-ratio: 7\/4\) \{ \.ratings-cards \{ display: none; \} \}/)
+  it('cards are hidden when there is no room (class set by the ratings module) and scroll if too tall', () => {
+    expect(css).toMatch(/\.ratings-cards\.no-room \{ display: none; \}/)
+    expect(css).toMatch(/\.rc-card \{[^}]*overflow-y: auto/)
   })
 })

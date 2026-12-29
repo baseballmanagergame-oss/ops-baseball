@@ -87,5 +87,6 @@ describe('roster screen', () => {
     expect(dialog.open).toBe(false)
     r.close()
     expect(onClose).toHaveBeenCalledTimes(1)
+    expect(dialog._rosterClose).toBeUndefined()
   })
 })

@@ -4,6 +4,7 @@ import { applyPatches } from './rom-patcher.js'
 import { MENU_FIXES, buildPatches, PATCHABLE_CRC } from './patches/index.js'
 import { createEmulator } from './emulator.js'
 import { DEFAULT_KEYMAP, BUTTONS, remap, attachKeyboard } from './input.js'
+import { createRatingsRunner } from './ratings/runner.js'
 import { mountTouchControls } from './touch-controls.js'
 
 const $ = (sel) => document.querySelector(sel)
@@ -43,8 +44,11 @@ export async function startApp() {
   const state = {
     emu: null, crc: null, romName: null, muted: false,
     keymap: await store.getSetting('keymap', DEFAULT_KEYMAP),
-    detachKeys: null, touch: null, ratings: null,
+    detachKeys: null, touch: null,
   }
+  const ratings = createRatingsRunner()
+  // While the roster screen is open the game gets no input (it is paused; the dialog has the keys).
+  const inputBlocked = () => ratings.rosterOpen()
 
   // ---------- Home ----------
   async function renderHome() {
@@ -133,14 +137,18 @@ export async function startApp() {
   }
 
   const sink = {
-    down: (b, p) => state.emu?.down(b, p),
-    up: (b, p) => state.emu?.up(b, p),
+    down: (b, p) => { if (!inputBlocked()) state.emu?.down(b, p) },
+    up: (b, p) => { if (!inputBlocked()) state.emu?.up(b, p) },
     menu: () => openMenu(),
+  }
+  // Let go of every button (when the roster opens, so nothing stays held in the game).
+  function releaseAll() {
+    for (const p of [1, 2]) for (const b of BUTTONS) state.emu?.up(b, p)
   }
 
   async function attachInputs() {
     detachInputs()
-    state.detachKeys = attachKeyboard(window, sink, () => state.keymap, openMenu)
+    state.detachKeys = attachKeyboard(window, sink, () => state.keymap, openMenu, { blocked: inputBlocked })
     const touchWanted = matchMedia('(pointer: coarse)').matches || (await store.getSetting('forceTouch', false))
     if (touchWanted) state.touch = mountTouchControls($('#touch'), sink, { vibrate: await store.getSetting('vibrate', true) })
     document.body.classList.toggle('has-touch', touchWanted)
@@ -151,20 +159,22 @@ export async function startApp() {
     state.touch?.destroy(); state.touch = null
   }
 
-  // Player cards and roster (recognised R.B.I. ROM only). Reads players from the unpatched ROM bytes.
+  // Player cards and roster (recognised R.B.I. ROM only). Reads players from the unpatched ROM bytes. Never
+  // breaks the launch: failures are logged by the runner, and only one instance runs.
   async function startRatingsFor(rom) {
-    state.ratings?.stop(); state.ratings = null
-    if (rom.crc !== PATCHABLE_CRC) return
-    const { startRatings } = await import('./ratings/index.js')
-    if (!state.emu) return
-    state.ratings = startRatings({ emu: state.emu, romBytes: rom.bytes, crc: rom.crc, settings: await ratingsSettings() })
+    if (rom.crc !== PATCHABLE_CRC) { ratings.stop(); return }
+    const emu = state.emu
+    await ratings.start(async () => ({
+      emu, romBytes: rom.bytes, crc: rom.crc, settings: await ratingsSettings(),
+      onRoster: (open) => { if (open) releaseAll() },
+    }))
   }
   async function ratingsSettings() {
     return { cards: await store.getSetting('ratings-cards', settingDefault('ratings-cards')), raw: await store.getSetting('ratings-raw', settingDefault('ratings-raw')) }
   }
 
   async function stopGame() {
-    state.ratings?.stop(); state.ratings = null
+    ratings.stop()
     detachInputs()
     state.emu?.exit()
     state.emu = null
@@ -193,7 +203,7 @@ export async function startApp() {
   // ---------- Menu ----------
   const menu = $('#menu')
   async function openMenu() {
-    if (!state.emu || menu.open) return
+    if (!state.emu || menu.open || inputBlocked()) return
     state.emu.pause()
     await renderMenu()
     menu.showModal()
@@ -228,6 +238,7 @@ export async function startApp() {
       }
     }
     $('#ratings-row').hidden = state.crc !== PATCHABLE_CRC
+    $('#menu-roster').hidden = !ratings.canOpenRoster()
     for (const input of menu.querySelectorAll('[data-setting]')) {
       const key = input.dataset.setting
       input.checked = await store.getSetting(key, settingDefault(key))
@@ -241,6 +252,7 @@ export async function startApp() {
     if (action === 'reset') { state.emu.reset(); closeMenu() }
     if (action === 'home') { menu.close(); await autoSave(); await stopGame(); document.fullscreenElement && document.exitFullscreen?.().catch(() => {}); renderHome() }
     if (action === 'guide') { menu.close(); showGuide() }
+    if (action === 'roster') { menu.close(); ratings.openRoster() } // stays paused; closing the roster resumes
     if (action === 'export') downloadJson(await store.exportSaves(), 'ops-baseball-saves.json')
   })
 
@@ -250,7 +262,7 @@ export async function startApp() {
       await store.setSetting(key, e.target.checked)
       if (key === 'sound' && state.muted === e.target.checked) { state.emu.toggleMute(); state.muted = !e.target.checked }
       if (key === 'vibrate' || key === 'forceTouch') await attachInputs()
-      if (key.startsWith('ratings-')) state.ratings?.setSettings(await ratingsSettings())
+      if (key.startsWith('ratings-')) ratings.setSettings(await ratingsSettings())
     }
     if (e.target.id === 'import-file' && e.target.files[0]) {
       try { await store.importSaves(JSON.parse(await e.target.files[0].text())); renderMenu() }

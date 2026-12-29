@@ -37,8 +37,11 @@ export function remap(map, player, button, code) {
   return out
 }
 
-export function attachKeyboard(target, sink, getMap, onMenu) {
+// blocked(): while true (e.g. the roster screen is open) no key reaches the game or the menu, and none is
+// prevented, so the open dialog gets Escape (cancel), Enter, Tab and the arrows itself.
+export function attachKeyboard(target, sink, getMap, onMenu, { blocked = () => false } = {}) {
   const onDown = (e) => {
+    if (blocked()) return
     if (e.code === 'Escape') { e.preventDefault(); onMenu?.(); return }
     const hit = lookup(getMap(), e.code)
     if (!hit) return
@@ -46,6 +49,7 @@ export function attachKeyboard(target, sink, getMap, onMenu) {
     if (!e.repeat) sink.down(hit.button, hit.player)
   }
   const onUp = (e) => {
+    if (blocked()) return
     const hit = lookup(getMap(), e.code)
     if (!hit) return
     e.preventDefault()

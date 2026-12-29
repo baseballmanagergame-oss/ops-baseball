@@ -29,14 +29,17 @@ export async function createEmulator({ canvas, romBytes, romName, state }) {
   // NES RAM is located once and again after loadState / reset; resolves to null if it cannot be found.
   // The fallback search pauses the game briefly; it never resumes a game the player paused. Only a success is
   // remembered: a failed try (player paused meanwhile, or anything transient) is retried on the next call.
-  // After a failed search, wait RETRY_MS before the next one, so polling can't pause and save state every time.
-  const RETRY_MS = 3000
+  // After a failed search, wait before the next one (3 s, doubling up to 60 s), so polling can't pause and save
+  // state every time. Reset by a success, loadState and reset.
+  const RETRY_MS = 3000, RETRY_MAX_MS = 60000
   let playerPaused = false
   let ramFound = null
   let failedAt = -Infinity
+  let retryMs = RETRY_MS
+  const forgetRam = () => { ramFound = null; failedAt = -Infinity; retryMs = RETRY_MS }
   const ram = () => {
     if (ramFound) return ramFound
-    if (Date.now() - failedAt < RETRY_MS) return Promise.resolve(null)
+    if (Date.now() - failedAt < retryMs) return Promise.resolve(null)
     const attempt = locateRam({
       module: n.getEmscriptenModule?.(),
       pause: () => n.pause(),
@@ -45,7 +48,13 @@ export async function createEmulator({ canvas, romBytes, romName, state }) {
       runBriefly: () => new Promise((r) => setTimeout(r, 300)),
     })
     ramFound = attempt
-    attempt.then((found) => { if (!found && ramFound === attempt) { ramFound = null; failedAt = Date.now() } })
+    attempt.then((found) => {
+      if (ramFound !== attempt) return
+      if (found) { retryMs = RETRY_MS; return }
+      if (failedAt > -Infinity) retryMs = Math.min(retryMs * 2, RETRY_MAX_MS)
+      ramFound = null
+      failedAt = Date.now()
+    })
     return attempt
   }
 
@@ -54,7 +63,7 @@ export async function createEmulator({ canvas, romBytes, romName, state }) {
     up: (button, player = 1) => n.pressUp({ button, player }),
     pause: () => { playerPaused = true; return n.pause() },
     resume: () => { playerPaused = false; return n.resume() },
-    reset: () => { ramFound = null; failedAt = -Infinity; return n.restart() },
+    reset: () => { forgetRam(); return n.restart() },
     async saveState() {
       const { state, thumbnail } = await n.saveState()
       return { state, thumbnail }
@@ -62,8 +71,7 @@ export async function createEmulator({ canvas, romBytes, romName, state }) {
     async loadState(blob) {
       // Cleared before the load finishes: the heap base of RAM does not move, so a search racing the load
       // still finds the right place; this only makes sure we look again afterwards.
-      ramFound = null
-      failedAt = -Infinity
+      forgetRam()
       return n.loadState(blob)
     },
     ram,

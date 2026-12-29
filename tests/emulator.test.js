@@ -102,6 +102,30 @@ test('after a failed search, ram() waits 3 s before searching again; success is 
   spy.mockRestore()
 })
 
+test('the retry wait grows 3, 6, 12 s ... up to 60 s, and loadState resets it', async () => {
+  fake.getEmscriptenModule = () => ({ HEAPU8: new Uint8Array(16) })
+  fake.saveState.mockClear()
+  let now = 0
+  const spy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const emu = await createEmulator({ canvas: document.createElement('canvas'), romBytes: new Uint8Array([1]), romName: 'z.nes' })
+  const searches = () => fake.saveState.mock.calls.length
+  const waitFor = async (ms) => { now += ms - 1; await emu.ram(); const before = searches(); now += 1; await emu.ram(); return searches() - before }
+  await emu.ram() // fail 1 -> wait 3 s
+  expect(await waitFor(3000)).toBe(1) // fail 2 -> 6 s
+  expect(await waitFor(6000)).toBe(1) // fail 3 -> 12 s
+  expect(await waitFor(12000)).toBe(1) // 24
+  expect(await waitFor(24000)).toBe(1) // 48
+  expect(await waitFor(48000)).toBe(1) // capped at 60
+  expect(await waitFor(60000)).toBe(1)
+  expect(await waitFor(60000)).toBe(1)
+  await emu.loadState(new Blob([new Uint8Array([1])]))
+  const before = searches()
+  await emu.ram() // searches at once after loadState, then waits 3 s again
+  expect(searches()).toBe(before + 1)
+  expect(await waitFor(3000)).toBe(1)
+  spy.mockRestore()
+})
+
 test('pause during runBriefly gives no cached null', async () => {
   fake.getEmscriptenModule = () => ({ HEAPU8: new Uint8Array(16) })
   fake.saveState.mockClear()

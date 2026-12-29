@@ -99,6 +99,7 @@ export function openRoster({ el = document.querySelector('#roster'), teams, huma
     closed = true
     el.removeEventListener('click', onClick)
     el.removeEventListener('cancel', onCancel)
+    if (el._rosterClose === forget) delete el._rosterClose
     if (el.open) { if (el.close) el.close(); else el.removeAttribute('open') }
     onClose()
   }
@@ -114,7 +115,8 @@ export function openRoster({ el = document.querySelector('#roster'), teams, huma
 
   // A second open while one is showing replaces it (the old one's listeners go).
   el._rosterClose?.()
-  el._rosterClose = () => { closed = true; el.removeEventListener('click', onClick); el.removeEventListener('cancel', onCancel) }
+  const forget = () => { closed = true; el.removeEventListener('click', onClick); el.removeEventListener('cancel', onCancel) }
+  el._rosterClose = forget
   el.classList.add('roster')
   el.addEventListener('click', onClick)
   el.addEventListener('cancel', onCancel)
