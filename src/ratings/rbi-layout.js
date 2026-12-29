@@ -79,8 +79,9 @@ export const RAM = {
   used: [0x640, 0x650], // same as lineup: 0xFF = used and taken out
 }
 export const PLAYING_MODE = 16
-// betweenInnings includes 2: it was seen only before the first pitch of a game, next to 3 and 4 (pre-game and
-// half-inning screens), never during an at-bat; undecoded, so it is treated as a screen without cards.
-export const PHASE = { betweenInnings: [1, 2, 3, 4], waitingForPitch: 7, pitch: 8, afterPitch: 10, playOver: 15 }
+// Play phases (`$0022`) as the app groups them. Not listed = 'other' (0-4 pre-game / between half-innings /
+// half-inning start, and 5-6, when the next batter's spot has advanced but his record is not yet copied, so the
+// previous batter would briefly show). 9 = the pitch arrives (1 frame); 11-14 = called ball/strike/foul display.
+export const PHASES = { atbat: [7, 8, 9, 11, 12, 13, 14], play: [10, 15], pitchInFlight: 8 }
 export const TAKEN_OUT = 0xff
 export const PITCHER_SPOT = 9

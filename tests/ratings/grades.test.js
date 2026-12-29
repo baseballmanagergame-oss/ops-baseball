@@ -48,6 +48,21 @@ describe('computeGrades', () => {
     expect(g[12].stamina.raw).toBe(40)
     expect(g[12].sinker.raw).toBe(0)
   })
+  it('stamina ranks starters among starters and relievers among relievers', () => {
+    expect(g[9 * 16 + 12].stamina.grade).toBe('A') // best starter
+    expect(g[9 * 16 + 14].stamina.grade).toBe('A') // best reliever, though far below any starter
+    expect(g[0 * 16 + 14].stamina.grade).toBe('F')
+  })
+  it('stamina can be ranked over all pitchers', () => {
+    const all = computeGrades(synth(), ratings, { staminaGroups: 'all' })
+    expect(all[9 * 16 + 14].stamina.grade).not.toBe('A')
+  })
+  it('a hitter with error byte 0 has no fielding grades', () => {
+    const r = { ...ratings, err: ratings.err.map((e, i) => (i === 5 ? 0 : e)) }
+    const x = computeGrades(synth(), r)[5]
+    expect([x.range, x.arm, x.error]).toEqual([null, null, null])
+    expect(x.contact).not.toBeNull()
+  })
   it('error: lower drop chance is better', () => {
     const errs = g.filter((x, i) => (i & 15) < 12).map((x) => x.error)
     const best = errs.reduce((a, b) => (b.raw < a.raw ? b : a))

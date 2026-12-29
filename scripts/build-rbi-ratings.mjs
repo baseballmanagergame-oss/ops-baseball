@@ -2,11 +2,12 @@
 // data/rbi-roster-map.json and BaseballSim. Runs locally only (CI can't see BaseballSim):
 //   npm run ratings            (node scripts/build-rbi-ratings.mjs [teamsDir])
 //
-// Output: { speed: [160], arm: [160], err: [160], posmap: [80] }, index team slot x 16 + roster slot.
+// Output: { speed: [160], arm: [160], err: [160], posmap: [80], oop: [160] }, index team slot x 16 + roster slot.
 //   speed: signed run-speed delta in 1/256 px per frame, added to the position's default.
 //   arm:   signed throw-speed delta in 1/16 px per frame, added to the default (2.5 infield/catcher, 2.25 outfield).
 //   err:   drop chance out of 256 for a ball caught before it bounces; 0 = keep the team's value (pitchers).
 //   posmap: per team, the lineup spot (1-8) of C, 1B, 2B, 3B, SS, LF, CF, RF.
+//   oop:   true when the player's values are the out-of-position penalty (for the roster screen's mark).
 //
 // z-scores (docs/rbi-fielding-notes.md, "Ratings fix design", section 3) use one population: every non-pitcher row
 // in every 1986 and 1987 BaseballSim team, weighted by plate appearances. For Range, Arm and Fielding the mean and
@@ -111,7 +112,7 @@ function loadSeasons(teamsDir) {
 export function buildRatings(map, seasons, log = console.log) {
   const pop = [...seasons.values()].flatMap((s) => s.bat.filter((r) => !PITCH_POS.has(r.Pos)))
   const norms = computeNorms(pop)
-  const out = { speed: [], arm: [], err: [], posmap: [] }
+  const out = { speed: [], arm: [], err: [], posmap: [], oop: [] }
   const oopList = [], hitters = [], starters = []
   for (const t of map.teams) {
     t.players.forEach((p, s) => {
@@ -123,7 +124,7 @@ export function buildRatings(map, seasons, log = console.log) {
       const pos = s < 8 ? POSITIONS[t.posmap.indexOf(s + 1)] : row?.Pos
       const r = rateSlot({ row, pos, pitcher }, norms)
       if (r.oop && s < 8) oopList.push(`team ${t.slot} ${pos}`)
-      out.speed.push(r.speed); out.arm.push(r.arm); out.err.push(r.err)
+      out.speed.push(r.speed); out.arm.push(r.arm); out.err.push(r.err); out.oop.push(r.oop)
       if (!pitcher) { hitters.push(t.slot * 16 + s); if (s < 8) starters.push(t.slot * 16 + s) }
     })
     out.posmap.push(...t.posmap)
@@ -147,7 +148,7 @@ function main() {
   for (const k of ['speed', 'arm', 'err']) st.push(`${k} avg ${(idx.reduce((a, i) => a + out[k][i], 0) / 80).toFixed(2)}`)
   console.log(`80 starters: ${st.join(', ')}`)
   const line = (a) => '[' + a.join(',') + ']'
-  writeFileSync('data/rbi-ratings.json', `{\n "speed": ${line(out.speed)},\n "arm": ${line(out.arm)},\n "err": ${line(out.err)},\n "posmap": ${line(out.posmap)}\n}\n`)
+  writeFileSync('data/rbi-ratings.json', `{\n "speed": ${line(out.speed)},\n "arm": ${line(out.arm)},\n "err": ${line(out.err)},\n "posmap": ${line(out.posmap)},\n "oop": ${line(out.oop)}\n}\n`)
   console.log('wrote data/rbi-ratings.json')
 }
 

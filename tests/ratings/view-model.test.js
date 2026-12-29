@@ -25,7 +25,8 @@ const stats = Array.from({ length: 16 }, (_, s) => (s < 12 ? { ...hs, pos: s ===
 const grades = Array.from({ length: 16 }, (_, s) => (s < 12
   ? { contact: g('B', 9), power: g('A', 900), speed: g('C', 130), range: g('B', 4), arm: g('C', 0), error: g('D', 9), velocity: null, curve: null, sinker: null, stamina: null }
   : { contact: null, power: null, speed: null, range: null, arm: null, error: null, velocity: g('A', 200), curve: g('B', '9/3'), sinker: g('C', 5), stamina: g('A', 50) }))
-const ctx = { players, stats, grades, posmap }
+const oop = Array.from({ length: 16 }, (_, s) => s === 1)
+const ctx = { players, stats, grades, posmap, oop }
 
 describe('positionOf', () => {
   it('maps lineup spots through posmap, 9 = P', () => {
@@ -41,6 +42,11 @@ describe('batterCard', () => {
     expect(c).toMatchObject({ name: 'H0', position: 'CF', side: 'L' })
     expect(c.line).toEqual([['AVG', '.290'], ['HR', '22'], ['RBI', '100'], ['OPS', '.805'], ['SB-CS', '5-2']])
     expect(c.grades).toEqual([['Contact', 'B', 9], ['Power', 'A', 900], ['Speed', 'C', 130]])
+  })
+  it('a bench hitter batting in spot 9 shows his own position, or PH', () => {
+    expect(batterCard({ ...ctx, slot: 9, spot: 9 }).position).toBe('CF')
+    const noPos = stats.map((x, s) => (s === 9 ? { ...x, pos: null } : x))
+    expect(batterCard({ ...ctx, stats: noPos, slot: 9, spot: 9 }).position).toBe('PH')
   })
   it('a pitcher batting shows dashes for grades', () => {
     const c = batterCard({ ...ctx, slot: 12, spot: 9 })
@@ -63,6 +69,9 @@ describe('pitcherCard', () => {
     expect(sp.stamina).toEqual({ now: 25, full: 50, fraction: 0.5 })
     const rp = pitcherCard({ ...ctx, slot: 14, stamina: null, staminaStart: null })
     expect(rp.line[0]).toEqual(['SV', '12'])
+    // role comes from the slot, even if the stats say otherwise
+    const odd = stats.map((x, s) => (s === 14 ? { ...x, role: 'SP' } : x))
+    expect(pitcherCard({ ...ctx, stats: odd, slot: 14 }).line[0]).toEqual(['SV', '12'])
     expect(rp.stamina).toBeNull()
   })
 })
@@ -77,10 +86,12 @@ describe('rosterRows', () => {
     expect(rows[3].current).toBe(true)
     expect(rows[8].position).toBe('CF') // bench: his own position
   })
-  it('fielding: position from posmap with an out-of-position mark', () => {
+  it('fielding: position from posmap; the mark comes from the ratings data oop flag', () => {
     const rows = rosterRows({ ...ctx, tab: 'fielding' })
     expect(rows[0]).toMatchObject({ position: 'CF', outOfPosition: false })
-    expect(rows[1]).toMatchObject({ position: '3B', outOfPosition: true }) // rated 1B, plays 3B
+    expect(rows[1]).toMatchObject({ position: '3B', outOfPosition: true })
+    const none = rosterRows({ ...ctx, oop: oop.map(() => false), tab: 'fielding' })
+    expect(none[1].outOfPosition).toBe(false)
     expect(rows[0].grades).toEqual([['Range', 'B', 4], ['Arm', 'C', 0], ['Error', 'D', 9]])
   })
   it('pitching: 2 SP then 2 RP, live stamina on the pitcher in the game', () => {

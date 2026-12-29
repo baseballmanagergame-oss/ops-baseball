@@ -19,13 +19,22 @@ export function gradeByRank(values, { lowerIsBetter = false } = {}) {
 
 const isPitcher = (p) => p.role === 'pitcher'
 
+// How stamina is ranked: 'role' = starters (slots 12-13) among starters and relievers (14-15) among relievers;
+// 'all' = all 40 pitchers together (starters then all grade A/B, relievers D/F).
+export const STAMINA_GROUPS = 'role'
+const isStarter = (p) => p.slot < 14
+
 // players: readPlayers() output (160, index team x 16 + slot); ratings: data/rbi-ratings.json.
 // Returns 160 objects { contact, power, speed, range, arm, error, velocity, curve, sinker, stamina }, each
 // { grade, raw } or null ("—"). Hitting and fielding rank over the 120 hitters; pitching over the 40 pitchers.
-export function computeGrades(players, ratings) {
+const merge = (a, b) => a.map((x, i) => x ?? b[i])
+
+export function computeGrades(players, ratings, { staminaGroups = STAMINA_GROUPS } = {}) {
   const hit = (f) => players.map((p) => (isPitcher(p) ? null : f(p)))
   const pit = (f) => players.map((p) => (isPitcher(p) ? f(p) : null))
-  const field = (arr) => players.map((p, i) => (isPitcher(p) || !ratings ? null : arr[i]))
+  // A hitter with error byte 0 has no fielding rating (the team's value applies): no grades.
+  const rated = (p, i) => !isPitcher(p) && ratings && ratings.err?.[i] !== 0
+  const field = (arr) => players.map((p, i) => (rated(p, i) ? arr[i] : null))
 
   const cols = {
     contact: gradeByRank(hit((p) => p.contact), { lowerIsBetter: true }), // contact is a mis-hit penalty
@@ -37,7 +46,9 @@ export function computeGrades(players, ratings) {
     velocity: gradeByRank(pit((p) => p.speeds[2])), // fast pitch speed
     curve: gradeByRank(pit((p) => p.curve.right + p.curve.left)),
     sinker: gradeByRank(pit((p) => p.sinker)),
-    stamina: gradeByRank(pit((p) => p.stamina)),
+    stamina: staminaGroups === 'all'
+      ? gradeByRank(pit((p) => p.stamina))
+      : merge(gradeByRank(pit((p) => (isStarter(p) ? p.stamina : null))), gradeByRank(pit((p) => (isStarter(p) ? null : p.stamina)))),
   }
   return players.map((p, i) => {
     const g = {}

@@ -23,12 +23,16 @@ const FIELD = [['Range', 'range'], ['Arm', 'arm'], ['Error', 'error']]
 const PITCH = [['Velocity', 'velocity'], ['Curve', 'curve'], ['Sinker', 'sinker']]
 
 const staminaBar = (now, full) => (now == null || !full ? null : { now, full, fraction: Math.max(0, Math.min(1, now / full)) })
-const record = (s) => (s == null ? DASH : s.role === 'RP' ? `SV ${fmt.num(s.sv)}` : `${fmt.num(s.w)}-${fmt.num(s.l)}`)
+const isReliever = (slot) => slot >= 14
+// [label, value] of a pitcher's record: W-L for starters, SV for relievers (role from the R.B.I. slot).
+const record = (slot, s) => (isReliever(slot) ? ['SV', fmt.num(s?.sv)] : ['W-L', s == null ? DASH : `${fmt.num(s.w)}-${fmt.num(s.l)}`])
 
 // players / stats / grades are one team's 16 entries (index = roster slot); posmap is that team's 8 entries.
 export function batterCard({ players, stats, grades, posmap, slot, spot }) {
   const p = players[slot], s = stats[slot]
-  const position = positionOf(posmap, spot) ?? (slot < 8 ? positionOf(posmap, slot + 1) : s?.pos ?? null)
+  // Spot 9 is the pitcher's, unless a hitter batted for him: then show the hitter's own position (or PH).
+  const own = s?.pos ?? 'PH'
+  const position = spot === 9 && slot < 12 ? own : positionOf(posmap, spot) ?? (slot < 8 ? positionOf(posmap, slot + 1) : own)
   return {
     name: p.name,
     position,
@@ -43,14 +47,17 @@ export function pitcherCard({ players, stats, grades, slot, stamina, staminaStar
   return {
     name: p.name,
     side: p.throws ?? null,
-    line: [[s?.role === 'RP' ? 'SV' : 'W-L', s == null ? DASH : s.role === 'RP' ? fmt.num(s.sv) : `${fmt.num(s.w)}-${fmt.num(s.l)}`], ['ERA', fmt.era(s?.era)], ['K', fmt.num(s?.k)], ['WHIP', fmt.era(s?.whip)]],
+    line: [record(slot, s), ['ERA', fmt.era(s?.era)], ['K', fmt.num(s?.k)], ['WHIP', fmt.era(s?.whip)]],
     grades: gradeCells(grades[slot], PITCH),
     stamina: staminaBar(stamina, staminaStart),
   }
 }
 
+const recordText = (slot, s) => { const [label, v] = record(slot, s); return label === 'SV' ? `SV ${v}` : v }
+
 // tab: 'batting' | 'fielding' | 'pitching'. used: Set of slots taken out; current: { batter, pitcher } slots.
-export function rosterRows({ players, stats, grades, posmap, tab, used = null, current = {}, stamina = null, staminaStart = null }) {
+// oop: that team's 16 flags from data/rbi-ratings.json (fielding values are the out-of-position penalty).
+export function rosterRows({ players, stats, grades, posmap, oop = null, tab, used = null, current = {}, stamina = null, staminaStart = null }) {
   const base = (slot) => ({ slot, name: players[slot].name, used: used?.has(slot) ?? false })
   const fieldPos = (slot) => (slot < 8 ? positionOf(posmap, slot + 1) : stats[slot]?.pos ?? null)
   if (tab === 'batting') {
@@ -61,14 +68,12 @@ export function rosterRows({ players, stats, grades, posmap, tab, used = null, c
   }
   if (tab === 'fielding') {
     return [...Array(12).keys()].map((slot) => {
-      const position = fieldPos(slot)
-      const rated = stats[slot]?.pos ?? null
-      return { ...base(slot), current: false, position, outOfPosition: slot < 8 && rated != null && position != null && rated !== position, grades: gradeCells(grades[slot], FIELD) }
+      return { ...base(slot), current: false, position: fieldPos(slot), outOfPosition: !!oop?.[slot], grades: gradeCells(grades[slot], FIELD) }
     })
   }
   return [12, 13, 14, 15].map((slot) => {
     const s = stats[slot]
     const live = current.pitcher === slot
-    return { ...base(slot), current: live, role: slot < 14 ? 'SP' : 'RP', side: players[slot].throws ?? null, record: record(s), era: fmt.era(s?.era), k: fmt.num(s?.k), whip: fmt.era(s?.whip), grades: gradeCells(grades[slot], [...PITCH, ['Stamina', 'stamina']]), stamina: live ? staminaBar(stamina, staminaStart) : null }
+    return { ...base(slot), current: live, role: slot < 14 ? 'SP' : 'RP', side: players[slot].throws ?? null, record: recordText(slot, s), era: fmt.era(s?.era), k: fmt.num(s?.k), whip: fmt.era(s?.whip), grades: gradeCells(grades[slot], [...PITCH, ['Stamina', 'stamina']]), stamina: live ? staminaBar(stamina, staminaStart) : null }
   })
 }

@@ -157,7 +157,7 @@ describe('no names or other text in the data', () => {
     else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { out.push(`key:${k}`); strings(x, out) }
     return out
   }
-  const KEYS = new Set(['key:teams', 'key:slot', 'key:season', 'key:players', 'key:id', 'key:posmap', 'key:speed', 'key:arm', 'key:err'])
+  const KEYS = new Set(['key:teams', 'key:slot', 'key:season', 'key:players', 'key:id', 'key:posmap', 'key:speed', 'key:arm', 'key:err', 'key:oop'])
   test.each([['roster map', map], ['ratings', rat]])('%s holds only IDs, season keys and known keys', (_, json) => {
     for (const s of strings(json)) expect(KEYS.has(s) || BRID.test(s) || SEASON.test(s)).toBe(true)
   })

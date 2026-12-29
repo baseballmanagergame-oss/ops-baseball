@@ -49,7 +49,11 @@ describe('readGameState', () => {
     expect(ph({ phase: 7 })).toBe('atbat')
     expect(ph({ phase: 8 })).toBe('atbat')
     expect(ph({ phase: 12 })).toBe('atbat')
+    expect(ph({ phase: 9 })).toBe('atbat')
     expect(ph({ phase: 10 })).toBe('play')
+    expect(ph({ phase: 15 })).toBe('play')
+    expect(ph({ phase: 5 })).toBe('other') // spot advances before the batter copy is refreshed
+    expect(ph({ phase: 6 })).toBe('other')
     expect(ph({ phase: 3 })).toBe('other')
     expect(ph({ phase: 7, mode: 14 })).toBe('other')
     expect(ph({ phase: 7, timeout: 1 })).toBe('timeout')
@@ -70,6 +74,20 @@ describe('readGameState', () => {
     expect(s.stamina).toBeNull()
     expect(s.phase).toBe('atbat')
     expect(readGameState(ram()).staminaStart).toBeNull()
+  })
+})
+
+describe('slot bounds', () => {
+  it('gives null for a slot outside 0-15', () => {
+    const m = ram(); m[RAM.batterRecord[0]] = 0x24; m[RAM.pitcherRecord[1]] = 200
+    const s = readGameState(m, { players })
+    expect(s.batter).toEqual({ team: 3, slot: null })
+    expect(s.pitcher).toEqual({ team: 7, slot: null })
+    expect(s.staminaStart).toBeNull()
+  })
+  it('gives null for a team outside 0-9', () => {
+    const m = ram(); m[RAM.teams[1]] = 0x7f
+    expect(readGameState(m, { players }).pitcher).toEqual({ team: null, slot: 14 })
   })
 })
 
