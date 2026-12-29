@@ -1,0 +1,44 @@
+import { describe, test, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { hitterStats, pitcherStats, ipToInnings } from '../scripts/build-rbi-stats.mjs'
+
+describe('row converters', () => {
+  test('hitterStats', () => {
+    expect(hitterStats({ BA: '0.29', OBP: '0.348', SLG: '0.457', HR: '22', RBI: '100', SB: '5', CS: '2', Pos: '1B' }))
+      .toEqual({ avg: 0.29, hr: 22, rbi: 100, ops: 0.805, sb: 5, cs: 2, pos: '1B' })
+  })
+  test('hitterStats: CS missing in the season gives null', () => {
+    expect(hitterStats({ BA: '0.25', OBP: '0.3', SLG: '0.4', HR: '1', RBI: '2', SB: '3', CS: '', Pos: 'C' }).cs).toBeNull()
+  })
+  test('IP thirds', () => {
+    expect(ipToInnings('200.2')).toBeCloseTo(200 + 2 / 3)
+    expect(ipToInnings('7.1')).toBeCloseTo(7 + 1 / 3)
+    expect(ipToInnings('9')).toBe(9)
+  })
+  test('pitcherStats: K from K/9 and IP', () => {
+    expect(pitcherStats({ W: '17', L: '9', SV: '0', ERA: '3.04', WHIP: '1.18', 'K/9': '7.1', IP: '200.2' }, 'SP'))
+      .toEqual({ w: 17, l: 9, sv: 0, era: 3.04, k: 158, whip: 1.18, role: 'SP' })
+  })
+})
+
+describe('data/rbi-stats.json', () => {
+  const data = JSON.parse(readFileSync('data/rbi-stats.json', 'utf8'))
+  test('160 entries, no names', () => {
+    expect(data.players).toHaveLength(160)
+    expect(JSON.stringify(data)).not.toMatch(/"name"/i)
+  })
+  test('hitters and pitchers in sane ranges', () => {
+    data.players.forEach((p, i) => {
+      if (p == null) return
+      if ((i & 15) < 12) {
+        expect(p.avg).toBeGreaterThanOrEqual(0); expect(p.avg).toBeLessThanOrEqual(0.5)
+        expect(p.ops).toBeGreaterThan(0); expect(p.ops).toBeLessThan(1.5)
+        expect(p.hr).toBeGreaterThanOrEqual(0)
+      } else {
+        expect(p.era).toBeGreaterThanOrEqual(0); expect(p.era).toBeLessThanOrEqual(15)
+        expect(p.role).toBe((i & 15) < 14 ? 'SP' : 'RP')
+        expect(p.k).toBeGreaterThanOrEqual(0)
+      }
+    })
+  })
+})
