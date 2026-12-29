@@ -46,3 +46,44 @@ test('passes initial state when given', async () => {
   await createEmulator({ canvas: document.createElement('canvas'), romBytes: new Uint8Array([1]), romName: 'y.nes', state })
   expect(launch.mock.calls[0][0].state).toBe(state)
 })
+
+test('ram() reads live NES RAM through the core memory export, and re-locates after loadState and reset', async () => {
+  const heap = new Uint8Array(0x2000); heap[0x400 + 0x115] = 1
+  const getMem = vi.fn(() => 0x400)
+  fake.getEmscriptenModule = () => ({ HEAPU8: heap, _retro_get_memory_data: getMem, _retro_get_memory_size: () => 0x800 })
+  const emu = await createEmulator({ canvas: document.createElement('canvas'), romBytes: new Uint8Array([1]), romName: 'z.nes' })
+  const ram = await emu.ram()
+  expect(ram.read(0x115)).toBe(1)
+  expect(ram.dump().length).toBe(0x800)
+  await emu.ram()
+  expect(getMem).toHaveBeenCalledTimes(1)
+  await emu.loadState(new Blob(['x']))
+  await emu.ram()
+  expect(getMem).toHaveBeenCalledTimes(2)
+  emu.reset()
+  await emu.ram()
+  expect(getMem).toHaveBeenCalledTimes(3)
+})
+
+test('ram() resolves to null when RAM cannot be found', async () => {
+  fake.getEmscriptenModule = () => ({ HEAPU8: new Uint8Array(16) })
+  const emu = await createEmulator({ canvas: document.createElement('canvas'), romBytes: new Uint8Array([1]), romName: 'z.nes' })
+  expect(await emu.ram()).toBeNull()
+})
+
+test('ram() fallback pauses while searching, but never resumes a game the player paused and retries later', async () => {
+  fake.getEmscriptenModule = () => ({ HEAPU8: new Uint8Array(16) })
+  fake.pause.mockClear(); fake.resume.mockClear(); fake.saveState.mockClear()
+  const running = await createEmulator({ canvas: document.createElement('canvas'), romBytes: new Uint8Array([1]), romName: 'z.nes' })
+  expect(await running.ram()).toBeNull()
+  expect(fake.pause).toHaveBeenCalledTimes(1)
+  expect(fake.resume).toHaveBeenCalledTimes(1)
+
+  fake.pause.mockClear(); fake.resume.mockClear(); fake.saveState.mockClear()
+  const paused = await createEmulator({ canvas: document.createElement('canvas'), romBytes: new Uint8Array([1]), romName: 'z.nes' })
+  paused.pause()
+  expect(await paused.ram()).toBeNull()
+  expect(await paused.ram()).toBeNull()
+  expect(fake.resume).not.toHaveBeenCalled()
+  expect(fake.saveState).toHaveBeenCalledTimes(2)
+})

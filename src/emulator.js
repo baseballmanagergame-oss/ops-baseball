@@ -1,5 +1,6 @@
-// The only module that knows about Nostalgist. Future: memory reads for stats go here.
+// The only module that knows about Nostalgist. Also gives read access to the game's NES RAM (see src/ram-locate.js).
 import { Nostalgist } from 'nostalgist'
+import { locateRam } from './ram-locate.js'
 
 const coreUrl = (file) => new URL(`${import.meta.env?.BASE_URL ?? './'}cores/${file}`, document.baseURI).href
 
@@ -25,17 +26,41 @@ export async function createEmulator({ canvas, romBytes, romName, state }) {
     },
   })
 
+  // NES RAM is located once and again after loadState / reset; resolves to null if it cannot be found.
+  // The fallback search pauses the game briefly; it never resumes a game the player paused, and a failed try
+  // while the player has the game paused is not remembered (the next call tries again).
+  let playerPaused = false
+  let ramFound = null
+  const ram = () => {
+    if (ramFound) return ramFound
+    const pausedAtStart = playerPaused
+    const attempt = locateRam({
+      module: n.getEmscriptenModule?.(),
+      pause: () => n.pause(),
+      resume: () => { if (!playerPaused) n.resume() },
+      saveStateBytes: async () => new Uint8Array(await (await n.saveState()).state.arrayBuffer()),
+      runBriefly: () => new Promise((r) => setTimeout(r, 300)),
+    })
+    ramFound = attempt
+    attempt.then((found) => { if (!found && pausedAtStart && ramFound === attempt) ramFound = null })
+    return attempt
+  }
+
   return {
     down: (button, player = 1) => n.pressDown({ button, player }),
     up: (button, player = 1) => n.pressUp({ button, player }),
-    pause: () => n.pause(),
-    resume: () => n.resume(),
-    reset: () => n.restart(),
+    pause: () => { playerPaused = true; return n.pause() },
+    resume: () => { playerPaused = false; return n.resume() },
+    reset: () => { ramFound = null; return n.restart() },
     async saveState() {
       const { state, thumbnail } = await n.saveState()
       return { state, thumbnail }
     },
-    loadState: (blob) => n.loadState(blob),
+    async loadState(blob) {
+      ramFound = null
+      return n.loadState(blob)
+    },
+    ram,
     screenshot: () => n.screenshot(),
     toggleMute: () => n.sendCommand('MUTE'),
     exit: () => n.exit({ removeCanvas: false }),
