@@ -30,7 +30,7 @@ test('launches fceumm from self-hosted core with a File rom', async () => {
   expect(fake.pressDown).toHaveBeenCalledWith({ button: 'a', player: 2 })
   emu.up('a', 2)
   expect(fake.pressUp).toHaveBeenCalledWith({ button: 'a', player: 2 })
-  emu.reset()
+  await emu.reset()
   expect(fake.restart).toHaveBeenCalled()
   const saved = await emu.saveState()
   expect(await saved.state.text()).toBe('s')
@@ -119,8 +119,9 @@ test('the retry wait grows 3, 6, 12 s ... up to 60 s, and loadState resets it', 
   expect(await waitFor(60000)).toBe(1)
   expect(await waitFor(60000)).toBe(1)
   await emu.loadState(new Blob([new Uint8Array([1])]))
+  now += 500 // settle after the load
   const before = searches()
-  await emu.ram() // searches at once after loadState, then waits 3 s again
+  await emu.ram() // searches once settled (no backoff left), then waits 3 s again
   expect(searches()).toBe(before + 1)
   expect(await waitFor(3000)).toBe(1)
   spy.mockRestore()
@@ -139,5 +140,94 @@ test('pause during runBriefly gives no cached null', async () => {
   now += 3000
   await emu.ram()
   expect(fake.saveState).toHaveBeenCalledTimes(2)
+  spy.mockRestore()
+})
+
+test('a RAM search never runs during a state load (it waits), and a load waits for a running search', async () => {
+  fake.getEmscriptenModule = () => ({ HEAPU8: new Uint8Array(16) })
+  fake.saveState.mockClear(); fake.loadState.mockClear()
+  let now = 0
+  const spy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+  let finishLoad
+  fake.loadState.mockImplementationOnce(() => new Promise((r) => { finishLoad = r }))
+  const emu = await createEmulator({ canvas: document.createElement('canvas'), romBytes: new Uint8Array([1]), romName: 'z.nes' })
+  const loading = emu.loadState(new Blob(['x']))
+  await Promise.resolve(); await Promise.resolve()
+  const search = emu.ram()
+  await new Promise((r) => setTimeout(r, 20))
+  expect(fake.loadState).toHaveBeenCalledTimes(1)
+  expect(fake.saveState).not.toHaveBeenCalled() // the search waits for the load
+  finishLoad()
+  await loading
+  expect(await search).toBeNull() // asked for mid-load: not searched (see the settle test)
+  now += 500
+  await emu.ram()
+  expect(fake.saveState).toHaveBeenCalledTimes(1)
+
+  // a load asked for during a search starts only when the search is done
+  now += 60000
+  let finishSave
+  fake.saveState.mockImplementationOnce(() => new Promise((r) => { finishSave = r }))
+  const s2 = emu.ram()
+  await new Promise((r) => setTimeout(r, 20))
+  const l2 = emu.loadState(new Blob(['y']))
+  await new Promise((r) => setTimeout(r, 20))
+  expect(fake.loadState).toHaveBeenCalledTimes(1)
+  finishSave({ state: new Blob(['s']) })
+  await s2; await l2
+  expect(fake.loadState).toHaveBeenCalledTimes(2)
+  spy.mockRestore()
+})
+
+test('after a load or reset, no RAM search until the game has run 500 ms (the core hangs otherwise)', async () => {
+  fake.getEmscriptenModule = () => ({ HEAPU8: new Uint8Array(16) })
+  fake.saveState.mockClear()
+  let now = 0
+  const spy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const emu = await createEmulator({ canvas: document.createElement('canvas'), romBytes: new Uint8Array([1]), romName: 'z.nes' })
+  await emu.loadState(new Blob(['x']))
+  expect(await emu.ram()).toBeNull()
+  now += 499
+  expect(await emu.ram()).toBeNull()
+  expect(fake.saveState).not.toHaveBeenCalled()
+  now += 1
+  await emu.ram()
+  expect(fake.saveState).toHaveBeenCalledTimes(1)
+
+  // loaded while the player had it paused: the 500 ms count only starts at resume
+  emu.pause()
+  await emu.loadState(new Blob(['y']))
+  now += 5000
+  expect(await emu.ram()).toBeNull()
+  emu.resume()
+  now += 499
+  expect(await emu.ram()).toBeNull()
+  now += 1
+  await emu.ram()
+  expect(fake.saveState).toHaveBeenCalledTimes(2)
+
+  await emu.reset()
+  expect(await emu.ram()).toBeNull()
+  now += 500
+  await emu.ram()
+  expect(fake.saveState).toHaveBeenCalledTimes(3)
+  spy.mockRestore()
+})
+
+test('a button press brings the retry wait back to 3 s (the screen is about to change)', async () => {
+  fake.getEmscriptenModule = () => ({ HEAPU8: new Uint8Array(16) })
+  fake.saveState.mockClear()
+  let now = 0
+  const spy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const emu = await createEmulator({ canvas: document.createElement('canvas'), romBytes: new Uint8Array([1]), romName: 'z.nes' })
+  await emu.ram(); now += 3000; await emu.ram(); now += 6000; await emu.ram() // waits now 12 s
+  expect(fake.saveState).toHaveBeenCalledTimes(3)
+  emu.down('start')
+  now += 2999
+  await emu.ram()
+  expect(fake.saveState).toHaveBeenCalledTimes(3) // never sooner than 3 s after the last try
+  now += 1
+  await emu.ram()
+  expect(fake.saveState).toHaveBeenCalledTimes(4)
   spy.mockRestore()
 })
