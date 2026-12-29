@@ -94,3 +94,46 @@ body:not(.has-touch) #ball-touch { display: none; }
 #ball-start { touch-action: auto; }
 .tune { display: grid; gap: .35rem; max-height: 50vh; overflow: auto; padding: .25rem; }
 .tune-row { display: grid; grid-template-columns: 1fr 8rem 3.5rem; gap: .5rem; align-items: center; font-size: .8rem; }
+
+/* Ratings cards (src/ratings/cards.js). Drawn in the empty space beside the game picture, never over it.
+   --pic-w: width of the game picture (RetroArch keeps 256:224 and centres it). --bar-w: each black side bar. */
+#play { --pic-w: min(100vw, calc(var(--game-h) * 256 / 224)); --bar-w: calc((100vw - var(--pic-w)) / 2); }
+.ratings-cards { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .4s; z-index: 2; }
+.ratings-cards.show { opacity: 1; }
+.rc-card { position: absolute; overflow: hidden; background: rgb(18 22 30 / .92); border: 1px solid rgb(255 255 255 / .35); border-radius: 10px; padding: 6px 9px; color: #fff; font-size: 12px; line-height: 1.3; }
+.rc-title { font-size: 10px; letter-spacing: .06em; color: #a9b4c8; }
+.rc-name { font-size: 15px; font-weight: 800; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-sub, .rc-line { color: #d6dbe4; }
+.rc-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-line { font-size: 11px; margin-bottom: 3px; }
+.rc-row { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+.rc-label { flex: 1; }
+.rc-raw { color: #a9b4c8; font-variant-numeric: tabular-nums; font-size: 11px; }
+.rc-chip { width: 20px; height: 20px; border-radius: 4px; display: grid; place-items: center; font-weight: 800; color: #111; background: #6b7280; }
+.rc-chip[data-grade=A] { background: #3fb950; }
+.rc-chip[data-grade=B] { background: #9ccc65; }
+.rc-chip[data-grade=C] { background: #e3c341; }
+.rc-chip[data-grade=D] { background: #f0883e; }
+.rc-chip[data-grade=F] { background: #e5534b; }
+.rc-chip[data-grade=none] { background: #4b5563; color: #d1d5db; }
+.rc-stamina { display: block; margin-top: 5px; font-size: 10px; letter-spacing: .06em; color: #a9b4c8; }
+.rc-bar { height: 7px; border-radius: 4px; background: rgb(255 255 255 / .15); overflow: hidden; margin-top: 2px; }
+.rc-bar-fill { height: 100%; background: #3fb950; transition: width .3s; }
+.rc-bar-fill[data-level=mid] { background: #e3c341; }
+.rc-bar-fill[data-level=low] { background: #e5534b; }
+.rc-roster { pointer-events: auto; margin-top: 6px; width: 100%; font-size: 12px; padding: .35em .5em; border-radius: 8px; }
+
+/* Landscape / desktop: one card in each side bar, below the top buttons (☰, Select/Start) and above the
+   stick and A/B (which sit in the bottom ~150px). Hidden when the bars are too narrow to hold a card. */
+.rc-card { top: 52px; width: calc(var(--bar-w) - 24px); max-height: calc(100% - 52px - 150px); }
+.rc-batter { left: 12px; }
+.rc-pitcher { right: 12px; }
+@media (orientation: landscape) and (max-aspect-ratio: 3/2) { .ratings-cards { display: none; } }
+
+/* Portrait phone: both cards side by side under the game, between Select/Start and the stick / A-B. */
+@media (orientation: portrait) {
+  body.has-touch .rc-card { top: calc(var(--game-h) + 50px); width: calc(50% - 12px); max-height: calc(100% - var(--game-h) - 50px - 175px); }
+  body.has-touch .rc-batter { left: 8px; }
+  body.has-touch .rc-pitcher { right: 8px; }
+  body:not(.has-touch) .ratings-cards { display: none; }
+}
