@@ -23,8 +23,10 @@ describe('row converters', () => {
 
 describe('data/rbi-stats.json', () => {
   const data = JSON.parse(readFileSync('data/rbi-stats.json', 'utf8'))
-  test('160 entries, no names', () => {
+  test('160 entries, no names; team season keys in R.B.I. slot order', () => {
     expect(data.players).toHaveLength(160)
+    const map = JSON.parse(readFileSync('data/rbi-roster-map.json', 'utf8'))
+    expect(data.teams).toEqual([...map.teams].sort((a, b) => a.slot - b.slot).map((t) => t.season))
     expect(JSON.stringify(data)).not.toMatch(/"name"/i)
   })
   test('hitters and pitchers in sane ranges', () => {

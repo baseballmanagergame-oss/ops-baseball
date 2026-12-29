@@ -2,7 +2,8 @@
 // data/rbi-roster-map.json. Runs locally only (CI can't see BaseballSim):
 //   npm run stats            (node scripts/build-rbi-stats.mjs [teamsDir])
 //
-// Output: { players: [160] }, index team slot x 16 + roster slot. Each entry is null (no match) or
+// Output: { teams: [10], players: [160] }. teams: each R.B.I. team slot's season key ("1986_CAL"), for the roster
+// screen's title. players: index team slot x 16 + roster slot. Each entry is null (no match) or
 //   hitters (slots 0-11):  { avg, hr, rbi, ops, sb, cs, pos }   cs null when the season did not record it;
 //                          pos = BaseballSim's position for him (for the out-of-position mark)
 //   pitchers (slots 12-15): { w, l, sv, era, k, whip, role }    role SP (slots 12-13) or RP (14-15);
@@ -61,7 +62,7 @@ export function buildStats(map, load) {
       }
     })
   }
-  return { players }
+  return { teams: map.teams.map((t) => t.season), players }
 }
 
 function main() {
@@ -74,10 +75,10 @@ function main() {
     if (!cache.has(key)) cache.set(key, parseCsv(readFileSync(join(teamsDir, season, file), 'utf8')))
     return cache.get(key)
   }
-  const { players } = buildStats(map, load)
+  const { teams, players } = buildStats(map, load)
   const missing = players.map((p, i) => (p ? null : `${i >> 4}:${i & 15}`)).filter(Boolean)
   console.log(`matched ${160 - missing.length} of 160${missing.length ? `; unmatched ${missing.join(', ')}` : ''}`)
-  writeFileSync('data/rbi-stats.json', `{ "players": [\n${players.map((p) => '  ' + JSON.stringify(p)).join(',\n')}\n] }\n`)
+  writeFileSync('data/rbi-stats.json', `{ "teams": ${JSON.stringify(teams)},\n "players": [\n${players.map((p) => '  ' + JSON.stringify(p)).join(',\n')}\n] }\n`)
   console.log('wrote data/rbi-stats.json')
 }
 

@@ -1,13 +1,16 @@
 import { openStore } from './rom-store.js'
 import { parseHeader, identifyRom, KNOWN_ROMS } from './rom-id.js'
 import { applyPatches } from './rom-patcher.js'
-import { MENU_FIXES, buildPatches } from './patches/index.js'
+import { MENU_FIXES, buildPatches, PATCHABLE_CRC } from './patches/index.js'
 import { createEmulator } from './emulator.js'
 import { DEFAULT_KEYMAP, BUTTONS, remap, attachKeyboard } from './input.js'
 import { mountTouchControls } from './touch-controls.js'
 
 const $ = (sel) => document.querySelector(sel)
 const SLOTS = [0, 1, 2, 3]
+// Settings that are off until switched on; every other on/off setting defaults to on.
+const SETTING_DEFAULTS = { forceTouch: false, 'ratings-raw': false }
+const settingDefault = (key) => SETTING_DEFAULTS[key] ?? true
 
 // In-memory fallback so the app still plays when IndexedDB is unavailable.
 function memoryStore() {
@@ -40,7 +43,7 @@ export async function startApp() {
   const state = {
     emu: null, crc: null, romName: null, muted: false,
     keymap: await store.getSetting('keymap', DEFAULT_KEYMAP),
-    detachKeys: null, touch: null,
+    detachKeys: null, touch: null, ratings: null,
   }
 
   // ---------- Home ----------
@@ -119,6 +122,7 @@ export async function startApp() {
       await store.touchRom(rom.crc)
       if (!(await store.getSetting('sound', true))) { state.emu.toggleMute(); state.muted = true }
       await attachInputs()
+      await startRatingsFor(rom)
       if (!(await store.getSetting('seenGuide', false))) showGuide()
     } catch (err) {
       console.error(err)
@@ -147,7 +151,20 @@ export async function startApp() {
     state.touch?.destroy(); state.touch = null
   }
 
+  // Player cards and roster (recognised R.B.I. ROM only). Reads players from the unpatched ROM bytes.
+  async function startRatingsFor(rom) {
+    state.ratings?.stop(); state.ratings = null
+    if (rom.crc !== PATCHABLE_CRC) return
+    const { startRatings } = await import('./ratings/index.js')
+    if (!state.emu) return
+    state.ratings = startRatings({ emu: state.emu, romBytes: rom.bytes, crc: rom.crc, settings: await ratingsSettings() })
+  }
+  async function ratingsSettings() {
+    return { cards: await store.getSetting('ratings-cards', settingDefault('ratings-cards')), raw: await store.getSetting('ratings-raw', settingDefault('ratings-raw')) }
+  }
+
   async function stopGame() {
+    state.ratings?.stop(); state.ratings = null
     detachInputs()
     state.emu?.exit()
     state.emu = null
@@ -210,9 +227,10 @@ export async function startApp() {
         fixBox.append(label)
       }
     }
+    $('#ratings-row').hidden = state.crc !== PATCHABLE_CRC
     for (const input of menu.querySelectorAll('[data-setting]')) {
       const key = input.dataset.setting
-      input.checked = await store.getSetting(key, key === 'forceTouch' ? false : true)
+      input.checked = await store.getSetting(key, settingDefault(key))
     }
     renderKeymap()
   }
@@ -232,6 +250,7 @@ export async function startApp() {
       await store.setSetting(key, e.target.checked)
       if (key === 'sound' && state.muted === e.target.checked) { state.emu.toggleMute(); state.muted = !e.target.checked }
       if (key === 'vibrate' || key === 'forceTouch') await attachInputs()
+      if (key.startsWith('ratings-')) state.ratings?.setSettings(await ratingsSettings())
     }
     if (e.target.id === 'import-file' && e.target.files[0]) {
       try { await store.importSaves(JSON.parse(await e.target.files[0].text())); renderMenu() }

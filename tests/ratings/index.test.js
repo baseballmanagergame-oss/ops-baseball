@@ -1,0 +1,126 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { makeTestRom } from '../fixtures/make-test-rom.js'
+import { PLAYER_TABLE, RECORD_SIZE, RAM, PLAYING_MODE } from '../../src/ratings/rbi-layout.js'
+import { PATCHABLE_CRC } from '../../src/patches/index.js'
+import { startRatings } from '../../src/ratings/index.js'
+
+// Synthetic ROM: team 3 slot 2 is a hitter whose name starts "AB"; team 7 slot 12 a pitcher "CD".
+function rom() {
+  const r = makeTestRom({ prgBanks: 4, chrBanks: 4, mapper: 4, fill: 0 })
+  const at = (t, s) => PLAYER_TABLE + (t * 16 + s) * RECORD_SIZE
+  r.set([0x0a, 0x0b, 0x24, 0x24, 0x24, 0x24], at(3, 2) + 1)
+  r.set([0x0c, 0x0d, 0x24, 0x24, 0x24, 0x24], at(7, 12) + 1)
+  r[at(7, 12) + 13] = 40
+  return r
+}
+// Team 3 (side 0) bats, batter slot 2 in spot 3; team 7 (side 1) pitches with slot 12.
+function mem({ phase = 7, spot = 3, timeout = 0 } = {}) {
+  const m = new Uint8Array(0x800)
+  m[RAM.mode] = PLAYING_MODE; m[RAM.phase] = phase; m[RAM.battingSide] = 0
+  m[RAM.teams[0]] = 3; m[RAM.teams[1]] = 7
+  m[RAM.battingSpot[0]] = spot
+  m[RAM.batterRecord[0]] = 2; m[RAM.pitcherRecord[1]] = 12
+  m[RAM.stamina[1]] = 20
+  m[RAM.timeout] = timeout
+  m[RAM.controller[0]] = 0; m[RAM.controller[1]] = 0x80
+  return m
+}
+function fakeEmu(script) {
+  let i = 0
+  return {
+    ram: vi.fn(async () => { const m = script[Math.min(i++, script.length - 1)]; return m && { dump: () => m } }),
+    pause: vi.fn(), resume: vi.fn(),
+  }
+}
+const cards = () => document.querySelector('#ratings-cards')
+const tick = async (ms = 100) => { await vi.advanceTimersByTimeAsync(ms) }
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  document.body.innerHTML = '<div id="ratings-cards"></div><dialog id="roster"></dialog>'
+})
+afterEach(() => vi.useRealTimers())
+
+describe('startRatings', () => {
+  it('does nothing for an unknown ROM', async () => {
+    const emu = fakeEmu([mem()])
+    const r = startRatings({ emu, romBytes: rom(), crc: 'DEADBEEF', settings: { cards: true, raw: false } })
+    await tick(500)
+    expect(emu.ram).not.toHaveBeenCalled()
+    expect(cards().classList.contains('show')).toBe(false)
+    r.stop()
+  })
+  it('a new batter in RAM shows the cards', async () => {
+    const emu = fakeEmu([mem({ phase: 3 }), mem({ phase: 7 })])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false } })
+    await tick()
+    expect(cards().classList.contains('show')).toBe(false)
+    await tick()
+    expect(cards().classList.contains('show')).toBe(true)
+    expect(cards().querySelector('.rc-batter .rc-name').textContent).toBe('AB')
+    expect(cards().querySelector('.rc-pitcher .rc-name').textContent).toBe('CD')
+    expect(cards().querySelector('.rc-bar-fill').style.width).toBe('50%')
+    r.stop()
+  })
+  it('polls every 100 ms and stops cleanly', async () => {
+    const emu = fakeEmu([mem()])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false } })
+    await tick(1000)
+    expect(emu.ram.mock.calls.length).toBeGreaterThanOrEqual(9)
+    expect(emu.ram.mock.calls.length).toBeLessThanOrEqual(11)
+    r.stop()
+    const n = emu.ram.mock.calls.length
+    await tick(1000)
+    expect(emu.ram).toHaveBeenCalledTimes(n)
+    expect(cards().children).toHaveLength(0)
+  })
+  it('ratings-cards off keeps the cards hidden; turning it on applies at once', async () => {
+    const emu = fakeEmu([mem()])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: false, raw: false } })
+    await tick(300)
+    expect(cards().classList.contains('show')).toBe(false)
+    r.setSettings({ cards: true, raw: true })
+    await tick()
+    expect(cards().classList.contains('show')).toBe(true)
+    expect(cards().querySelector('.rc-raw')).not.toBeNull()
+    r.stop()
+  })
+  it('no RAM: no cards, no errors', async () => {
+    const emu = fakeEmu([null])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false } })
+    await tick(300)
+    expect(cards().classList.contains('show')).toBe(false)
+    r.stop()
+  })
+  it('a failing RAM read hides the cards without throwing', async () => {
+    const emu = { ram: vi.fn(async () => { throw new Error('x') }), pause: vi.fn(), resume: vi.fn() }
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false } })
+    await tick(300)
+    expect(cards().classList.contains('show')).toBe(false)
+    r.stop()
+  })
+  it('Full roster pauses, opens the roster; closing resumes', async () => {
+    const emu = fakeEmu([mem({ timeout: 1 })])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false } })
+    await tick()
+    cards().querySelector('[data-action=roster]').click()
+    expect(emu.pause).toHaveBeenCalled()
+    const dlg = document.querySelector('#roster')
+    expect(dlg.open).toBe(true)
+    // human team 0 is batting: opens on Batting, the current batter highlighted
+    expect(dlg.querySelector('[data-tab][aria-selected=true]').dataset.tab).toBe('batting')
+    expect(dlg.querySelectorAll('tbody tr')[2].classList.contains('current')).toBe(true)
+    dlg.querySelector('[data-action=close]').click()
+    expect(emu.resume).toHaveBeenCalledTimes(1)
+    r.stop()
+  })
+  it('stopping with the roster open closes it without resuming', async () => {
+    const emu = fakeEmu([mem({ timeout: 1 })])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false } })
+    await tick()
+    cards().querySelector('[data-action=roster]').click()
+    r.stop()
+    expect(document.querySelector('#roster').open).toBe(false)
+    expect(emu.resume).not.toHaveBeenCalled()
+  })
+})
