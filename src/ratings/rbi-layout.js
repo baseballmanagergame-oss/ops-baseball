@@ -50,3 +50,35 @@ export function decodeLetter(b) {
   if (b >= 0x28 && b < 0x42) return String.fromCharCode(97 + b - 0x28)
   return '?'
 }
+
+// Live game state in NES RAM (docs/rbi-ratings-notes.md, "Live game state in RAM"). Team A = team `$0116`
+// (bats first), team B = `$0117`. Pairs are [team A, team B]. null = not found.
+export const RAM = {
+  mode: 0x21, // 16 while a game is being played; other values on menu screens
+  phase: 0x22, // play phase; see PHASE
+  battingSide: 0x115, // 0 = team A bats, 0x10 = team B bats
+  teams: [0x116, 0x117], // team numbers 0-9 in team-select order
+  battingSpot: [0x120, 0x121], // current batting-order spot 1-9 of each team
+  lineup: [0x640, 0x650], // 16 bytes per team by roster slot: spot 1-9, 0 = bench, 0xFF = taken out
+  pitcherRecord: [0x600, 0x610], // live copy of each team's current pitcher record (byte 0 = roster slot)
+  batterRecord: [0x620, 0x630], // live copy of each team's current batter record (byte 0 = roster slot)
+  stamina: [0x60d, 0x61d], // live stamina of each team's pitcher
+  staminaStart: null, // not stored: ROM stamina byte, plus cpuLevel x 8 for team B in a 1P game
+  strikes: 0x11c,
+  balls: 0x11d,
+  outs: 0x11e,
+  pitchSpeed: 0x135, // 16-bit; changes once per pitch
+  pitchType: 0x112, // last pitch: 0 slow, 1 normal, 2 fast
+  pitchCount: null, // not kept by the game; use phase PITCH for the first pitch
+  newBatter: null, // no single flag: (battingSide, battingSpot, batter slot) changes
+  timeout: 0x198, // 1 while the TIME screen (and its substitution menus) is up
+  ballState: 0x451, // 3-13 = batted ball in play
+  gameMode: 0x90, // 0 = 1P, 1 = 2P, 2 = WATCH
+  controller: [0xc5, 0xc6], // 0 = human, non-zero = computer
+  cpuLevel: 0xe2, // team B's pitchers get cpuLevel x 8 extra stamina in a 1P game
+  used: [0x640, 0x650], // same as lineup: 0xFF = used and taken out
+}
+export const PLAYING_MODE = 16
+export const PHASE = { betweenInnings: [1, 2, 3, 4], waitingForPitch: 7, pitch: 8, afterPitch: 10, playOver: 15 }
+export const TAKEN_OUT = 0xff
+export const PITCHER_SPOT = 9

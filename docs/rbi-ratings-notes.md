@@ -103,3 +103,61 @@ Pitchers have **no batting values of their own**. When a batter's record is copi
 hitters' low end. So the cards should show dashes for a pitcher's batting grades.
 
 Also seen: a pinch hitter gets +0x40 power for that at-bat when he comes in (bank 5 `$AEBC`).
+
+## Live game state in RAM (Task 3)
+
+**Method.** Full 2 KB RAM snapshots every 2-3 frames in WATCH games (about 13,000 frames over 3 recordings:
+23 at-bats, 2 half-inning changes, 28 pitches) and a 1P game (Ca vs Bo: 2 timeouts with menus, 1 pinch
+hitter, 2 pitching changes by the human side, about 40 pitches). Candidates were narrowed with
+`changedAddrs` style comparisons around known moments (pitch, new batter, side change, Start pressed), then
+the code that reads or writes them was looked up. "Team A" = team `$0116` (bats first), "team B" = `$0117`.
+
+| Address | What it holds | Evidence |
+|---|---|---|
+| `$0021` | Main mode: 16 during a game; other values (12, 14 seen) on the title, team and pitcher select screens | Constant 16 from the first pitch on, in all recordings |
+| `$0022` | **Play phase** during a game. 3 = between half-innings / before the game (scoreboard screens), 4 = half-inning starts, 5/6 = next batter or next pitch being set up, **7 = batter in the box, waiting for the pitch**, **8 = pitch on its way**, 9 = pitch arrives (1 frame), **10 = after the pitch: ball in play and its result**, 11-14 = called ball/strike/foul shown, 15 = play over (1 frame), 1 = side retired (1 frame) | Sequences repeat on every pitch (7 -> 8 -> 9/11 -> 10 or 12-14 -> 15 or back to 6/7); 3 for about 3.4 s at each half-inning change |
+| `$0115` | Batting side: 0 = team A bats, `$10` = team B bats (known) | Flips at each half-inning change |
+| `$0120` / `$0121` | **Current batting spot (1-9)** of team A / team B | Advances when the next batter comes up (phase 5/6); the team that just finished advances at the side change, so its leadoff is ready |
+| `$0640-$064F` / `$0650-$065F` | Lineup by roster slot (known): spot 1-9, 0 = bench, **`$FF` = taken out**. Current pitcher = the slot holding 9 | Pinch hit: old batter -> `$FF`, bench slot 8 -> his spot. Two pitching changes: old pitcher -> `$FF`, reliever -> 9 |
+| `$0600-$060F` / `$0610-$061F` | **Current pitcher's record** of team A / team B (live copy; byte 0 = his roster slot) | Reloaded at each pitching change (bank 5 `$B319` copies the slot holding spot 9) |
+| `$060D` / `$061D` | **Live stamina** of team A's / team B's pitcher | -1 per normal pitch, -2 per slow or fast; the fatigue code works on these |
+| `$0620-$062F` / `$0630-$063F` | **Current batter's record** of team A / team B (byte 0 = his roster slot; pitchers get the fixed batting values; pinch hitters +0x40 power) | Changes at each new batter and on a pinch hit |
+| `$011C` / `$011D` / `$011E` | Strikes / balls / outs | Count matches the pitch results; reset at each new batter |
+| `$0135` / `$0136` | Speed of the last pitch (16-bit) | Changes exactly once per pitch (28 of 28), about 1 s after the wind-up starts |
+| `$0112` | Type of the last pitch: 0 slow, 1 normal, 2 fast | Set at the wind-up |
+| `$0198` | **Timeout ("TIME") is up**: 1 from Start until play resumes, including while the pinch-hitter or relief menu is open | 0 -> 1 -> 0 twice with Start; stayed 1 with the menu open; cleared when a substitute was chosen; never 1 in 8,000 frames of normal play |
+| `$0451` | Ball state (known): 3-13 = batted ball in play / being fielded | |
+| `$0090` | Game mode chosen on the title screen: 0 = 1P, 1 = 2P, 2 = WATCH | Read while moving the title cursor; bank 5 `$A000` sets `$C5`/`$C6` from it |
+| `$00C5` / `$00C6` | Controller type of team A / team B: 0 = human pad, non-zero = computer | 1P: 0 / `$80`; WATCH: 1 / 1; 2P: 0 / 0 (set from a small table per mode) |
+| `$00E2` | Computer strength level, 1 in the first 1P game (raised later in a 1P run) | When a pitcher of team B is loaded in a 1P game, he gets `$E2` x 8 extra stamina; team B's batters also get a smaller mis-hit step |
+
+**Derived values (what the app needs).**
+
+- **Batting team** = team A if `$0115` = 0, else team B. Fielding team = the other.
+- **Batter**: slot = byte 0 of `$0620 + $0115`; also the lineup spot in `$0120 + ($0115 >> 4)`.
+- **Pitcher of each team**: slot = byte 0 of `$0600` (team A) / `$0610` (team B), or the slot holding 9 in its lineup.
+- **New batter**: the triple (side, batting spot, batter slot) changes. The spot alone is not enough: a pinch hitter
+  keeps the spot, and the first batter of a half-inning has the spot set at the previous side change.
+  Show the card when that triple changes and phase `$0022` = 7.
+- **First pitch thrown**: phase 8 seen since the new batter (or `$0135/$0136` changed, or balls + strikes > 0).
+- **Ball in play**: phase 10 with ball state `$0451` in 3-13. **Between innings**: phase 1-4. **Menus**: `$0021` is
+  not 16. **Timeout**: `$0198` = 1.
+- **Stamina**: live = `$060D` / `$061D`; full = the ROM's stamina byte for that pitcher, **plus `$E2` x 8 for team B
+  in a 1P game** (`$0090` = 0). Measured at the first pitch: team A's starter 50 (ROM 50), team B's 52 (ROM 44 + 8).
+  When it reaches 0 the pitcher keeps losing speed and curve with every pitch (see Task 2), so the bar can show
+  "empty" from then on.
+- **Used players**: lineup byte `$FF` = taken out (pinch-hit for, or relieved). Bench players never used = 0.
+- **Human side**: team A is human when `$C5` = 0, team B when `$C6` = 0. The human is batting when the batting
+  team's type byte is 0 (`$C5` if `$0115` = 0, else `$C6`), in the field otherwise. In 1P the human is always
+  team A (the first team picked); in 2P both; in WATCH neither.
+- The game's own boxes: team A's player (batter or pitcher) is shown on the left, team B's on the right.
+
+**Not found / not checked.**
+
+- No pitch counter: nothing counts pitches per at-bat or per pitcher (stamina is the only per-pitcher tally).
+  Not needed: phase 8 gives the first pitch.
+- No computer pitching change was seen in our recordings, so the computer's relief moves were not watched (the
+  lineup and `$0600`/`$0610` reload are the same code path, bank 5 `$B319`, so they should behave the same).
+- `$0022` values 0 and 2 appear only before the first pitch of the game; not decoded further.
+- An earlier messy 1P test (wrong inputs during the first at-bat) showed a team-A pitcher at stamina 0x48 before
+  his first pitch; it was not repeated in the clean game and is not explained.
