@@ -4,13 +4,13 @@
     {
       "id": 0,
       "subject": "Task 0: Branch",
-      "status": "pending",
+      "status": "completed",
       "description": "See plan section Task 0: Branch\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"npx vitest run\", \"acceptanceCriteria\": [\"branch rbi-ratings exists\", \"tests pass\"], \"requiresUserVerification\": false}\n```"
     },
     {
       "id": 1,
       "subject": "Task 1: Live RAM access in the app",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         0
       ],
@@ -19,7 +19,7 @@
     {
       "id": 2,
       "subject": "Task 2: Research the player records in the ROM",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         1
       ],
@@ -28,7 +28,7 @@
     {
       "id": 3,
       "subject": "Task 3: Research the live game state in RAM (with owner gate)",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         2
       ],
@@ -37,7 +37,7 @@
     {
       "id": 4,
       "subject": "Task 4: Read players from ROM and decode game state",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         3
       ],
@@ -46,7 +46,7 @@
     {
       "id": 5,
       "subject": "Task 5: Real stats data",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         4
       ],
@@ -55,7 +55,7 @@
     {
       "id": 6,
       "subject": "Task 6: Grades and view models",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         5
       ],
@@ -64,7 +64,7 @@
     {
       "id": 7,
       "subject": "Task 7: When the cards show (controller)",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         6
       ],
@@ -73,7 +73,7 @@
     {
       "id": 8,
       "subject": "Task 8: Cards on screen",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         7
       ],
@@ -82,7 +82,7 @@
     {
       "id": 9,
       "subject": "Task 9: Roster screen",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         8
       ],
@@ -91,7 +91,7 @@
     {
       "id": 10,
       "subject": "Task 10: Wire into the app and menu",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         9
       ],
@@ -100,7 +100,7 @@
     {
       "id": 11,
       "subject": "Task 11: PC check in the emulator",
-      "status": "pending",
+      "status": "completed",
       "blockedBy": [
         10
       ],
@@ -116,5 +116,5 @@
       "description": "See plan section Task 12: Publish and owner sign-off\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"npx vitest run && npm run build\", \"acceptanceCriteria\": [\"final review clean\", \"published and live\", \"owner signs off on phone\"], \"requiresUserVerification\": true, \"userVerificationPrompt\": \"Ratings are live (close and reopen the app, maybe twice). In a few at-bats on your phone, in landscape and portrait: do the batter and pitcher cards show and fade at the right moments, come back on timeout, and are they easy to read? Does the Full roster screen work?\"}\n```"
     }
   ],
-  "lastUpdated": "2026-12-29T17:10:27.085Z"
+  "lastUpdated": "2026-12-29T19:38:37.671Z"
 }
