@@ -1,0 +1,57 @@
+import { describe, it, expect } from 'vitest'
+import { gradeByRank, computeGrades } from '../../src/ratings/grades.js'
+
+describe('gradeByRank', () => {
+  it('grades by rank with ties and nulls', () => {
+    const v = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, null]
+    expect(gradeByRank(v).map((g) => g?.grade ?? null)).toEqual(['F', 'D', 'D', 'D', 'C', 'C', 'B', 'B', 'B', 'A', null])
+    expect(gradeByRank([5, 5, 5]).map((g) => g.grade)).toEqual(['C', 'C', 'C'])
+    expect(gradeByRank([3, 7]).map((g) => [g.grade, g.raw])).toEqual([['F', 3], ['A', 7]])
+  })
+  it('a single value is C', () => {
+    expect(gradeByRank([4])[0].grade).toBe('C')
+  })
+  it('lower is better when asked, raw keeps the real value', () => {
+    expect(gradeByRank([3, 7], { lowerIsBetter: true }).map((g) => [g.grade, g.raw])).toEqual([['A', 3], ['F', 7]])
+  })
+})
+
+// Synthetic players: team t, slot s. Hitters get rising values with s; pitchers too.
+function synth() {
+  const players = []
+  for (let t = 0; t < 10; t++) for (let s = 0; s < 16; s++) {
+    const pitcher = s >= 12
+    players.push({
+      team: t, slot: s, role: s < 8 ? 'hitter' : pitcher ? 'pitcher' : 'bench',
+      contact: pitcher ? null : s + t, power: pitcher ? null : 700 + s * 10 + t, speed: pitcher ? null : 120 + s,
+      speeds: pitcher ? [130, 160, 170 + s + t] : null, curve: pitcher ? { right: s - 10, left: t % 4 } : null,
+      sinker: pitcher ? t : null, stamina: pitcher ? (s < 14 ? 40 + t : 12 + t) : null,
+    })
+  }
+  return players
+}
+const ratings = { speed: Array.from({ length: 160 }, (_, i) => (i & 15) - 6), arm: Array.from({ length: 160 }, (_, i) => i % 7 - 3), err: Array.from({ length: 160 }, (_, i) => ((i & 15) >= 12 ? 0 : 3 + (i % 9))) }
+
+describe('computeGrades', () => {
+  const g = computeGrades(synth(), ratings)
+  it('gives hitters batting and fielding grades, pitchers dashes for those', () => {
+    expect(g[0].contact.grade).toBe('A') // team 0 slot 0: lowest contact penalty
+    expect(g[9 * 16 + 11].contact.grade).toBe('F')
+    expect(g[0].power.raw).toBe(700)
+    expect(g[12].contact).toBeNull()
+    expect(g[12].range).toBeNull()
+    expect(g[0].velocity).toBeNull()
+  })
+  it('curve grade is on the sum, raw shows right/left', () => {
+    expect(g[9 * 16 + 15].curve.raw).toBe('5/1')
+    expect(g[9 * 16 + 15].velocity.raw).toBe(194)
+    expect(g[12].stamina.raw).toBe(40)
+    expect(g[12].sinker.raw).toBe(0)
+  })
+  it('error: lower drop chance is better', () => {
+    const errs = g.filter((x, i) => (i & 15) < 12).map((x) => x.error)
+    const best = errs.reduce((a, b) => (b.raw < a.raw ? b : a))
+    expect(best.grade).toBe('A')
+    expect(best.raw).toBe(3)
+  })
+})
