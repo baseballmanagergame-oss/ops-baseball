@@ -162,3 +162,62 @@ the code that reads or writes them was looked up. "Team A" = team `$0116` (bats 
 - `$0022` values 0 and 2 appear only before the first pitch of the game; not decoded further.
 - An earlier messy 1P test (wrong inputs during the first at-bat) showed a team-A pitcher at stamina 0x48 before
   his first pitch; it was not repeated in the clean game and is not explained.
+
+## PC check (Task 11)
+
+Run on the PC in the app itself (`npx vite`, Chrome, the owner's ROM loaded into the app's local storage), 1P game,
+team slot 0 (human) against team slot 1 (computer). Screenshots stay in `.superpowers/` (not committed). Players
+are named below only by team and roster slot.
+
+**Timing over 9 new batters** (6 for the computer pitching, 3 for the human pitching; polled every 40 ms):
+
+- The card appears within one poll (about 50 ms) of phase 7 for every new batter, with the right batter. The
+  batting spot and the batter record change in the same frame, so there was no flash of the previous batter.
+- It fades at the first pitch (phase 8) within one poll, or after 5 s if no pitch comes. When the computer
+  pitches, that leaves the card up for about 1.5 s; when the human pitches quickly, for as little as 0.2 s. This
+  is by design (spec: hide at the first pitch).
+- A mid-at-bat phase 6 (seen after some called pitches) does not bring the card back: same batter.
+- Hidden during play and between half-innings (phase 3, side change).
+- Time-out (`$0198` = 1): both cards come back, with the **Roster** button. When the time-out ends, the cards
+  go away again (same batter, so they stay dismissed).
+- Loading a save that has the same batter up as the moment before does not show the card again (the controller
+  only reacts to a change of batter). Small; left as is.
+
+**Roster screen.** It opened on **Pitching** with the human fielding and on **Batting** with the human batting,
+both times on the human's team, with the current pitcher or batter highlighted and the live stamina bar on the
+pitcher in the game. The team switch shows the other team. Fielding marks the out-of-position slot (team 0 slot 3)
+with `*`. While open the game is paused (RAM frozen); Escape closes it and the game runs again, and the pause menu
+does not open. The pause menu's **Full roster** entry (shown during a time-out) opens it too.
+
+**Data for sample players.** Team 0 slot 0 (hitter), team 0 slot 4 (hitter), team 1 slot 0 (hitter) and team 0
+slot 12 / team 1 slot 12 (starters): the AVG, HR and ERA on our cards matched the game's own on-screen boxes, and
+the grades looked sensible (a singles hitter with F power, a base-stealer with A speed, a power pitcher with A
+velocity). Strikeouts can be 1 off the published season total, because K is rebuilt from K/9 x IP.
+
+**Layout** (the app in a sized frame, cards and button shown in a time-out; checked that no card or button
+overlaps the game picture, ☰, Select/Start, A/B or the resting stick):
+
+| Screen | Cards | Roster button |
+|---|---|---|
+| 915x412, 844x390 landscape | in the side bars, no scrolling | left bar, under ☰ |
+| 667x375 landscape | no room (bars 88 px): hidden | left bar, under ☰ |
+| 412x915, 375x667 portrait | side by side under Select/Start, no scrolling | right end of the Select/Start row |
+| 1368x743 desktop | in the side bars | top left |
+| 1024x768 (4:3) desktop | no room: hidden | no room: hidden; pause menu **Full roster** instead |
+
+**Frame pacing** (same saved state, 600 frames each, rAF intervals): median 16.7 ms and p99 16.9-17.2 ms with cards
+on, cards off, and the ratings stopped. The few long frames (one 50 ms, and two 1 s stalls) also happened with the
+ratings stopped, so they come from the browser, not the ratings.
+
+**Bugs found and fixed during the check** (each with tests):
+
+- The game picture is drawn with 8:7 pixels (height x 64/49 wide), not 256:224: the cards overlapped its edges.
+  The side bars, the room check and the portrait game area now use 64/49.
+- **Loading a save froze the game** while the ratings were polling: a RAM search (pause + save state) that starts
+  before a load has taken effect hangs the core for good (measured: a paused save right after a load never
+  returns; 500 ms later it is fine). Searches, saves, loads and resets now take turns, and no search runs until
+  the game has run 500 ms after a load or reset. Five loads in a row, a load while paused, and the menu's
+  Save / Load all work with polling on.
+- A RAM search fails on a still screen (nothing in RAM changes in its 300 ms look), for example the title screen
+  after loading a save made there. With the growing retry wait, the cards could then take up to a minute to
+  start; a button press now brings the wait back to 3 s.
