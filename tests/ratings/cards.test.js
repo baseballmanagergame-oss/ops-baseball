@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, it, expect, vi } from 'vitest'
 import { mountCards } from '../../src/ratings/cards.js'
 
@@ -81,5 +82,15 @@ describe('cards', () => {
     expect(el.classList.contains('show')).toBe(false)
     cards.destroy()
     expect(el.children).toHaveLength(0)
+  })
+})
+
+describe('card layout CSS', () => {
+  const css = readFileSync('src/styles.css', 'utf8')
+  it('side bars are measured against the picture as RetroArch draws it (8:7 pixels: height x 64/49)', () => {
+    expect(css).toMatch(/--pic-w:\s*min\(100vw,\s*calc\(var\(--game-h\)\s*\*\s*64\s*\/\s*49\)\)/)
+  })
+  it('cards are hidden in landscape when the bars are too narrow (below 7:4)', () => {
+    expect(css).toMatch(/@media \(orientation: landscape\) and \(max-aspect-ratio: 7\/4\) \{ \.ratings-cards \{ display: none; \} \}/)
   })
 })

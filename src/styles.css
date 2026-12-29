@@ -96,8 +96,9 @@ body:not(.has-touch) #ball-touch { display: none; }
 .tune-row { display: grid; grid-template-columns: 1fr 8rem 3.5rem; gap: .5rem; align-items: center; font-size: .8rem; }
 
 /* Ratings cards (src/ratings/cards.js). Drawn in the empty space beside the game picture, never over it.
-   --pic-w: width of the game picture (RetroArch keeps 256:224 and centres it). --bar-w: each black side bar. */
-#play { --pic-w: min(100vw, calc(var(--game-h) * 256 / 224)); --bar-w: calc((100vw - var(--pic-w)) / 2); }
+   --pic-w: width of the game picture. RetroArch draws NES pixels 8:7 wide, so the picture is 256 x 8/7 : 224
+   = 64:49 of the height (measured: 970 px wide at 743 px high), centred. --bar-w: each black side bar. */
+#play { --pic-w: min(100vw, calc(var(--game-h) * 64 / 49)); --bar-w: calc((100vw - var(--pic-w)) / 2); }
 .ratings-cards { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .4s; z-index: 2; }
 .ratings-cards.show { opacity: 1; }
 .rc-card { position: absolute; overflow: hidden; background: rgb(18 22 30 / .92); border: 1px solid rgb(255 255 255 / .35); border-radius: 10px; padding: 6px 9px; color: #fff; font-size: 12px; line-height: 1.3; }
@@ -124,11 +125,12 @@ body:not(.has-touch) #ball-touch { display: none; }
 .rc-roster { pointer-events: auto; margin-top: 6px; width: 100%; font-size: 12px; padding: .35em .5em; border-radius: 8px; }
 
 /* Landscape / desktop: one card in each side bar, below the top buttons (☰, Select/Start) and above the
-   stick and A/B (which sit in the bottom ~150px). Hidden when the bars are too narrow to hold a card. */
+   stick and A/B (which sit in the bottom ~150px). Hidden when the bars are too narrow to hold a card (below 7:4,
+   a bar is under ~0.22 x height). */
 .rc-card { top: 52px; width: calc(var(--bar-w) - 24px); max-height: calc(100% - 52px - 150px); }
 .rc-batter { left: 12px; }
 .rc-pitcher { right: 12px; }
-@media (orientation: landscape) and (max-aspect-ratio: 3/2) { .ratings-cards { display: none; } }
+@media (orientation: landscape) and (max-aspect-ratio: 7/4) { .ratings-cards { display: none; } }
 
 /* Portrait phone: both cards side by side under the game, between Select/Start and the stick / A-B. */
 @media (orientation: portrait) {
