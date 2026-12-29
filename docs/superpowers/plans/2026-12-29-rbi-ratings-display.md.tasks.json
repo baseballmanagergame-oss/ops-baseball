@@ -1,0 +1,120 @@
+{
+  "planPath": "docs/superpowers/plans/2026-12-29-rbi-ratings-display.md",
+  "tasks": [
+    {
+      "id": 0,
+      "subject": "Task 0: Branch",
+      "status": "pending",
+      "description": "See plan section Task 0: Branch\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"npx vitest run\", \"acceptanceCriteria\": [\"branch rbi-ratings exists\", \"tests pass\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 1,
+      "subject": "Task 1: Live RAM access in the app",
+      "status": "pending",
+      "blockedBy": [
+        0
+      ],
+      "description": "See plan section Task 1: Live RAM access in the app\n\n```json:metadata\n{\"files\": [\"src/ram-locate.js\", \"src/emulator.js\", \"tools/ram-tools.js\", \"tests/ram-locate.test.js\", \"tests/emulator.test.js\"], \"verifyCommand\": \"npx vitest run\", \"acceptanceCriteria\": [\"emu.ram() reads live RAM\", \"core export preferred, save-state match fallback\", \"null when not found\", \"research tool unchanged\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 2,
+      "subject": "Task 2: Research the player records in the ROM",
+      "status": "pending",
+      "blockedBy": [
+        1
+      ],
+      "description": "See plan section Task 2: Research the player records in the ROM\n\n```json:metadata\n{\"files\": [\"docs/rbi-ratings-notes.md\", \"src/ratings/rbi-layout.js\"], \"verifyCommand\": \"npx vitest run\", \"acceptanceCriteria\": [\"record table, fields and encodings documented\", \"each hidden value confirmed or marked unconfirmed\", \"pitcher batting values answered\", \"rbi-layout.js exports offsets only\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 3,
+      "subject": "Task 3: Research the live game state in RAM (with owner gate)",
+      "status": "pending",
+      "blockedBy": [
+        2
+      ],
+      "description": "See plan section Task 3: Research the live game state in RAM (with owner gate)\n\n```json:metadata\n{\"files\": [\"docs/rbi-ratings-notes.md\", \"src/ratings/rbi-layout.js\"], \"verifyCommand\": \"npx vitest run\", \"acceptanceCriteria\": [\"RAM addresses documented and in rbi-layout.js\", \"not-found items listed\", \"owner asked if a core item is missing\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 4,
+      "subject": "Task 4: Read players from ROM and decode game state",
+      "status": "pending",
+      "blockedBy": [
+        3
+      ],
+      "description": "See plan section Task 4: Read players from ROM and decode game state\n\n```json:metadata\n{\"files\": [\"src/ratings/rom-players.js\", \"src/ratings/game-state.js\", \"tests/ratings/rom-players.test.js\", \"tests/ratings/game-state.test.js\"], \"verifyCommand\": \"npx vitest run tests/ratings\", \"acceptanceCriteria\": [\"readPlayers returns 160 records via rbi-layout\", \"readGameState decodes phase/batter/pitcher/stamina, null when unknown\", \"synthetic test data only\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 5,
+      "subject": "Task 5: Real stats data",
+      "status": "pending",
+      "blockedBy": [
+        4
+      ],
+      "description": "See plan section Task 5: Real stats data\n\n```json:metadata\n{\"files\": [\"scripts/build-rbi-stats.mjs\", \"data/rbi-stats.json\", \"package.json\", \"tests/rbi-stats-data.test.js\"], \"verifyCommand\": \"npx vitest run tests/rbi-stats-data.test.js\", \"acceptanceCriteria\": [\"160 entries keyed by slot, no names\", \"hitter and pitcher fields per spec\", \"K from K/9 and IP thirds\", \"converters tested\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 6,
+      "subject": "Task 6: Grades and view models",
+      "status": "pending",
+      "blockedBy": [
+        5
+      ],
+      "description": "See plan section Task 6: Grades and view models\n\n```json:metadata\n{\"files\": [\"src/ratings/grades.js\", \"src/ratings/view-model.js\", \"tests/ratings/grades.test.js\", \"tests/ratings/view-model.test.js\"], \"verifyCommand\": \"npx vitest run tests/ratings\", \"acceptanceCriteria\": [\"rank-based A-F with ties and nulls\", \"populations per spec\", \"raw values kept\", \"card and roster rows formatted per spec\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 7,
+      "subject": "Task 7: When the cards show (controller)",
+      "status": "pending",
+      "blockedBy": [
+        6
+      ],
+      "description": "See plan section Task 7: When the cards show (controller)\n\n```json:metadata\n{\"files\": [\"src/ratings/card-controller.js\", \"tests/ratings/card-controller.test.js\"], \"verifyCommand\": \"npx vitest run tests/ratings/card-controller.test.js\", \"acceptanceCriteria\": [\"show on new batter\", \"hide on first pitch or 5 s\", \"show during timeout\", \"hidden during play/other\", \"degrades when addresses missing\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 8,
+      "subject": "Task 8: Cards on screen",
+      "status": "pending",
+      "blockedBy": [
+        7
+      ],
+      "description": "See plan section Task 8: Cards on screen\n\n```json:metadata\n{\"files\": [\"src/ratings/cards.js\", \"index.html\", \"src/styles.css\", \"tests/ratings/cards.test.js\"], \"verifyCommand\": \"npx vitest run tests/ratings/cards.test.js\", \"acceptanceCriteria\": [\"cards show spec content\", \"grade chips and raw values\", \"stamina bar\", \"roster button in timeout\", \"landscape/portrait placement without covering the game\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 9,
+      "subject": "Task 9: Roster screen",
+      "status": "pending",
+      "blockedBy": [
+        8
+      ],
+      "description": "See plan section Task 9: Roster screen\n\n```json:metadata\n{\"files\": [\"src/ratings/roster.js\", \"index.html\", \"src/styles.css\", \"tests/ratings/roster.test.js\"], \"verifyCommand\": \"npx vitest run tests/ratings/roster.test.js\", \"acceptanceCriteria\": [\"tabs in fixed order with correct default\", \"team switch\", \"columns per spec\", \"highlights and greying\", \"pause while open\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 10,
+      "subject": "Task 10: Wire into the app and menu",
+      "status": "pending",
+      "blockedBy": [
+        9
+      ],
+      "description": "See plan section Task 10: Wire into the app and menu\n\n```json:metadata\n{\"files\": [\"src/ratings/index.js\", \"src/app.js\", \"index.html\", \"tests/ratings/index.test.js\"], \"verifyCommand\": \"npx vitest run && npm run build\", \"acceptanceCriteria\": [\"only for recognised ROM\", \"polls RAM at 100 ms, stops cleanly\", \"menu switches with correct defaults\", \"roster pauses/resumes\", \"independent of defense fixes\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 11,
+      "subject": "Task 11: PC check in the emulator",
+      "status": "pending",
+      "blockedBy": [
+        10
+      ],
+      "description": "See plan section Task 11: PC check in the emulator\n\n```json:metadata\n{\"files\": [\"docs/rbi-ratings-notes.md\"], \"verifyCommand\": \"\", \"acceptanceCriteria\": [\"timing correct over 5 at-bats\", \"roster default tab and data correct\", \"layout checked both orientations\", \"no added slowdown\"], \"requiresUserVerification\": false}\n```"
+    },
+    {
+      "id": 12,
+      "subject": "Task 12: Publish and owner sign-off",
+      "status": "pending",
+      "blockedBy": [
+        11
+      ],
+      "description": "See plan section Task 12: Publish and owner sign-off\n\n```json:metadata\n{\"files\": [], \"verifyCommand\": \"npx vitest run && npm run build\", \"acceptanceCriteria\": [\"final review clean\", \"published and live\", \"owner signs off on phone\"], \"requiresUserVerification\": true, \"userVerificationPrompt\": \"Ratings are live (close and reopen the app, maybe twice). In a few at-bats on your phone, in landscape and portrait: do the batter and pitcher cards show and fade at the right moments, come back on timeout, and are they easy to read? Does the Full roster screen work?\"}\n```"
+    }
+  ],
+  "lastUpdated": "2026-12-29T17:10:27.085Z"
+}
