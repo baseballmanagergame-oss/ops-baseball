@@ -27,13 +27,12 @@ export async function createEmulator({ canvas, romBytes, romName, state }) {
   })
 
   // NES RAM is located once and again after loadState / reset; resolves to null if it cannot be found.
-  // The fallback search pauses the game briefly; it never resumes a game the player paused, and a failed try
-  // while the player has the game paused is not remembered (the next call tries again).
+  // The fallback search pauses the game briefly; it never resumes a game the player paused. Only a success is
+  // remembered: a failed try (player paused meanwhile, or anything transient) is retried on the next call.
   let playerPaused = false
   let ramFound = null
   const ram = () => {
     if (ramFound) return ramFound
-    const pausedAtStart = playerPaused
     const attempt = locateRam({
       module: n.getEmscriptenModule?.(),
       pause: () => n.pause(),
@@ -42,7 +41,7 @@ export async function createEmulator({ canvas, romBytes, romName, state }) {
       runBriefly: () => new Promise((r) => setTimeout(r, 300)),
     })
     ramFound = attempt
-    attempt.then((found) => { if (!found && pausedAtStart && ramFound === attempt) ramFound = null })
+    attempt.then((found) => { if (!found && ramFound === attempt) ramFound = null })
     return attempt
   }
 
@@ -57,6 +56,8 @@ export async function createEmulator({ canvas, romBytes, romName, state }) {
       return { state, thumbnail }
     },
     async loadState(blob) {
+      // Cleared before the load finishes: the heap base of RAM does not move, so a search racing the load
+      // still finds the right place; this only makes sure we look again afterwards.
       ramFound = null
       return n.loadState(blob)
     },

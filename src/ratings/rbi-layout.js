@@ -19,7 +19,7 @@ export const FIELDS = {
   slot: { at: 0, size: 1 }, // roster slot number 0-15 (same as the record's place in the team)
   name: { at: 1, size: 6 }, // short name in the game's letter codes (see decodeLetter), padded with spaces
   // Hitters (slots 0-11)
-  bats: { at: 7, size: 1 }, // 0 = right, 1 = left (switch hitters are stored as left)
+  bats: { at: 7, size: 1, mask: 0x01, shift: 0 }, // 0 = right, 1 = left (switch hitters are stored as left)
   avg: { at: 8, size: 1 }, // shown batting average = (150 + value) / 1000
   hr: { at: 9, size: 1 }, // shown home runs
   contact: { at: 10, size: 1 }, // lower is better: launch speed lost per step of mis-hit
@@ -79,6 +79,8 @@ export const RAM = {
   used: [0x640, 0x650], // same as lineup: 0xFF = used and taken out
 }
 export const PLAYING_MODE = 16
+// betweenInnings includes 2: it was seen only before the first pitch of a game, next to 3 and 4 (pre-game and
+// half-inning screens), never during an at-bat; undecoded, so it is treated as a screen without cards.
 export const PHASE = { betweenInnings: [1, 2, 3, 4], waitingForPitch: 7, pitch: 8, afterPitch: 10, playOver: 15 }
 export const TAKEN_OUT = 0xff
 export const PITCHER_SPOT = 9

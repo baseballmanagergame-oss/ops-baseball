@@ -87,3 +87,15 @@ test('ram() fallback pauses while searching, but never resumes a game the player
   expect(fake.resume).not.toHaveBeenCalled()
   expect(fake.saveState).toHaveBeenCalledTimes(2)
 })
+
+test('pause during runBriefly gives no cached null', async () => {
+  fake.getEmscriptenModule = () => ({ HEAPU8: new Uint8Array(16) })
+  fake.saveState.mockClear()
+  const emu = await createEmulator({ canvas: document.createElement('canvas'), romBytes: new Uint8Array([1]), romName: 'z.nes' })
+  const first = emu.ram()
+  emu.pause()
+  expect(await first).toBeNull()
+  emu.resume()
+  await emu.ram()
+  expect(fake.saveState).toHaveBeenCalledTimes(2)
+})

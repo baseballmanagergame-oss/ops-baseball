@@ -72,9 +72,8 @@ select screen). Patching a pitcher's bytes 7-15 left his shown name unchanged.
   runners; computer runners steal only at 0x90 or more.
 - **Pitch speeds** (confirmed). Pad at release (6:`C1F1`): Up = slow (byte 9), neither = normal (byte 10),
   Down = fast (byte 11); the pad bits are Up 0x08, Down 0x04 (checked by pressing and reading RAM). Pitch speed
-  = value x 8 - 0x40 + random 0-0x7F (5:`9908`). Measured 7 computer pitches: every speed fell inside the
-  predicted window for its type (slow 0x8D -> 0x461 / 0x494, normal 0xA6 -> 0x54B / 0x554, fast 0xB2 ->
-  0x564 / 0x5C1). Velocity grade: the fast speed (byte 11) is the natural choice; normal and slow move with it.
+  = value x 8 - 0x40 + random 0-0x7F (5:`9908`). Measured 7 computer pitches of one pitcher: every speed fell
+  inside the window predicted from his three bytes for its type (within 0-0x7F above value x 8 - 0x40). Velocity grade: the fast speed (byte 11) is the natural choice; normal and slow move with it.
 - **Curve** (confirmed). While the pitch is in the air, holding Right adds the high nibble to the ball's
   sideways speed every frame and Left subtracts the low nibble (5:`9A67`-`9A88`). With every pitcher's curve
   patched to 0xFF the pitched ball (record `$0420`) changed sideways speed by exactly 15 per frame on 13 of 20
@@ -87,22 +86,24 @@ select screen). Patching a pitcher's bytes 7-15 left his shown name unchanged.
 - **Delivery style (byte 7 bit 1)**: changes how much the pitch's sideways speed is scaled at release
   (5:`995B`). Four pitchers have it. Effect on screen not checked: **unconfirmed** what it looks like.
 - **Stamina** (confirmed). Each pitch costs 1 (normal) or 2 (slow or fast) from the live copy
-  (6:`C1F1`-`C22C`; measured: 0x2C -> 0x2A -> 0x28 -> 0x26 -> 0x25 -> 0x24 over fast/slow/fast/normal/normal).
+  (6:`C1F1`-`C22C`; measured on one computer pitcher: -2, -2, -2, -1, -1 over fast/slow/fast/normal/normal).
   At 0 every further step tires him (6:`C22D`-`C283`): slow, normal and fast speeds each lose 2 (slow not below
   0x40), and every second step both curve nibbles and the sinker nibble lose 1. Poked to 0 and watched: exactly
-  that (0x8D/0xA6/0xB2 curve 0x85 sinker 5 -> 0x88/0xA2/0xAE curve 0x74 sinker 4 after one fast pitch).
+  that (after one fast pitch, two steps: each speed 4 lower, slow first rounded down to even, each curve nibble
+  and the sinker nibble 1 lower; after the next normal pitch, one step: each speed 2 lower).
 - **Bytes 14-15** (the other "unknown" byte): read only by the computer-pitcher logic (bank 1 `$A3E6` area,
   printed as 1:`83E6`), as two horizontal aim points it picks between at random (with fixed spots and a centre
   aim when the bases are loaded). Not a rating; not shown.
 
 ### Pitchers batting
 
-Pitchers have **no batting values of their own**. When a batter's record is copied for his at-bat (bank 5,
+Pitchers have **no batting values of their own** (from the code; not watched in a game). When a batter's record is copied for his at-bat (bank 5,
 `$B37A`), a record whose slot byte is 12 or more gets the same fixed values for every pitcher: average .150,
 0 home runs, a contact penalty worse than any hitter's, power below any hitter's, and a run speed near the
 hitters' low end. So the cards should show dashes for a pitcher's batting grades.
 
-Also seen: a pinch hitter gets +0x40 power for that at-bat when he comes in (bank 5 `$AEBC`).
+Also: a pinch hitter gets +0x40 power for that at-bat when he comes in (bank 5 `$AEBC`). Seen in the code and
+once in the 1P game: after a pinch hit, his live batter copy's power was 0x40 above his ROM value.
 
 ## Live game state in RAM (Task 3)
 
