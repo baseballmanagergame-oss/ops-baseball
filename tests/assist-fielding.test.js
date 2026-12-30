@@ -1139,6 +1139,28 @@ test('shipping config: lock keeps control on a gap that switches without it, and
   expect(rel.slice(20)).toContain(8)
 })
 
+test('shipping config: no lock margin while CTRL cannot reach the ball; the normal margin hands it on', () => {
+  // The ball out of SS's reach (score $B0 and up) but in 2B's, with 2B's score + 40 below SS's and + 120 not.
+  // Steering SS the whole time: control still goes to 2B (owner report: P or 1B held while the 2B could make the play).
+  const h = 480 // SS about 192 ($C0: no reach), 2B 94
+  const unlocked = lockCase2(h, 40, LEADRUN)
+  expect(unlocked).toContain(8)
+  const w = world({ on: SHIP, ball: { state: 5, u: 196, h: 340 }, fielders: { SS: { state: 3 }, '2B': { state: 3 } } })
+  w.contact(); repick(w, 'SS'); pastWindow(w, 'SS')
+  w.mem[0x0454] = h & 255; w.mem[0x0455] = h >> 8
+  const c = []
+  let ssScore = 0, bScore = 255
+  for (let i = 1; i <= 40; i++) {
+    w.mem[0x012a] = i === 1 ? 0x01 : 0
+    w.nextFrame(); w.padFor('SS', 0x01); c.push(w.ctrl())
+    if (w.ctrl() === 10) { ssScore = w.mem[0x06eb + 5]; bScore = w.mem[0x06eb + 3] }
+  }
+  expect(ssScore).toBeGreaterThanOrEqual(0xb0) // SS cannot reach it
+  expect(bScore + 120).toBeGreaterThanOrEqual(ssScore) // the lock's margin alone would have kept SS
+  expect(w.mem[0x06ea] & 0x38).not.toBe(0) // still steering: the lock count is up
+  expect(c).toContain(8)
+})
+
 test('step 2: a very high fly (over 240 frames up) keeps its pick and scores steady (T0 is not taken as "late")', () => {
   // About 450 frames in the air, landing in front of CF. Every candidate's score must stay a reach score (below $B0),
   // not jump to "cannot reach" and back as the frames left pass 240.

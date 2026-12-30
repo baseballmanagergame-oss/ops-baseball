@@ -2250,7 +2250,7 @@ u2_sel2: LDA FLAGS
          BEQ u2_mh
          LDA #24               ; computer side margin, frames
          BNE u2_mm
-u2_mh:   JSR locked
+u2_mh:   JSR lockrc            ; (the lock, but not while CTRL cannot reach the ball)
          BEQ u2_m40
          LDA #120              ; human side margin while the player steers (assist-lock): 3 x 40
          BNE u2_mm
@@ -3559,6 +3559,16 @@ mu_sh:   ASL MA
          SBC P+2
          STA P+2
 mu_ret:  RTS
+; lockrc (step 2's selection, human side): as locked, but Z set (no lock) while CTRL cannot reach the ball (CTRLS,
+; his effective score, $B0 or more): the steering lock must not hold control on a fielder who cannot make the play
+; when another can (owner report: P or 1B kept while the ball went by them and the 2B could field it); the normal
+; human margin decides then. Uses CTRLS as scan left it.
+lockrc:  LDA CTRLS
+         CMP #$B0
+         BCS lr_no
+         JMP locked
+lr_no:   LDA #0
+         RTS
 
 `
 const { segments, labels } = assemble(SRC, ASSIST.CODE)

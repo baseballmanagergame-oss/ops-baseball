@@ -2112,6 +2112,38 @@ a candidate there, but those balls are on the SS's side. The runner on first doe
 Not recommended: treating direction $37-$38 as zone 2 (the 2B chases): on grounders there 1B is the better man
 (1B 81-96 frames, 2B 116-145), and the liners of item 1 are not 2B balls either.
 
+### Done: option A, no lock margin while CTRL cannot reach (2026-12-30)
+
+Owner approved option A. Step 2's selection now asks `lockrc` instead of `locked` for its human-side margin:
+while CTRL's effective score (`CTRLS`, as `scan` left it) is $B0 or more (he cannot reach the ball), the answer is
+"not locked" and the normal human margin (40) decides; otherwise it is `locked`'s answer, as before. Part of the
+"Keep control while steering" switch (`assist-lock`, FEATURES bit 4), not a menu row of its own: it only narrows when
+the lock applies, and with the lock off nothing changes. Step 1's lock (60 frames) is unchanged. 13 bytes in the
+second code segment ($BFED-$BFF9, 6 left there); segment 1 unchanged. About 11 cycles more per human-side selection
+past the wait. Unit test: SS steered, the ball moved to a spot SS cannot reach (score about $C0) and the 2B can (94):
+the live code kept SS for all 40 frames, now the 2B gets it.
+
+Emulator, live build (main 3b80b40) against this one, the same 295 runs and two WATCH games in each:
+
+| Set | runs | identical | outs live / new | lag frames live / new |
+|---|---|---|---|---|
+| Owner case, human steering to `TGT` (`ha2`, `ha3`; 18-24 degrees, 1.3/1.7) | 20 | 12 | 11 / 12 | 80 / 72 |
+| Owner case, autorun only | 20 | 20 | 13 / 13 | 67 / 67 |
+| Grounders, both sides of the middle and the holes (+-4 to +-28 degrees; `c1` `c12` `ha2` `ha14`) | 64 | 64 | 50 / 50 | 494 / 494 |
+| Flies, no steering (`c1` `ha2` `ha14`) | 24 | 24 | 17 / 17 | 255 / 255 |
+| Flies, human steering (`ha2` `ha14`) | 16 | 15 | 9 / 9 | 124 / 120 |
+| Saved states, real balls (151) | 151 | 151 | 62 / 62 | 957 / 957 |
+
+In the owner case the 2B gets control at frame 42, 31, 32, 32, 33 instead of 54, 62, 63, 64, 67 (the ball past P,
+the player still steering P), one more out (`ha2` 21 degrees 1.7); the other 3 changed runs: 2B at 67 against 73,
+and twice control went P -> 1B -> 2B (1B at 54-59, the 2B at 74-81 against 73: 1B could reach it for a few frames
+once P could not; same fielder and result). The changed fly: a deep fly nobody caught, control back to CF at 153
+against 179. Lag frames: the first 250 frames of each play, the game's frame counter not advancing. Throws to a base
+nobody covers: 7 and 7, all the scripted human throw to first after the 1B fielded it himself (the same in both).
+WATCH, 40,000 frames, identical in both builds: from `c0` 37 plays, 16 outs, no uncovered throw, longest loose ball
+401 frames; from `c12` 22 plays, 10 outs, none uncovered, longest 898 (flags at 2611 and 6558, the same in the live
+build: computer-side plays, which this change does not touch).
+
 ## Investigation: double plays (2026-12-27)
 
 Question (owner): we have seen 0 double plays in the emulator sets. Are they broken? Investigated only; nothing
