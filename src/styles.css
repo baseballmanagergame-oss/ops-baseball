@@ -48,6 +48,11 @@ body:not(.has-touch) #touch { display: none; }
 .tc-ab { position: absolute; right: max(env(safe-area-inset-right), 16px); bottom: 24px; display: flex; gap: 16px; align-items: center; }
 .tc-round { width: 64px; height: 64px; border-radius: 50%; background: rgb(209 73 91 / .5); border: 2px solid rgb(255 255 255 / .35); color: rgb(255 255 255 / .85); font-size: 1.2rem; font-weight: 800; padding: 0; touch-action: none; }
 .tc-ab .tc-round:first-child { transform: translateY(20px); }
+/* Hit areas: each button also catches touches a little outside its drawn edge (the ::before is part of the
+   button, so the touch, the vibration and the press are all the same button). */
+.tc-round, .tc-small { position: relative; }
+.tc-round::before { content: ''; position: absolute; inset: -14px; border-radius: 50%; }
+.tc-small::before { content: ''; position: absolute; inset: -8px -4px; border-radius: 999px; }
 .tc-round.pressed { background: rgb(209 73 91 / .85); }
 .tc-mid { position: absolute; right: max(env(safe-area-inset-right), 12px); top: 10px; display: flex; gap: 8px; }
 .tc-small { font-size: .7rem; padding: .45em .9em; border-radius: 999px; background: rgb(255 255 255 / .12); border: 1px solid rgb(255 255 255 / .3); color: rgb(255 255 255 / .8); touch-action: none; }

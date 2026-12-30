@@ -16,6 +16,35 @@ export function dpadDirections(x, y, rect) {
   return stickDirections(dx, dy, Math.min(rect.width, rect.height) * 0.18)
 }
 
+// A press shorter than a frame or two can start and end between two of the game's input reads, so the game never
+// sees it (the phone still vibrated). Every press therefore lasts at least MIN_HOLD_MS before its release is sent.
+export const MIN_HOLD_MS = 50
+
+// sink.down / sink.up with that minimum hold, per button. A new press while a release is waiting cancels the
+// release (the button simply stays down). flush() sends any waiting releases at once.
+function minHold(sink, minHoldMs) {
+  const held = new Map() // button -> { downAt, timer }
+  return {
+    down(button) {
+      const h = held.get(button)
+      if (h?.timer) { clearTimeout(h.timer); h.timer = null; h.downAt = Date.now(); return }
+      held.set(button, { downAt: Date.now(), timer: null })
+      sink.down(button, 1)
+    },
+    up(button) {
+      const h = held.get(button)
+      if (!h || h.timer) return
+      const wait = h.downAt + minHoldMs - Date.now()
+      if (wait <= 0) { held.delete(button); sink.up(button, 1); return }
+      h.timer = setTimeout(() => { held.delete(button); sink.up(button, 1) }, wait)
+    },
+    flush() {
+      for (const [button, h] of held) { if (h.timer) clearTimeout(h.timer); sink.up(button, 1) }
+      held.clear()
+    },
+  }
+}
+
 const STICK_RADIUS = 26 // how far the knob travels from the stick's centre, px (small = quick, sensitive steering)
 
 const html = `
@@ -32,9 +61,10 @@ const html = `
     <button class="tc-round" data-button="a">A</button>
   </div>`
 
-export function mountTouchControls(root, sink, { vibrate = true } = {}) {
+export function mountTouchControls(root, sink, { vibrate = true, minHoldMs = MIN_HOLD_MS } = {}) {
   root.classList.add('touch-controls')
   root.innerHTML = html
+  const hold = minHold(sink, minHoldMs)
   const buzz = () => { if (vibrate && navigator.vibrate) navigator.vibrate(30) }
   const cleanups = []
   const releasers = []
@@ -49,8 +79,8 @@ export function mountTouchControls(root, sink, { vibrate = true } = {}) {
   let origin = null
   const setDirs = (dirs) => {
     const next = new Set(dirs)
-    for (const d of held) if (!next.has(d)) sink.up(d, 1)
-    for (const d of next) if (!held.has(d)) { sink.down(d, 1); buzz() }
+    for (const d of held) if (!next.has(d)) hold.up(d)
+    for (const d of next) if (!held.has(d)) { hold.down(d); buzz() }
     held = next
   }
   const moveKnob = (dx, dy) => {
@@ -95,30 +125,31 @@ export function mountTouchControls(root, sink, { vibrate = true } = {}) {
     const release = () => {
       if (pointers.size === 0) return
       pointers.clear()
-      sink.up(button, 1)
+      hold.up(button)
       btn.classList.remove('pressed')
     }
     releasers.push(release)
     on(btn, 'pointerdown', (e) => {
       btn.setPointerCapture?.(e.pointerId)
-      if (pointers.size === 0) { sink.down(button, 1); buzz(); btn.classList.add('pressed') }
+      if (pointers.size === 0) { hold.down(button); buzz(); btn.classList.add('pressed') }
       pointers.add(e.pointerId)
     })
     for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) {
       on(btn, t, (e) => {
         if (!pointers.delete(e.pointerId)) return
-        if (pointers.size === 0) { sink.up(button, 1); btn.classList.remove('pressed') }
+        if (pointers.size === 0) { hold.up(button); btn.classList.remove('pressed') }
       })
     }
   }
 
-  on(root.querySelector('[data-role=menu]'), 'pointerdown', () => sink.menu())
+  on(root.querySelector('[data-role=menu]'), 'pointerdown', () => { buzz(); sink.menu() })
   on(root, 'contextmenu', (e) => e.preventDefault())
 
   return {
     destroy() {
       releaseStick()
       releasers.forEach((f) => f())
+      hold.flush()
       cleanups.forEach((f) => f())
       root.innerHTML = ''
     },

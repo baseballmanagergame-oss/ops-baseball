@@ -1,5 +1,6 @@
 import { test, expect, vi } from 'vitest'
-import { dpadDirections, stickDirections, mountTouchControls } from '../src/touch-controls.js'
+import { readFileSync } from 'node:fs'
+import { dpadDirections, stickDirections, mountTouchControls, MIN_HOLD_MS } from '../src/touch-controls.js'
 
 const rect = { left: 0, top: 0, width: 100, height: 100 }
 
@@ -21,10 +22,11 @@ function pointer(el, type, x, y, id = 1) {
   el.dispatchEvent(e)
 }
 
-function setup() {
+// minHoldMs 0: the older tests check press/release order without the minimum hold.
+function setup(opts = { minHoldMs: 0 }) {
   const root = document.createElement('div')
   const sink = { down: vi.fn(), up: vi.fn(), menu: vi.fn() }
-  const controls = mountTouchControls(root, sink, { vibrate: false })
+  const controls = mountTouchControls(root, sink, { vibrate: false, ...opts })
   for (const el of root.querySelectorAll('*')) el.setPointerCapture = () => {}
   return { root, sink, controls }
 }
@@ -88,4 +90,82 @@ test('destroy releases held dpad and buttons and empties root', () => {
   expect(sink.up).toHaveBeenCalledWith('up', 1)
   expect(sink.up).toHaveBeenCalledWith('b', 1)
   expect(root.innerHTML).toBe('')
+})
+
+test('a quick tap still reaches the game: the release waits until the press has lasted MIN_HOLD_MS', () => {
+  vi.useFakeTimers()
+  try {
+    const { root, sink } = setup({})
+    const a = root.querySelector('[data-button=a]')
+    pointer(a, 'pointerdown', 0, 0, 1)
+    pointer(a, 'pointerup', 0, 0, 1) // same instant
+    expect(sink.down).toHaveBeenCalledWith('a', 1)
+    expect(sink.up).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(MIN_HOLD_MS - 1)
+    expect(sink.up).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(sink.up).toHaveBeenCalledWith('a', 1)
+    expect(a.classList.contains('pressed')).toBe(false)
+  } finally { vi.useRealTimers() }
+})
+
+test('a long press releases at once; a new press during the wait keeps the button down', () => {
+  vi.useFakeTimers()
+  try {
+    const { root, sink } = setup({})
+    const b = root.querySelector('[data-button=b]')
+    pointer(b, 'pointerdown', 0, 0, 1)
+    vi.advanceTimersByTime(200)
+    pointer(b, 'pointerup', 0, 0, 1)
+    expect(sink.up).toHaveBeenCalledTimes(1)
+    pointer(b, 'pointerdown', 0, 0, 2)
+    pointer(b, 'pointerup', 0, 0, 2)
+    pointer(b, 'pointerdown', 0, 0, 3) // tapped again before the delayed release
+    vi.advanceTimersByTime(MIN_HOLD_MS * 2)
+    expect(sink.up).toHaveBeenCalledTimes(1) // still held by pointer 3
+    expect(sink.down).toHaveBeenCalledTimes(2)
+    pointer(b, 'pointerup', 0, 0, 3)
+    vi.advanceTimersByTime(MIN_HOLD_MS)
+    expect(sink.up).toHaveBeenCalledTimes(2)
+  } finally { vi.useRealTimers() }
+})
+
+test('a quick flick of the stick also lasts MIN_HOLD_MS', () => {
+  vi.useFakeTimers()
+  try {
+    const { root, sink } = setup({})
+    const zone = root.querySelector('[data-role=stick]')
+    zone.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 300 })
+    pointer(zone, 'pointerdown', 100, 100)
+    pointer(zone, 'pointermove', 100, 50)
+    pointer(zone, 'pointerup', 100, 50)
+    expect(sink.down).toHaveBeenCalledWith('up', 1)
+    expect(sink.up).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(MIN_HOLD_MS)
+    expect(sink.up).toHaveBeenCalledWith('up', 1)
+  } finally { vi.useRealTimers() }
+})
+
+test('vibration and the press come from the same touch: every buzz is a press', () => {
+  const buzz = vi.fn()
+  const old = navigator.vibrate
+  navigator.vibrate = buzz
+  try {
+    const root = document.createElement('div')
+    const sink = { down: vi.fn(), up: vi.fn(), menu: vi.fn() }
+    mountTouchControls(root, sink, { vibrate: true })
+    for (const el of root.querySelectorAll('*')) el.setPointerCapture = () => {}
+    for (const name of ['a', 'b', 'select', 'start']) pointer(root.querySelector(`[data-button=${name}]`), 'pointerdown', 0, 0, name.length)
+    pointer(root.querySelector('[data-role=menu]'), 'pointerdown', 0, 0, 9)
+    expect(sink.down).toHaveBeenCalledTimes(4)
+    expect(buzz).toHaveBeenCalledTimes(5) // the 4 presses and the menu
+    expect(sink.menu).toHaveBeenCalledTimes(1)
+  } finally { navigator.vibrate = old }
+})
+
+test('every touch button has a generous invisible hit area around it (CSS)', () => {
+  const css = readFileSync('src/styles.css', 'utf8')
+  expect(css).toMatch(/\.tc-round::before \{[^}]*inset: -1[0-9]px/)
+  expect(css).toMatch(/\.tc-small::before \{[^}]*inset: -[0-9]+px/)
+  expect(css).toMatch(/\.tc-round, \.tc-small \{[^}]*position: relative/)
 })
