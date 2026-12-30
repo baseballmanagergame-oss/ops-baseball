@@ -103,6 +103,9 @@ export const PLAYING_MODE = 16
 // Play phases (`$0022`) as the app groups them. Not listed = 'other' (0-4 pre-game / between half-innings /
 // half-inning start, and 5-6, when the next batter's spot has advanced but his record is not yet copied, so the
 // previous batter would briefly show). 9 = the pitch arrives (1 frame); 11-14 = called ball/strike/foul display.
-export const PHASES = { atbat: [7, 8, 9, 11, 12, 13, 14], play: [10, 15], pitchInFlight: 8 }
+// 16 / 17 = a substitution menu (pinch hitter or relief pitcher) is up: 16 for a frame as it opens, then 17 until a
+// player is chosen. With the timeout flag it is the TIME menu; without it the game requires a substitute (after the
+// pitcher was pinch-hit for, his team must choose a new pitcher at the next half-inning; that menu has no cancel).
+export const PHASES = { atbat: [7, 8, 9, 11, 12, 13, 14], play: [10, 15], pitchInFlight: 8, substitution: [16, 17] }
 export const TAKEN_OUT = 0xff
 export const PITCHER_SPOT = 9

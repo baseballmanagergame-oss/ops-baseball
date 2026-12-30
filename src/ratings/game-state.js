@@ -4,6 +4,7 @@ import { RAM, PLAYING_MODE, TAKEN_OUT, PHASES, TEAMS, PLAYERS_PER_TEAM } from '.
 
 const AT_BAT = new Set(PHASES.atbat)
 const IN_PLAY = new Set(PHASES.play)
+const SUBSTITUTION = new Set(PHASES.substitution)
 const slotOk = (v) => (v != null && v >= 0 && v < PLAYERS_PER_TEAM ? v : null)
 const teamOk = (v) => (v != null && v >= 0 && v < TEAMS ? v : null)
 const ONE_PLAYER = 0
@@ -30,6 +31,7 @@ export function readGameState(ram, { players = null, layout = RAM } = {}) {
   let phase = 'other'
   if (mode === PLAYING_MODE || mode == null) {
     if (at(layout.timeout) === 1) phase = 'timeout'
+    else if (SUBSTITUTION.has(raw)) phase = 'substitution' // required substitute, not a timeout
     else if (AT_BAT.has(raw)) phase = 'atbat'
     else if (IN_PLAY.has(raw)) phase = 'play'
   }

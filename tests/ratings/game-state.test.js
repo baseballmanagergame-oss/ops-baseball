@@ -57,6 +57,13 @@ describe('readGameState', () => {
     expect(ph({ phase: 3 })).toBe('other')
     expect(ph({ phase: 7, mode: 14 })).toBe('other')
     expect(ph({ phase: 7, timeout: 1 })).toBe('timeout')
+    // substitution menu (phases 16 / 17): inside a timeout it is the timeout; without one, the game requires a
+    // substitute (a new pitcher after the pitcher was pinch-hit for)
+    expect(ph({ phase: 16, timeout: 1 })).toBe('timeout')
+    expect(ph({ phase: 17, timeout: 1 })).toBe('timeout')
+    expect(ph({ phase: 16 })).toBe('substitution')
+    expect(ph({ phase: 17 })).toBe('substitution')
+    expect(ph({ phase: 17, mode: 14 })).toBe('other')
     expect(readGameState(ram({ phase: 8 }), { players }).pitchInFlight).toBe(true)
   })
 

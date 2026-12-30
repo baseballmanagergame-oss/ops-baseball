@@ -229,3 +229,28 @@ ratings stopped, so they come from the browser, not the ratings.
 - A RAM search fails on a still screen (nothing in RAM changes in its 300 ms look), for example the title screen
   after loading a save made there. With the growing retry wait, the cards could then take up to a minute to
   start; a button press now brings the wait back to 3 s.
+
+## Substitution screens that are not timeouts
+
+**Confirmed** in the code and on the PC (a 1P game, human team A: the human pitcher's lineup entry set to taken
+out and a bench player put in spot 9, which is what a pinch hit for the pitcher leaves behind).
+
+- The pinch-hitter and relief menus run in play phase `$0022` = **16** for one frame as the menu opens, then
+  **17** until a player is chosen; then the phase goes back to 6/7. Only the menu code sets 16 or 17.
+- In a timeout the menu opens with `$0198` = 1 (the TIME screen). The other way in: at each half-inning change
+  the game looks at the new fielding team's four pitcher lineup entries (`$064C-$064F` / `$065C-$065F`); if none
+  of them holds batting spot 9 (the pitcher was pinch-hit for), it opens the relief menu itself, with `$0198`
+  still 0. That menu has no cancel entry: a new pitcher must be chosen. `$0197` holds the side whose menu it is.
+- So: phase 16/17 with `$0198` = 1 is the timeout; phase 16/17 with `$0198` = 0 is a **required substitution**.
+  In the app that is game-state phase `'substitution'`, and the Roster button shows there as in a timeout.
+- On that screen the fielding team's pitcher record (`$0600`/`$0610`) still holds the pitcher who was taken out,
+  so the roster gives no PITCHING tag to a player already taken out. After the choice it holds the new pitcher.
+- In the code, a check at the end of a timeout (about the batting spot being 9 and the team's pitcher entries)
+  can send the game back to the TIME screen instead of resuming. Not exercised on the PC; either way it is still
+  a timeout (`$0198` = 1), so it needs nothing new.
+- Not seen: any other substitution screen. No other code writes phase 16 or 17.
+
+PC check in the app: the Roster button appeared on the relief screen, the roster opened on Pitching, closing it
+returned to the same relief screen (phase 17), choosing a reliever went on to the at-bat and hid the button. In a
+following timeout, AT BAT was on the batter's row (batting and fielding tabs of the batting team) and PITCHING on
+the new pitcher's row (pitching tab, and spot 9 on his team's batting tab), drawn in the game font.

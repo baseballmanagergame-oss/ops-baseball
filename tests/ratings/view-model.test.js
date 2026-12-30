@@ -106,6 +106,9 @@ describe('rosterRows', () => {
     expect(tagged('fielding')).toEqual([[3, 'AT BAT', true]])
     expect(tagged('pitching')).toEqual([[12, 'PITCHING', true]])
     expect(rosterRows({ ...ctx, tab: 'batting' }).every((r) => r.tag == null && !r.current)).toBe(true)
+    // the relief screen after the pitcher was pinch-hit for: the game still lists the old, taken-out pitcher
+    const relief = rosterRows({ ...ctx, tab: 'pitching', current: cur, used: new Set([12]) })
+    expect(relief[0]).toMatchObject({ slot: 12, used: true, tag: null, current: false })
   })
   it('fielding: position from posmap; the mark comes from the ratings data oop flag', () => {
     const rows = rosterRows({ ...ctx, tab: 'fielding' })

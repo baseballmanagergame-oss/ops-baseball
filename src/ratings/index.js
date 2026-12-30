@@ -77,7 +77,9 @@ export function startRatings({
   const cards = mountCards(el)
   const onBtn = () => showRoster()
   rosterBtn?.addEventListener('click', onBtn)
-  const canOpenRoster = () => !stopped && !roster && last?.phase === 'timeout' && !last.teams.includes(null)
+  // The roster opens on the TIME screen and on a substitution screen the game requires (no timeout).
+  const ROSTER_PHASES = new Set(['timeout', 'substitution'])
+  const canOpenRoster = () => !stopped && !roster && ROSTER_PHASES.has(last?.phase) && !last.teams.includes(null)
 
   function showRoster() {
     if (!canOpenRoster()) return

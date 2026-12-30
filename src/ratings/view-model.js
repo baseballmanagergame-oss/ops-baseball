@@ -62,8 +62,9 @@ const recordText = (slot, s) => { const [label, v] = record(slot, s); return lab
 // oop: that team's 16 flags from data/rbi-ratings.json (fielding values are the out-of-position penalty).
 // lineupPitcher: this team's pitcher in the game (bats in spot 9); the batting tab lists him after the 8 starters.
 export function rosterRows({ players, stats, grades, posmap, oop = null, tab, used = null, current = {}, stamina = null, staminaStart = null, lineupPitcher = 12 }) {
-  // tag: 'AT BAT' on the batter's row, 'PITCHING' on the pitcher in the game, wherever his row is listed.
-  const tagOf = (slot) => (current.batter === slot ? 'AT BAT' : current.pitcher === slot ? 'PITCHING' : null)
+  // tag: 'AT BAT' on the batter's row, 'PITCHING' on the pitcher in the game, wherever his row is listed. None on
+  // a player already taken out (the relief screen still names the pitcher who was pinch-hit for).
+  const tagOf = (slot) => (used?.has(slot) ? null : current.batter === slot ? 'AT BAT' : current.pitcher === slot ? 'PITCHING' : null)
   const base = (slot) => {
     const tag = tagOf(slot)
     return { slot, name: players[slot].name, used: used?.has(slot) ?? false, tag, current: tag != null }
