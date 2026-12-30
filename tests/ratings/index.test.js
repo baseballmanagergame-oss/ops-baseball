@@ -96,6 +96,33 @@ describe('pinch-hit prompt', () => {
     expect(emu.pause).not.toHaveBeenCalled()
     r.stop()
   })
+  it('YES answered with Start: the player\'s own Start release does not cut the 100 ms press short', async () => {
+    const emu = fakeEmu([late()])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false } })
+    await tick()
+    expect(r.promptInput('start')).toBe(true)
+    expect(emu.down).toHaveBeenCalledWith('start', 1)
+    expect(r.takesUp('start', 1)).toBe(true) // the app drops this release
+    expect(r.takesUp('a', 1)).toBe(false)
+    expect(r.takesUp('start', 2)).toBe(false)
+    await tick(PRESS_MS)
+    expect(emu.up).toHaveBeenCalledWith('start', 1)
+    expect(r.takesUp('start', 1)).toBe(false)
+    r.stop()
+  })
+  it('waits while canAsk() is false (menu, guide, overlay) and asks on the next poll after', async () => {
+    const emu = fakeEmu([late()])
+    let can = false
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false }, canAsk: () => can })
+    await tick(500)
+    expect(emu.pause).not.toHaveBeenCalled()
+    expect(r.promptOpen()).toBe(false)
+    can = true
+    await tick()
+    expect(emu.pause).toHaveBeenCalledTimes(1)
+    expect(r.promptOpen()).toBe(true)
+    r.stop()
+  })
   it('stopping with the prompt open hides it without resuming', async () => {
     const emu = fakeEmu([late()])
     const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false } })

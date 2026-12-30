@@ -46,14 +46,17 @@ describe('ratings runner', () => {
     expect(r.canOpenRoster()).toBe(false)
     expect(r.promptOpen()).toBe(false)
     expect(r.promptInput('a')).toBe(false)
+    expect(r.takesUp('start', 1)).toBe(false)
     r.setSettings({}); r.openRoster(); r.stop()
   })
   it('passes the pinch-hit prompt through to the running instance', async () => {
-    const inst = { ...instance(), promptOpen: () => true, promptInput: vi.fn(() => true) }
+    const inst = { ...instance(), promptOpen: () => true, promptInput: vi.fn(() => true), takesUp: vi.fn(() => true) }
     const r = createRatingsRunner({ load: async () => ({ startRatings: () => inst }) })
     await r.start(() => ({}))
     expect(r.promptOpen()).toBe(true)
     expect(r.promptInput('b')).toBe(true)
     expect(inst.promptInput).toHaveBeenCalledWith('b')
+    expect(r.takesUp('start', 1)).toBe(true)
+    expect(inst.takesUp).toHaveBeenCalledWith('start', 1)
   })
 })

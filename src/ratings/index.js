@@ -60,8 +60,9 @@ export function startRatings({
   emu, romBytes, crc, settings = {}, onRoster = () => {}, now = () => Date.now(), measure = measureDom,
   el = document.querySelector('#ratings-cards'), rosterEl = document.querySelector('#roster'),
   rosterBtn = document.querySelector('#ratings-roster'), promptEl = document.querySelector('#pinch-prompt'),
+  canAsk = () => true, // false while something else is over the game (pause menu, controls guide, start overlay)
 }) {
-  const none = { stop() {}, setSettings() {}, canOpenRoster: () => false, openRoster() {}, rosterOpen: () => false, promptOpen: () => false, promptInput: () => false }
+  const none = { stop() {}, setSettings() {}, canOpenRoster: () => false, openRoster() {}, rosterOpen: () => false, promptOpen: () => false, promptInput: () => false, takesUp: () => false }
   if (crc !== PATCHABLE_CRC || !el) return none
 
   let opts = { cards: true, raw: false, pinch: true, ...settings }
@@ -94,7 +95,8 @@ export function startRatings({
   }
   function askPinch(s) {
     if (!prompt || stopped || roster || prompt.isOpen()) return
-    if (!pinch.update(s) || !opts.pinch) return
+    // Not consumed while it cannot ask: the next poll asks if the first pitch still has not come.
+    if (!pinch.update(s) || !opts.pinch || !canAsk()) return
     pinch.answered()
     emu.pause()
     onRoster(true)
@@ -169,6 +171,9 @@ export function startRatings({
     rosterOpen: () => !!roster,
     promptOpen: () => !!prompt?.isOpen(),
     promptInput: (button) => !!prompt?.input(button),
+    // While the app holds pad 1's Start for YES, the player's own Start release (e.g. Start answered YES) is
+    // dropped, so it cannot cut that press short.
+    takesUp: (button, player) => pressTimer != null && button === 'start' && player === 1,
     stop() {
       stopped = true
       clearInterval(timer)

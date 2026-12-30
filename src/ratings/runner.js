@@ -39,5 +39,6 @@ export function createRatingsRunner({ load = () => import('./index.js'), onError
     openRoster: () => inst?.openRoster(),
     promptOpen: () => !!inst?.promptOpen?.(),
     promptInput: (button) => !!inst?.promptInput?.(button),
+    takesUp: (button, player) => !!inst?.takesUp?.(button, player),
   }
 }

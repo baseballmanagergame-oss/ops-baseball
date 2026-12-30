@@ -140,7 +140,7 @@ export async function startApp() {
   // stays shut (the game is paused for the prompt).
   const sink = {
     down: (b, p) => { if (ratings.promptInput(b)) return; if (!inputBlocked()) state.emu?.down(b, p) },
-    up: (b, p) => { if (!inputBlocked()) state.emu?.up(b, p) },
+    up: (b, p) => { if (ratings.takesUp(b, p)) return; if (!inputBlocked()) state.emu?.up(b, p) },
     menu: () => { if (!ratings.promptOpen()) openMenu() },
   }
   // Let go of every button (when the roster opens, so nothing stays held in the game).
@@ -169,6 +169,8 @@ export async function startApp() {
     await ratings.start(async () => ({
       emu, romBytes: rom.bytes, crc: rom.crc, settings: await ratingsSettings(),
       onRoster: (open) => { if (open) releaseAll() },
+      // The pinch-hit prompt waits while the pause menu, controls guide or start overlay is up.
+      canAsk: () => !$('#menu').open && $('#key-guide').hidden && $('#tap-to-start').hidden,
     }))
   }
   async function ratingsSettings() {
