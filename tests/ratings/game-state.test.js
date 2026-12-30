@@ -23,6 +23,15 @@ function ram({ phase = 7, side = 0, timeout = 0, mode = PLAYING_MODE } = {}) {
 const players = Array.from({ length: 160 }, (_, i) => ({ team: i >> 4, slot: i & 15, stamina: (i & 15) >= 12 ? 40 + (i & 15) : null }))
 
 describe('readGameState', () => {
+  it('inning and which sides are human', () => {
+    const m = ram(); m[RAM.inning] = 7
+    expect(readGameState(m, { players })).toMatchObject({ inning: 7, humanSides: [true, false] })
+    m[RAM.controller[1]] = 0
+    expect(readGameState(m, { players }).humanSides).toEqual([true, true]) // 2P
+    m[RAM.controller[0]] = 1; m[RAM.controller[1]] = 1
+    expect(readGameState(m, { players }).humanSides).toEqual([false, false]) // WATCH
+    expect(readGameState(m, { players, layout: { ...RAM, inning: null } }).inning).toBeNull()
+  })
   it('decodes batter, pitcher and teams while team A bats', () => {
     const s = readGameState(ram(), { players })
     expect(s).toMatchObject({ phase: 'atbat', batting: 0, battingSpot: 4, teams: [3, 7], humanTeam: 0, pitchInFlight: false })

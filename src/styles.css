@@ -193,3 +193,13 @@ span.ro-tag { color: rgb(255 214 102); font: 700 .7rem/1 ui-monospace, monospace
 
 /* Text drawn in the game's own font (src/game-font.js): keep the pixels sharp when scaled. */
 .game-font { image-rendering: pixelated; image-rendering: crisp-edges; vertical-align: middle; }
+
+/* Pinch-hit prompt: small box centred over the game picture (the game is paused while it shows). */
+.pinch-prompt { position: absolute; z-index: 5; left: 50%; top: calc(var(--game-h) / 2); transform: translate(-50%, -50%); background: rgb(0 0 0 / .88); border: 2px solid rgb(255 214 102 / .9); border-radius: 8px; padding: 12px 16px; display: grid; gap: 12px; justify-items: center; color: #fff; }
+.pinch-prompt[hidden] { display: none; }
+.pinch-prompt span.pp-title { color: rgb(255 214 102); font: 700 1.2rem/1 ui-monospace, monospace; }
+.pp-buttons { display: flex; gap: 12px; }
+.pp-buttons button { display: grid; gap: 4px; justify-items: center; min-width: 84px; padding: 8px 12px; border-radius: 6px; border: 1px solid rgb(255 255 255 / .5); background: rgb(255 255 255 / .08); color: #fff; touch-action: manipulation; }
+.pp-buttons button:focus-visible { outline: 2px solid rgb(255 214 102); }
+.pp-buttons span.pp-word { font: 700 1rem/1 ui-monospace, monospace; }
+.pp-buttons small { font-size: .65rem; opacity: .75; }

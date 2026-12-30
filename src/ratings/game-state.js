@@ -60,6 +60,8 @@ export function readGameState(ram, { players = null, layout = RAM } = {}) {
 
   return {
     phase,
+    inning: at(layout.inning) ?? null,
+    humanSides: types.map((t) => t === 0),
     rawPhase: raw,
     pitchInFlight: raw === PHASES.pitchInFlight,
     batting,

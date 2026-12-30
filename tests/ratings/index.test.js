@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { makeTestRom } from '../fixtures/make-test-rom.js'
 import { PLAYER_TABLE, RECORD_SIZE, RAM, PLAYING_MODE, PITCHER_BATTING, LDA_IMMEDIATE } from '../../src/ratings/rbi-layout.js'
 import { PATCHABLE_CRC } from '../../src/patches/index.js'
-import { startRatings as start, roomFor } from '../../src/ratings/index.js'
+import { startRatings as start, roomFor, PRESS_MS } from '../../src/ratings/index.js'
 
 // Wide landscape with room for cards and the roster button unless a test says otherwise.
 const WIDE = () => ({ width: 915, height: 412, gameH: 412, touch: true })
@@ -18,12 +18,13 @@ function rom() {
   return r
 }
 // Team 3 (side 0) bats, batter slot 2 in spot 3; team 7 (side 1) pitches with slot 12.
-function mem({ phase = 7, spot = 3, timeout = 0 } = {}) {
+function mem({ phase = 7, spot = 3, timeout = 0, batter = 2, inning = 1 } = {}) {
   const m = new Uint8Array(0x800)
   m[RAM.mode] = PLAYING_MODE; m[RAM.phase] = phase; m[RAM.battingSide] = 0
   m[RAM.teams[0]] = 3; m[RAM.teams[1]] = 7
   m[RAM.battingSpot[0]] = spot
-  m[RAM.batterRecord[0]] = 2; m[RAM.pitcherRecord[1]] = 12
+  m[RAM.batterRecord[0]] = batter; m[RAM.pitcherRecord[1]] = 12
+  m[RAM.inning] = inning
   m[RAM.stamina[1]] = 20
   m[RAM.timeout] = timeout
   m[RAM.controller[0]] = 0; m[RAM.controller[1]] = 0x80
@@ -33,7 +34,7 @@ function fakeEmu(script) {
   let i = 0
   return {
     ram: vi.fn(async () => { const m = script[Math.min(i++, script.length - 1)]; return m && { dump: () => m } }),
-    pause: vi.fn(), resume: vi.fn(),
+    pause: vi.fn(), resume: vi.fn(), down: vi.fn(), up: vi.fn(),
   }
 }
 const cards = () => document.querySelector('#ratings-cards')
@@ -41,9 +42,69 @@ const tick = async (ms = 100) => { await vi.advanceTimersByTimeAsync(ms) }
 
 beforeEach(() => {
   vi.useFakeTimers()
-  document.body.innerHTML = '<button id="ratings-roster" hidden></button><div id="ratings-cards"></div><dialog id="roster"></dialog>'
+  document.body.innerHTML = '<button id="ratings-roster" hidden></button><div id="ratings-cards"></div><dialog id="roster"></dialog><div id="pinch-prompt" hidden></div>'
 })
 afterEach(() => vi.useRealTimers())
+
+describe('pinch-hit prompt', () => {
+  const late = (o = {}) => mem({ spot: 9, batter: 12, inning: 7, ...o })
+  const box = () => document.querySelector('#pinch-prompt')
+  it('pauses and asks when the human team\'s pitcher steps in from the 7th; YES resumes and calls time', async () => {
+    const emu = fakeEmu([late()])
+    const onRoster = vi.fn()
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false }, onRoster })
+    await tick()
+    expect(emu.pause).toHaveBeenCalledTimes(1)
+    expect(box().hidden).toBe(false)
+    expect(r.promptOpen()).toBe(true)
+    expect(onRoster).toHaveBeenCalledWith(true) // buttons let go
+    await tick(500)
+    expect(emu.pause).toHaveBeenCalledTimes(1) // asked once
+    box().querySelector('[data-answer=yes]').click()
+    expect(r.promptOpen()).toBe(false)
+    expect(emu.resume).toHaveBeenCalledTimes(1)
+    expect(emu.down).toHaveBeenCalledWith('start', 1) // only pad 1's Start calls time in R.B.I.
+    expect(emu.up).not.toHaveBeenCalled()
+    await tick(PRESS_MS)
+    expect(emu.up).toHaveBeenCalledWith('start', 1)
+    r.stop()
+  })
+  it('NO resumes and lets him bat; no second prompt in that at-bat', async () => {
+    const emu = fakeEmu([late()])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false } })
+    await tick()
+    expect(r.promptInput('b')).toBe(true)
+    expect(emu.resume).toHaveBeenCalledTimes(1)
+    await tick(1000)
+    expect(emu.down).not.toHaveBeenCalled()
+    expect(emu.pause).toHaveBeenCalledTimes(1)
+    expect(r.promptInput('a')).toBe(false)
+    r.stop()
+  })
+  it('not before the 7th, not for the computer\'s batter, not with the setting off', async () => {
+    for (const [m, settings] of [[late({ inning: 6 }), {}], [late(), { pinch: false }]]) {
+      const emu = fakeEmu([m])
+      const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false, ...settings } })
+      await tick(300)
+      expect(emu.pause).not.toHaveBeenCalled()
+      r.stop()
+    }
+    const cpu = late(); cpu[RAM.controller[0]] = 0x80; cpu[RAM.controller[1]] = 0
+    const emu = fakeEmu([cpu])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false } })
+    await tick(300)
+    expect(emu.pause).not.toHaveBeenCalled()
+    r.stop()
+  })
+  it('stopping with the prompt open hides it without resuming', async () => {
+    const emu = fakeEmu([late()])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false } })
+    await tick()
+    r.stop()
+    expect(box().hidden).toBe(true)
+    expect(emu.resume).not.toHaveBeenCalled()
+  })
+})
 
 describe('startRatings', () => {
   it('does nothing for an unknown ROM', async () => {

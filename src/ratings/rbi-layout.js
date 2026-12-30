@@ -78,6 +78,7 @@ export const RAM = {
   mode: 0x21, // 16 while a game is being played; other values on menu screens
   phase: 0x22, // play phase; see PHASE
   battingSide: 0x115, // 0 = team A bats, 0x10 = team B bats
+  inning: 0x114, // inning number, 1 at the start; +1 when team B's half ends (no cap: extra innings go on)
   teams: [0x116, 0x117], // team numbers 0-9 in team-select order
   battingSpot: [0x120, 0x121], // current batting-order spot 1-9 of each team
   lineup: [0x640, 0x650], // 16 bytes per team by roster slot: spot 1-9, 0 = bench, 0xFF = taken out

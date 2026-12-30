@@ -136,10 +136,12 @@ export async function startApp() {
     }
   }
 
+  // While the pinch-hit prompt is up, game buttons answer it (A / Start = yes, B / Select = no) and the menu
+  // stays shut (the game is paused for the prompt).
   const sink = {
-    down: (b, p) => { if (!inputBlocked()) state.emu?.down(b, p) },
+    down: (b, p) => { if (ratings.promptInput(b)) return; if (!inputBlocked()) state.emu?.down(b, p) },
     up: (b, p) => { if (!inputBlocked()) state.emu?.up(b, p) },
-    menu: () => openMenu(),
+    menu: () => { if (!ratings.promptOpen()) openMenu() },
   }
   // Let go of every button (when the roster opens, so nothing stays held in the game).
   function releaseAll() {
@@ -148,7 +150,7 @@ export async function startApp() {
 
   async function attachInputs() {
     detachInputs()
-    state.detachKeys = attachKeyboard(window, sink, () => state.keymap, openMenu, { blocked: inputBlocked })
+    state.detachKeys = attachKeyboard(window, sink, () => state.keymap, sink.menu, { blocked: inputBlocked })
     const touchWanted = matchMedia('(pointer: coarse)').matches || (await store.getSetting('forceTouch', false))
     if (touchWanted) state.touch = mountTouchControls($('#touch'), sink, { vibrate: await store.getSetting('vibrate', true) })
     document.body.classList.toggle('has-touch', touchWanted)
@@ -170,7 +172,11 @@ export async function startApp() {
     }))
   }
   async function ratingsSettings() {
-    return { cards: await store.getSetting('ratings-cards', settingDefault('ratings-cards')), raw: await store.getSetting('ratings-raw', settingDefault('ratings-raw')) }
+    return {
+      cards: await store.getSetting('ratings-cards', settingDefault('ratings-cards')),
+      raw: await store.getSetting('ratings-raw', settingDefault('ratings-raw')),
+      pinch: await store.getSetting('ratings-pinch', settingDefault('ratings-pinch')),
+    }
   }
 
   async function stopGame() {

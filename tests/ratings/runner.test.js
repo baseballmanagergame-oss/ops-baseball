@@ -44,6 +44,16 @@ describe('ratings runner', () => {
     const r = createRatingsRunner({ load: async () => ({}) })
     expect(r.rosterOpen()).toBe(false)
     expect(r.canOpenRoster()).toBe(false)
+    expect(r.promptOpen()).toBe(false)
+    expect(r.promptInput('a')).toBe(false)
     r.setSettings({}); r.openRoster(); r.stop()
+  })
+  it('passes the pinch-hit prompt through to the running instance', async () => {
+    const inst = { ...instance(), promptOpen: () => true, promptInput: vi.fn(() => true) }
+    const r = createRatingsRunner({ load: async () => ({ startRatings: () => inst }) })
+    await r.start(() => ({}))
+    expect(r.promptOpen()).toBe(true)
+    expect(r.promptInput('b')).toBe(true)
+    expect(inst.promptInput).toHaveBeenCalledWith('b')
   })
 })

@@ -254,3 +254,26 @@ PC check in the app: the Roster button appeared on the relief screen, the roster
 returned to the same relief screen (phase 17), choosing a reliever went on to the at-bat and hid the button. In a
 following timeout, AT BAT was on the batter's row (batting and fielding tabs of the batting team) and PITCHING on
 the new pitcher's row (pitching tab, and spot 9 on his team's batting tab), drawn in the game font.
+
+## Pinch-hit prompt: inning and calling time
+
+**Confirmed** in the code and on the PC (1P game, human team A).
+
+| Address | Meaning | Evidence |
+| --- | --- | --- |
+| `$0114` | **Inning**, 1 at the first pitch of the game; +1 when team B's half ends (no upper limit in that code, so extra innings keep counting). Top or bottom comes from `$0115` (0 = top, `$10` = bottom) | Game start sets it to 1; the half-inning change code adds 1 only on the switch from team B batting to team A. Seen live: top 1 -> bottom 1 -> top 2 with 1 -> 1 -> 2 |
+| `$017D` | Batting side as 0 / 1 (the same flip as `$0115`) | Set next to `$0115` at each half-inning change |
+| `$000B` / `$000C` | Buttons newly pressed this frame on pad 1 / pad 2 | Written by the pad reading code in the fixed bank |
+
+- **Calling time:** the at-bat code checks pad 1's newly pressed Start (`$0B` bit `$10`) and toggles `$0198`. Pad 2's
+  Start is not checked there, so in every mode only pad 1 calls a timeout. (The computer calls its own timeouts
+  through two request flags, `$E0` / `$E1`.) Once TIME is up, the A button of a human pad opens that side's menu.
+- **When Start works:** in phase 7 (batter in the box, no pitch yet). On the PC, Start pressed right as phase 7
+  began, and 0.7 s into it, brought up TIME (3 of 3). At 1.3 s the computer had already pitched (phase 8), and Start
+  did nothing. So the app pauses within one poll (100 ms) of the pitcher's phase 7, and on YES it resumes and holds
+  pad 1's Start for 100 ms at once.
+
+PC check in the app: with the inning set to 1 and the pitcher sent up next, no prompt. With the inning set to 7:
+the prompt appeared at the pitcher's phase 7, with the game paused (no RAM change in 3 s). YES (button, and the A key)
+resumed and opened TIME with the Roster button. NO (a real Escape key press) let him bat (pitches followed), with
+no second prompt in that at-bat and no game menu.

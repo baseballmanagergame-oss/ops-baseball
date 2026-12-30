@@ -11,10 +11,13 @@ import { createCardController } from './card-controller.js'
 import { mountCards } from './cards.js'
 import { openRoster } from './roster.js'
 import { loadGameFont } from '../game-font.js'
+import { createPinchDecider, mountPinchPrompt } from './pinch-prompt.js'
 import statsData from '../../data/rbi-stats.json'
 import ratingsData from '../../data/rbi-ratings.json'
 
 export const POLL_MS = 100
+// How long the app holds Start to call time for the player (several frames, so the game sees it).
+export const PRESS_MS = 100
 const POSITIONS = 8
 const PICTURE_ASPECT = 64 / 49 // RetroArch draws NES pixels 8:7 wide: picture width = height x 64/49
 const CARD_BAR_PX = 150 // side bar needed for a card
@@ -56,12 +59,12 @@ function teamData(t, all) {
 export function startRatings({
   emu, romBytes, crc, settings = {}, onRoster = () => {}, now = () => Date.now(), measure = measureDom,
   el = document.querySelector('#ratings-cards'), rosterEl = document.querySelector('#roster'),
-  rosterBtn = document.querySelector('#ratings-roster'),
+  rosterBtn = document.querySelector('#ratings-roster'), promptEl = document.querySelector('#pinch-prompt'),
 }) {
-  const none = { stop() {}, setSettings() {}, canOpenRoster: () => false, openRoster() {}, rosterOpen: () => false }
+  const none = { stop() {}, setSettings() {}, canOpenRoster: () => false, openRoster() {}, rosterOpen: () => false, promptOpen: () => false, promptInput: () => false }
   if (crc !== PATCHABLE_CRC || !el) return none
 
-  let opts = { cards: true, raw: false, ...settings }
+  let opts = { cards: true, raw: false, pinch: true, ...settings }
   const players = readPlayers(romBytes)
   const all = { players, grades: computeGrades(players, ratingsData, { pitcherBatting: readPitcherBatting(romBytes) }) }
   const font = loadGameFont(romBytes)
@@ -75,6 +78,28 @@ export function startRatings({
   let roster = null // the open roster screen
 
   const cards = mountCards(el)
+
+  // Pinch-hit prompt (onRoster(true / false) also brackets it, so held buttons are let go while it is up).
+  const pinch = createPinchDecider()
+  let pressTimer = null
+  const prompt = promptEl ? mountPinchPrompt(promptEl, { font, onAnswer }) : null
+  function onAnswer(yes) {
+    onRoster(false)
+    if (stopped) return
+    emu.resume()
+    if (!yes) return
+    // Call time for the player: R.B.I. takes a timeout only from pad 1's Start, in every mode.
+    emu.down('start', 1)
+    pressTimer = setTimeout(() => { pressTimer = null; emu.up('start', 1) }, PRESS_MS)
+  }
+  function askPinch(s) {
+    if (!prompt || stopped || roster || prompt.isOpen()) return
+    if (!pinch.update(s) || !opts.pinch) return
+    pinch.answered()
+    emu.pause()
+    onRoster(true)
+    prompt.show()
+  }
   const onBtn = () => showRoster()
   rosterBtn?.addEventListener('click', onBtn)
   // The roster opens on the TIME screen and on a substitution screen the game requires (no timeout).
@@ -127,6 +152,7 @@ export function startRatings({
       if (!ram) { last = null; cards.hide(); if (rosterBtn) rosterBtn.hidden = true; return }
       last = readGameState(ram.dump(), { players })
       draw(last)
+      askPinch(last)
     } catch {
       cards.hide() // never let a bad read reach the game
       if (rosterBtn) rosterBtn.hidden = true
@@ -141,9 +167,13 @@ export function startRatings({
     canOpenRoster,
     openRoster: showRoster,
     rosterOpen: () => !!roster,
+    promptOpen: () => !!prompt?.isOpen(),
+    promptInput: (button) => !!prompt?.input(button),
     stop() {
       stopped = true
       clearInterval(timer)
+      prompt?.destroy()
+      if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; emu.up('start', 1) }
       roster?.close()
       cards.destroy()
       el.classList.remove('no-room')
