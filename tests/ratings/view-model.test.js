@@ -99,6 +99,14 @@ describe('rosterRows', () => {
     // default: slot 12 is the lineup pitcher
     expect(rosterRows({ ...ctx, tab: 'batting' }).map((r) => r.slot).slice(8, 9)).toEqual([12])
   })
+  it('tags: AT BAT on the batter\'s row, PITCHING on the pitcher in the game, on every tab that lists him', () => {
+    const cur = { batter: 3, pitcher: 12 }
+    const tagged = (tab) => rosterRows({ ...ctx, tab, current: cur }).filter((r) => r.tag).map((r) => [r.slot, r.tag, r.current])
+    expect(tagged('batting')).toEqual([[3, 'AT BAT', true], [12, 'PITCHING', true]])
+    expect(tagged('fielding')).toEqual([[3, 'AT BAT', true]])
+    expect(tagged('pitching')).toEqual([[12, 'PITCHING', true]])
+    expect(rosterRows({ ...ctx, tab: 'batting' }).every((r) => r.tag == null && !r.current)).toBe(true)
+  })
   it('fielding: position from posmap; the mark comes from the ratings data oop flag', () => {
     const rows = rosterRows({ ...ctx, tab: 'fielding' })
     expect(rows[0]).toMatchObject({ position: 'CF', outOfPosition: false })

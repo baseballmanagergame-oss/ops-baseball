@@ -62,24 +62,29 @@ const recordText = (slot, s) => { const [label, v] = record(slot, s); return lab
 // oop: that team's 16 flags from data/rbi-ratings.json (fielding values are the out-of-position penalty).
 // lineupPitcher: this team's pitcher in the game (bats in spot 9); the batting tab lists him after the 8 starters.
 export function rosterRows({ players, stats, grades, posmap, oop = null, tab, used = null, current = {}, stamina = null, staminaStart = null, lineupPitcher = 12 }) {
-  const base = (slot) => ({ slot, name: players[slot].name, used: used?.has(slot) ?? false })
+  // tag: 'AT BAT' on the batter's row, 'PITCHING' on the pitcher in the game, wherever his row is listed.
+  const tagOf = (slot) => (current.batter === slot ? 'AT BAT' : current.pitcher === slot ? 'PITCHING' : null)
+  const base = (slot) => {
+    const tag = tagOf(slot)
+    return { slot, name: players[slot].name, used: used?.has(slot) ?? false, tag, current: tag != null }
+  }
   const fieldPos = (slot) => (slot < 8 ? positionOf(posmap, slot + 1) : stats[slot]?.pos ?? null)
   if (tab === 'batting') {
     const lp = lineupPitcher >= 12 && lineupPitcher < 16 ? lineupPitcher : 12
     const order = [0, 1, 2, 3, 4, 5, 6, 7, lp, 8, 9, 10, 11, ...[12, 13, 14, 15].filter((x) => x !== lp)]
     return order.map((slot) => {
       const s = battingStats(slot, stats)
-      return { ...base(slot), current: current.batter === slot, position: slot >= 12 ? 'P' : fieldPos(slot), side: players[slot].bats ?? null, avg: fmt.avg(s?.avg), hr: fmt.num(s?.hr), rbi: fmt.num(s?.rbi), ops: fmt.avg(s?.ops), sbcs: fmt.sbcs(s?.sb, s?.cs), grades: gradeCells(grades[slot], BAT) }
+      return { ...base(slot), position: slot >= 12 ? 'P' : fieldPos(slot), side: players[slot].bats ?? null, avg: fmt.avg(s?.avg), hr: fmt.num(s?.hr), rbi: fmt.num(s?.rbi), ops: fmt.avg(s?.ops), sbcs: fmt.sbcs(s?.sb, s?.cs), grades: gradeCells(grades[slot], BAT) }
     })
   }
   if (tab === 'fielding') {
     return [...Array(12).keys()].map((slot) => {
-      return { ...base(slot), current: false, position: fieldPos(slot), outOfPosition: !!oop?.[slot], grades: gradeCells(grades[slot], FIELD) }
+      return { ...base(slot), position: fieldPos(slot), outOfPosition: !!oop?.[slot], grades: gradeCells(grades[slot], FIELD) }
     })
   }
   return [12, 13, 14, 15].map((slot) => {
     const s = stats[slot]
     const live = current.pitcher === slot
-    return { ...base(slot), current: live, role: slot < 14 ? 'SP' : 'RP', side: players[slot].throws ?? null, record: recordText(slot, s), era: fmt.era(s?.era), k: fmt.num(s?.k), whip: fmt.era(s?.whip), grades: gradeCells(grades[slot], [...PITCH, ['Stamina', 'stamina']]), stamina: live ? staminaBar(stamina, staminaStart) : null }
+    return { ...base(slot), role: slot < 14 ? 'SP' : 'RP', side: players[slot].throws ?? null, record: recordText(slot, s), era: fmt.era(s?.era), k: fmt.num(s?.k), whip: fmt.era(s?.whip), grades: gradeCells(grades[slot], [...PITCH, ['Stamina', 'stamina']]), stamina: live ? staminaBar(stamina, staminaStart) : null }
   })
 }

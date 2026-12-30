@@ -20,6 +20,7 @@ const tabs = () => [...dialog.querySelectorAll('[data-tab]')]
 const activeTab = () => dialog.querySelector('[data-tab][aria-selected=true]').dataset.tab
 const heads = () => [...dialog.querySelectorAll('thead th')].map((t) => t.textContent)
 const names = () => [...dialog.querySelectorAll('tbody tr')].map((r) => r.querySelector('.ro-name').textContent)
+const tags = () => [...dialog.querySelectorAll('tbody tr')].map((r) => r.querySelector('.ro-tag')?.getAttribute('aria-label') ?? null)
 
 describe('roster screen', () => {
   it('tabs are always Batting, Fielding, Pitching', () => {
@@ -72,6 +73,23 @@ describe('roster screen', () => {
     expect([...rows].map((r) => r.classList.contains('current'))).toEqual(rows.length ? [...rows].map((_, i) => i === 3) : [])
     dialog.querySelector('[data-action=team]').click(); dialog.querySelector('[data-tab=pitching]').click()
     expect(dialog.querySelector('tbody tr').classList.contains('current')).toBe(true)
+  })
+  it('tags the batter AT BAT and the pitcher in the game PITCHING, on both teams\' tabs', () => {
+    open({ current: [{ batter: 3 }, { pitcher: 12 }] })
+    expect(tags().filter(Boolean)).toEqual(['AT BAT'])
+    expect(tags()[3]).toBe('AT BAT')
+    dialog.querySelector('[data-action=team]').click() // the fielding team, batting tab: his pitcher bats 9th
+    expect(tags()[8]).toBe('PITCHING')
+    dialog.querySelector('[data-tab=pitching]').click()
+    expect(tags()).toEqual(['PITCHING', null, null, null])
+  })
+  it('draws the tags with the game font when given one, plain text otherwise', () => {
+    const font = { glyph: () => new Uint8Array(64), has: () => true }
+    const drawn = []
+    open({ font, drawText: (f, text) => { drawn.push([f, text]); const s = document.createElement('span'); s.setAttribute('aria-label', text); return s } })
+    expect(drawn).toEqual([[font, 'AT BAT']])
+    open()
+    expect(dialog.querySelector('.ro-tag').textContent).toBe('AT BAT')
   })
   it('greys used players when used is given, not when null', () => {
     open({ used: [new Set([5]), new Set()] })

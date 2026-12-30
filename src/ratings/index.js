@@ -10,6 +10,7 @@ import { batterCard, pitcherCard } from './view-model.js'
 import { createCardController } from './card-controller.js'
 import { mountCards } from './cards.js'
 import { openRoster } from './roster.js'
+import { loadGameFont } from '../game-font.js'
 import statsData from '../../data/rbi-stats.json'
 import ratingsData from '../../data/rbi-ratings.json'
 
@@ -63,6 +64,7 @@ export function startRatings({
   let opts = { cards: true, raw: false, ...settings }
   const players = readPlayers(romBytes)
   const all = { players, grades: computeGrades(players, ratingsData, { pitcherBatting: readPitcherBatting(romBytes) }) }
+  const font = loadGameFont(romBytes)
   const teams = new Map()
   const team = (t) => { if (!teams.has(t)) teams.set(t, teamData(t, all)); return teams.get(t) }
 
@@ -94,7 +96,7 @@ export function startRatings({
       staminaStart: side === fielding ? s.staminaStart : null,
     }))
     roster = openRoster({
-      el: rosterEl, teams: sides, humanTeam: s.humanTeam, battingTeam: s.batting, current, used: s.used, raw: opts.raw,
+      el: rosterEl, teams: sides, humanTeam: s.humanTeam, battingTeam: s.batting, current, used: s.used, raw: opts.raw, font,
       onClose: () => { roster = null; onRoster(false); if (!stopped) emu.resume() },
     })
     if (rosterBtn) rosterBtn.hidden = true

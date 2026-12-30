@@ -1,6 +1,9 @@
 // Full roster screen: a dialog with tabs Batting · Fielding · Pitching and a switch between the two teams.
 // Rows come from view-model.js rosterRows; grade chips reuse the card styles (.rc-chip, .rc-raw, .rc-bar).
 import { rosterRows } from './view-model.js'
+import { gameText } from '../game-font.js'
+
+const TAG_COLOR = [255, 214, 102]
 
 const TABS = [['batting', 'Batting'], ['fielding', 'Fielding'], ['pitching', 'Pitching']]
 const COLUMNS = {
@@ -34,7 +37,7 @@ function staminaBar(st) {
   return bar
 }
 
-function rowEl(tab, r, showRaw) {
+function rowEl(tab, r, showRaw, drawTag) {
   const tr = h('tr')
   tr.classList.toggle('current', !!r.current)
   tr.classList.toggle('used', !!r.used)
@@ -44,7 +47,10 @@ function rowEl(tab, r, showRaw) {
     if (r.outOfPosition) { const m = h('span', 'ro-oop', '*'); m.title = 'Fielding values are the out-of-position ones'; pos.append(m) }
     tr.append(pos)
   }
-  text(r.name, 'ro-name')
+  const nameCell = h('td', 'ro-namecell')
+  nameCell.append(h('span', 'ro-name', r.name ?? '—'))
+  if (r.tag) nameCell.append(drawTag(r.tag))
+  tr.append(nameCell)
   if (tab === 'batting') { text(r.side); text(r.avg); text(r.hr); text(r.rbi); text(r.ops); text(r.sbcs) }
   if (tab === 'pitching') { text(r.side); text(r.record); text(r.era); text(r.k); text(r.whip) }
   r.grades.forEach((gc, i) => {
@@ -57,8 +63,14 @@ function rowEl(tab, r, showRaw) {
 
 // teams: [side 0, side 1], each { label, players, stats, grades, posmap, oop, stamina, staminaStart } (16 entries
 // per list, index = roster slot). humanTeam / battingTeam: 0 | 1 | null. current: per side { batter, pitcher }
-// slots. used: per side a Set of slots taken out, or null when unknown (no greying).
-export function openRoster({ el = document.querySelector('#roster'), teams, humanTeam = null, battingTeam = null, current = [{}, {}], used = null, raw = false, onClose = () => {} }) {
+// slots. used: per side a Set of slots taken out, or null when unknown (no greying). font: the game font
+// (game-font.js loadGameFont) for the AT BAT / PITCHING tags, or null for plain text.
+export function openRoster({ el = document.querySelector('#roster'), teams, humanTeam = null, battingTeam = null, current = [{}, {}], used = null, raw = false, font = null, drawText = gameText, onClose = () => {} }) {
+  const drawTag = (text) => {
+    const t = drawText(font, text, { color: TAG_COLOR, scale: 2 })
+    t.classList.add('ro-tag')
+    return t
+  }
   let side = humanTeam ?? 0
   let tab = humanTeam != null && battingTeam != null && humanTeam !== battingTeam ? 'pitching' : 'batting'
   let closed = false
@@ -88,7 +100,7 @@ export function openRoster({ el = document.querySelector('#roster'), teams, huma
     for (const c of COLUMNS[tab]) hr.append(h('th', null, c))
     const thead = h('thead'); thead.append(hr)
     const tbody = h('tbody')
-    for (const r of rows) tbody.append(rowEl(tab, r, raw))
+    for (const r of rows) tbody.append(rowEl(tab, r, raw, drawTag))
     table.append(thead, tbody)
     const wrap = h('div', 'ro-scroll'); wrap.append(table)
     el.replaceChildren(head, bar, wrap)
