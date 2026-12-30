@@ -24,7 +24,7 @@ const hs = { avg: 0.29, hr: 22, rbi: 100, ops: 0.805, sb: 5, cs: 2, pos: 'CF' }
 const stats = Array.from({ length: 16 }, (_, s) => (s < 12 ? { ...hs, pos: s === 1 ? '1B' : 'CF' } : { w: 17, l: 9, sv: s < 14 ? 0 : 12, era: 3.04, k: 158, whip: 1.18, role: s < 14 ? 'SP' : 'RP' }))
 const grades = Array.from({ length: 16 }, (_, s) => (s < 12
   ? { contact: g('B', 9), power: g('A', 900), speed: g('C', 130), range: g('B', 4), arm: g('C', 0), error: g('D', 9), velocity: null, curve: null, sinker: null, stamina: null }
-  : { contact: null, power: null, speed: null, range: null, arm: null, error: null, velocity: g('A', 200), curve: g('B', '9/3'), sinker: g('C', 5), stamina: g('A', 50) }))
+  : { contact: g('F', 64), power: g('F', 640), speed: g('D', 120), range: null, arm: null, error: null, velocity: g('A', 200), curve: g('B', '9/3'), sinker: g('C', 5), stamina: g('A', 50) }))
 const oop = Array.from({ length: 16 }, (_, s) => s === 1)
 const ctx = { players, stats, grades, posmap, oop }
 
@@ -48,10 +48,13 @@ describe('batterCard', () => {
     const noPos = stats.map((x, s) => (s === 9 ? { ...x, pos: null } : x))
     expect(batterCard({ ...ctx, stats: noPos, slot: 9, spot: 9 }).position).toBe('PH')
   })
-  it('a pitcher batting shows dashes for grades', () => {
+  it('a pitcher batting shows his batting grades (fixed values) and his own batting stats, else dashes', () => {
     const c = batterCard({ ...ctx, slot: 12, spot: 9 })
     expect(c.position).toBe('P')
-    expect(c.grades.map((x) => x[1])).toEqual(['—', '—', '—'])
+    expect(c.grades).toEqual([['Contact', 'F', 64], ['Power', 'F', 640], ['Speed', 'D', 120]])
+    expect(c.line.map((x) => x[1])).toEqual(['—', '—', '—', '—', '—'])
+    const withBat = stats.map((x, s) => (s === 12 ? { ...x, bat: { avg: 0.141, hr: 1, rbi: 5, ops: 0.326, sb: 0, cs: 0 } } : x))
+    expect(batterCard({ ...ctx, stats: withBat, slot: 12, spot: 9 }).line).toEqual([['AVG', '.141'], ['HR', '1'], ['RBI', '5'], ['OPS', '.326'], ['SB-CS', '0-0']])
   })
   it('unmatched player: stats are dashes, grades still show', () => {
     const c = batterCard({ ...ctx, stats: stats.map(() => null), slot: 0, spot: 1 })
@@ -77,14 +80,24 @@ describe('pitcherCard', () => {
 })
 
 describe('rosterRows', () => {
-  it('batting: 8 starters then 4 bench, used and current marked', () => {
+  it('batting: 8 starters, the pitcher, 4 bench, the other pitchers; used and current marked', () => {
     const rows = rosterRows({ ...ctx, tab: 'batting', used: new Set([2]), current: { batter: 3 } })
-    expect(rows.map((r) => r.slot)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+    expect(rows.map((r) => r.slot)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 12, 8, 9, 10, 11, 13, 14, 15])
     expect(rows[0]).toMatchObject({ position: 'CF', side: 'L', avg: '.290', hr: '22', rbi: '100', ops: '.805', sbcs: '5-2' })
     expect(rows[0].grades.map((x) => x[0])).toEqual(['Contact', 'Power', 'Speed'])
     expect(rows[2].used).toBe(true)
     expect(rows[3].current).toBe(true)
-    expect(rows[8].position).toBe('CF') // bench: his own position
+    expect(rows[9].position).toBe('CF') // bench: his own position
+  })
+  it('batting includes the pitchers: 8 starters, the team\'s current pitcher (spot 9), the bench, then the other pitchers', () => {
+    const rows = rosterRows({ ...ctx, tab: 'batting', lineupPitcher: 14 })
+    expect(rows.map((r) => r.slot)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 14, 8, 9, 10, 11, 12, 13, 15])
+    const p = rows[8]
+    expect(p).toMatchObject({ position: 'P', avg: '—', sbcs: '—' })
+    expect(p.grades).toEqual([['CON', 'F', 64], ['POW', 'F', 640], ['SPD', 'D', 120]].map(([, gr, raw], i) => [['Contact', 'Power', 'Speed'][i], gr, raw]))
+    expect(rows[13].position).toBe('P')
+    // default: slot 12 is the lineup pitcher
+    expect(rosterRows({ ...ctx, tab: 'batting' }).map((r) => r.slot).slice(8, 9)).toEqual([12])
   })
   it('fielding: position from posmap; the mark comes from the ratings data oop flag', () => {
     const rows = rosterRows({ ...ctx, tab: 'fielding' })

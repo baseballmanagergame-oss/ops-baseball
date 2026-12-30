@@ -13,9 +13,25 @@ export function gradeByRank(values, { lowerIsBetter = false } = {}) {
     let below = 0, equal = 0
     for (const o of present) { if (o < k) below++; else if (o === k) equal++ }
     const pct = n <= 1 ? 0.5 : (below + (equal - 1) / 2) / (n - 1)
-    return { grade: pct >= 0.9 ? 'A' : pct >= 0.65 ? 'B' : pct >= 0.35 ? 'C' : pct >= 0.1 ? 'D' : 'F', raw: v }
+    return { grade: letter(pct), raw: v }
   })
 }
+
+// Grades one value against a population it is not part of (same cut points): percentile = (members strictly
+// worse + half the members equal) / count. Used for the pitchers' fixed batting values against the hitters.
+export function gradeAgainst(value, values, { lowerIsBetter = false } = {}) {
+  if (value == null) return null
+  const key = (v) => (lowerIsBetter ? -v : v)
+  const present = values.filter((v) => v != null).map(key)
+  if (!present.length) return null
+  const k = key(value)
+  let below = 0, equal = 0
+  for (const o of present) { if (o < k) below++; else if (o === k) equal++ }
+  const pct = (below + equal / 2) / present.length
+  return { grade: letter(pct), raw: value }
+}
+
+const letter = (pct) => (pct >= 0.9 ? 'A' : pct >= 0.65 ? 'B' : pct >= 0.35 ? 'C' : pct >= 0.1 ? 'D' : 'F')
 
 const isPitcher = (p) => p.role === 'pitcher'
 
@@ -29,7 +45,9 @@ const isStarter = (p) => p.slot < 14
 // { grade, raw } or null ("—"). Hitting and fielding rank over the 120 hitters; pitching over the 40 pitchers.
 const merge = (a, b) => a.map((x, i) => x ?? b[i])
 
-export function computeGrades(players, ratings, { staminaGroups = STAMINA_GROUPS } = {}) {
+// pitcherBatting: readPitcherBatting() output; pitchers' Contact / Power / Speed are those fixed values graded
+// against the hitters (pitchers are not added to the hitters' population). null: pitchers get no batting grades.
+export function computeGrades(players, ratings, { staminaGroups = STAMINA_GROUPS, pitcherBatting = null } = {}) {
   const hit = (f) => players.map((p) => (isPitcher(p) ? null : f(p)))
   const pit = (f) => players.map((p) => (isPitcher(p) ? f(p) : null))
   // A hitter with error byte 0 has no fielding rating (the team's value applies): no grades.
@@ -50,9 +68,17 @@ export function computeGrades(players, ratings, { staminaGroups = STAMINA_GROUPS
       ? gradeByRank(pit((p) => p.stamina))
       : merge(gradeByRank(pit((p) => (isStarter(p) ? p.stamina : null))), gradeByRank(pit((p) => (isStarter(p) ? null : p.stamina)))),
   }
+  const hitterValues = (f) => players.filter((p) => !isPitcher(p)).map(f)
+  const pb = pitcherBatting
+  const pitcherBat = pb && {
+    contact: gradeAgainst(pb.contact, hitterValues((p) => p.contact), { lowerIsBetter: true }),
+    power: gradeAgainst(pb.power, hitterValues((p) => p.power)),
+    speed: gradeAgainst(pb.speed, hitterValues((p) => p.speed)),
+  }
   return players.map((p, i) => {
     const g = {}
     for (const [k, col] of Object.entries(cols)) g[k] = col[i]
+    if (pitcherBat && isPitcher(p)) Object.assign(g, pitcherBat)
     if (g.curve) g.curve = { grade: g.curve.grade, raw: `${p.curve.right}/${p.curve.left}` }
     return g
   })

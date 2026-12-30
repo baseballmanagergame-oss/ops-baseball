@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { makeTestRom } from '../fixtures/make-test-rom.js'
-import { PLAYER_TABLE, RECORD_SIZE, FIELDS } from '../../src/ratings/rbi-layout.js'
-import { readPlayers, readField } from '../../src/ratings/rom-players.js'
+import { PLAYER_TABLE, RECORD_SIZE, FIELDS, PITCHER_BATTING, LDA_IMMEDIATE } from '../../src/ratings/rbi-layout.js'
+import { readPlayers, readField, readPitcherBatting } from '../../src/ratings/rom-players.js'
 
 const rom = () => makeTestRom({ prgBanks: 4, chrBanks: 4, mapper: 4, fill: 0 })
 const recAt = (team, slot) => PLAYER_TABLE + (team * 16 + slot) * RECORD_SIZE
@@ -62,5 +62,24 @@ describe('readPlayers', () => {
     expect(readField(rec, FIELDS.sinker)).toBe(0xa)
     expect(readField(rec, FIELDS.throws)).toBe(1)
     expect(readField(rec, FIELDS.power)).toBe(0x0201)
+  })
+})
+
+describe('readPitcherBatting', () => {
+  // Synthetic: each fixed value is the operand of an LDA-immediate in the code; our own test numbers.
+  function withFixed(r, { avg = 3, hr = 1, contact = 0x33, power = 0x0123, speed = 0x44 } = {}) {
+    const put = (off, v) => { r[off - 1] = LDA_IMMEDIATE; r[off] = v }
+    put(PITCHER_BATTING.avg, avg); put(PITCHER_BATTING.hr, hr); put(PITCHER_BATTING.contact, contact)
+    put(PITCHER_BATTING.power[0], power & 0xff); put(PITCHER_BATTING.power[1], power >> 8); put(PITCHER_BATTING.speed, speed)
+    return r
+  }
+  it('reads the fixed values every pitcher bats with', () => {
+    expect(readPitcherBatting(withFixed(rom()))).toEqual({ avg: 0.153, hr: 1, contact: 0x33, power: 0x0123, speed: 0x44 })
+  })
+  it('gives null when the code there is not what we expect (another ROM)', () => {
+    const r = withFixed(rom())
+    r[PITCHER_BATTING.speed - 1] = 0xea
+    expect(readPitcherBatting(r)).toBeNull()
+    expect(readPitcherBatting(new Uint8Array(100))).toBeNull()
   })
 })

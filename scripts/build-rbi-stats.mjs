@@ -7,7 +7,8 @@
 //   hitters (slots 0-11):  { avg, hr, rbi, ops, sb, cs, pos }   cs null when the season did not record it;
 //                          pos = BaseballSim's position for him (for the out-of-position mark)
 //   pitchers (slots 12-15): { w, l, sv, era, k, whip, role }    role SP (slots 12-13) or RP (14-15);
-//                          k = round(K/9 x IP / 9), IP's .1/.2 meaning thirds
+//                          k = round(K/9 x IP / 9), IP's .1/.2 meaning thirds;
+//                          bat = { avg, hr, rbi, ops, sb, cs } his own batting line, only when the season has it
 // No names: only our own numbers.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -58,7 +59,11 @@ export function buildStats(map, load) {
         players.push(row ? hitterStats(row) : null)
       } else {
         const row = load(p.season, 'pitching.csv').find((r) => r.BrID === p.id)
-        players.push(row ? pitcherStats(row, s < 14 ? 'SP' : 'RP') : null)
+        const stats = row ? pitcherStats(row, s < 14 ? 'SP' : 'RP') : null
+        // His own batting line, when the season's batting file has him (mostly NL starters).
+        const batRow = load(p.season, 'batting.csv').find((r) => r.BrID === p.id)
+        if (stats && batRow) { const { pos, ...bat } = hitterStats(batRow); stats.bat = bat }
+        players.push(stats)
       }
     })
   }

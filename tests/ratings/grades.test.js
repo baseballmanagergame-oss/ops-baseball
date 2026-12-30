@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { gradeByRank, computeGrades } from '../../src/ratings/grades.js'
+import { gradeByRank, gradeAgainst, computeGrades } from '../../src/ratings/grades.js'
 
 describe('gradeByRank', () => {
   it('grades by rank with ties and nulls', () => {
@@ -13,6 +13,18 @@ describe('gradeByRank', () => {
   })
   it('lower is better when asked, raw keeps the real value', () => {
     expect(gradeByRank([3, 7], { lowerIsBetter: true }).map((g) => [g.grade, g.raw])).toEqual([['A', 3], ['F', 7]])
+  })
+})
+
+describe('gradeAgainst', () => {
+  it('grades a value against a population it is not part of', () => {
+    const pop = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    expect(gradeAgainst(0, pop)).toEqual({ grade: 'F', raw: 0 })
+    expect(gradeAgainst(11, pop).grade).toBe('A')
+    expect(gradeAgainst(5.5, pop).grade).toBe('C')
+    expect(gradeAgainst(11, pop, { lowerIsBetter: true }).grade).toBe('F')
+    expect(gradeAgainst(null, pop)).toBeNull()
+    expect(gradeAgainst(3, [])).toBeNull()
   })
 })
 
@@ -41,6 +53,18 @@ describe('computeGrades', () => {
     expect(g[12].contact).toBeNull()
     expect(g[12].range).toBeNull()
     expect(g[0].velocity).toBeNull()
+  })
+  it('pitchers get batting grades from the fixed pitcher values, ranked against the hitters only', () => {
+    const fixed = { avg: 0.15, hr: 0, contact: 100, power: 100, speed: 200 }
+    const gp = computeGrades(synth(), ratings, { pitcherBatting: fixed })
+    expect(gp[12].contact).toEqual({ grade: 'F', raw: 100 }) // worse penalty than any hitter
+    expect(gp[12].power).toEqual({ grade: 'F', raw: 100 })
+    expect(gp[12].speed).toEqual({ grade: 'A', raw: 200 })
+    expect(gp[5 * 16 + 15].speed.grade).toBe('A') // same for every pitcher
+    expect([gp[12].range, gp[12].arm, gp[12].error]).toEqual([null, null, null])
+    // the hitters' own grades do not change (pitchers are not added to the population)
+    expect(gp.slice(0, 12)).toEqual(g.slice(0, 12))
+    expect(gp[9 * 16 + 11].speed).toEqual(g[9 * 16 + 11].speed)
   })
   it('curve grade is on the sum, raw shows right/left', () => {
     expect(g[9 * 16 + 15].curve.raw).toBe('5/1')

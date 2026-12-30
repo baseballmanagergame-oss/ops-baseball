@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { hitterStats, pitcherStats, ipToInnings } from '../scripts/build-rbi-stats.mjs'
+import { hitterStats, pitcherStats, ipToInnings, buildStats } from '../scripts/build-rbi-stats.mjs'
 
 describe('row converters', () => {
   test('hitterStats', () => {
@@ -18,6 +18,19 @@ describe('row converters', () => {
   test('pitcherStats: K from K/9 and IP', () => {
     expect(pitcherStats({ W: '17', L: '9', SV: '0', ERA: '3.04', WHIP: '1.18', 'K/9': '7.1', IP: '200.2' }, 'SP'))
       .toEqual({ w: 17, l: 9, sv: 0, era: 3.04, k: 158, whip: 1.18, role: 'SP' })
+  })
+})
+
+describe('buildStats', () => {
+  test('pitchers get a bat object when the season batting file has them, without pos', () => {
+    const map = { teams: [{ slot: 0, season: 'S', players: Array.from({ length: 16 }, (_, s) => ({ id: `p${s}`, season: 'S' })) }] }
+    const bat = (id) => ({ BrID: id, BA: '0.1', OBP: '0.12', SLG: '0.15', HR: '0', RBI: '3', SB: '0', CS: '0', Pos: 'SP' })
+    const pit = (id) => ({ BrID: id, W: '10', L: '5', SV: '0', ERA: '3.00', SO9: '6', IP: '180', WHIP: '1.2' })
+    const files = { 'batting.csv': [...Array(12).keys()].map((s) => bat(`p${s}`)).concat([bat('p12')]), 'pitching.csv': [12, 13, 14, 15].map((s) => pit(`p${s}`)) }
+    const { players } = buildStats(map, (_, f) => files[f])
+    expect(players[12].bat).toEqual({ avg: 0.1, hr: 0, rbi: 3, ops: 0.27, sb: 0, cs: 0 })
+    expect(players[13].bat).toBeUndefined()
+    expect(players[0].bat).toBeUndefined()
   })
 })
 

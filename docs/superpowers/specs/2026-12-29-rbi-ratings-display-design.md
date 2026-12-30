@@ -63,8 +63,10 @@ Computed in the app from the values read from the owner's ROM (and from `data/rb
 - Pitching grades (Velocity, Curve, Sinker, Stamina) rank against all R.B.I. pitchers. Velocity uses the fast
   pitch speed unless research shows another value fits better.
 - Fielding grades (Range, Arm, Error) rank against all rated fielders. Error: A = fewest errors.
-- Pitchers show a dash for batting grades they do not have and for all fielding grades (they keep the game's
-  default fielding).
+- Pitchers bat with fixed values the game uses for every pitcher; their Contact, Power and Speed grades are
+  those values (read from the owner's ROM at run time) ranked against the hitters, without adding them to the
+  hitters' population. No note on screen. Pitchers show a dash for all fielding grades (they keep the game's
+  default fielding). Owner decision, 2026-12-30.
 - A "Show raw values" switch in the menu shows R.B.I.'s actual number beside each grade.
 
 ## 4. In the app
@@ -89,7 +91,9 @@ Computed in the app from the values read from the owner's ROM (and from `data/rb
   batting and on Pitching when it is in the field.
 - Opens on the owner's team, with a switch to the opponent.
 - Batting: 8 starters in batting order then the 4 bench players: position, side, AVG, HR, RBI, OPS, SB-CS,
-  Contact, Power, Speed.
+  Contact, Power, Speed. Pitchers are listed too: the team's pitcher in the game after the 8 starters (he bats
+  9th), then the bench, then the other pitchers; their stats are their real batting line when our data has one,
+  else dashes.
 - Fielding: position (with an out-of-position mark), Range, Arm, Error.
 - Pitching: 2 starters and 2 relievers: throws, W-L or SV, ERA, K, WHIP, Velocity, Curve, Sinker, Stamina, with
   the live stamina bar for the pitcher in the game.

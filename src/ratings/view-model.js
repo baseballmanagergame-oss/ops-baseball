@@ -28,10 +28,13 @@ const isReliever = (slot) => slot >= 14
 const record = (slot, s) => (isReliever(slot) ? ['SV', fmt.num(s?.sv)] : ['W-L', s == null ? DASH : `${fmt.num(s.w)}-${fmt.num(s.l)}`])
 
 // players / stats / grades are one team's 16 entries (index = roster slot); posmap is that team's 8 entries.
+// A pitcher's batting stats are in stats[slot].bat (only when the season data has them).
+const battingStats = (slot, stats) => (slot >= 12 ? stats[slot]?.bat ?? null : stats[slot])
+
 export function batterCard({ players, stats, grades, posmap, slot, spot }) {
-  const p = players[slot], s = stats[slot]
+  const p = players[slot], s = battingStats(slot, stats)
   // Spot 9 is the pitcher's, unless a hitter batted for him: then show the hitter's own position (or PH).
-  const own = s?.pos ?? 'PH'
+  const own = slot >= 12 ? 'P' : s?.pos ?? 'PH'
   const position = spot === 9 && slot < 12 ? own : positionOf(posmap, spot) ?? (slot < 8 ? positionOf(posmap, slot + 1) : own)
   return {
     name: p.name,
@@ -57,13 +60,16 @@ const recordText = (slot, s) => { const [label, v] = record(slot, s); return lab
 
 // tab: 'batting' | 'fielding' | 'pitching'. used: Set of slots taken out; current: { batter, pitcher } slots.
 // oop: that team's 16 flags from data/rbi-ratings.json (fielding values are the out-of-position penalty).
-export function rosterRows({ players, stats, grades, posmap, oop = null, tab, used = null, current = {}, stamina = null, staminaStart = null }) {
+// lineupPitcher: this team's pitcher in the game (bats in spot 9); the batting tab lists him after the 8 starters.
+export function rosterRows({ players, stats, grades, posmap, oop = null, tab, used = null, current = {}, stamina = null, staminaStart = null, lineupPitcher = 12 }) {
   const base = (slot) => ({ slot, name: players[slot].name, used: used?.has(slot) ?? false })
   const fieldPos = (slot) => (slot < 8 ? positionOf(posmap, slot + 1) : stats[slot]?.pos ?? null)
   if (tab === 'batting') {
-    return [...Array(12).keys()].map((slot) => {
-      const s = stats[slot]
-      return { ...base(slot), current: current.batter === slot, position: fieldPos(slot), side: players[slot].bats ?? null, avg: fmt.avg(s?.avg), hr: fmt.num(s?.hr), rbi: fmt.num(s?.rbi), ops: fmt.avg(s?.ops), sbcs: fmt.sbcs(s?.sb, s?.cs), grades: gradeCells(grades[slot], BAT) }
+    const lp = lineupPitcher >= 12 && lineupPitcher < 16 ? lineupPitcher : 12
+    const order = [0, 1, 2, 3, 4, 5, 6, 7, lp, 8, 9, 10, 11, ...[12, 13, 14, 15].filter((x) => x !== lp)]
+    return order.map((slot) => {
+      const s = battingStats(slot, stats)
+      return { ...base(slot), current: current.batter === slot, position: slot >= 12 ? 'P' : fieldPos(slot), side: players[slot].bats ?? null, avg: fmt.avg(s?.avg), hr: fmt.num(s?.hr), rbi: fmt.num(s?.rbi), ops: fmt.avg(s?.ops), sbcs: fmt.sbcs(s?.sb, s?.cs), grades: gradeCells(grades[slot], BAT) }
     })
   }
   if (tab === 'fielding') {

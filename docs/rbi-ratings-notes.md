@@ -97,10 +97,17 @@ select screen). Patching a pitcher's bytes 7-15 left his shown name unchanged.
 
 ### Pitchers batting
 
-Pitchers have **no batting values of their own** (from the code; not watched in a game). When a batter's record is copied for his at-bat (bank 5,
-`$B37A`), a record whose slot byte is 12 or more gets the same fixed values for every pitcher: average .150,
-0 home runs, a contact penalty worse than any hitter's, power below any hitter's, and a run speed near the
-hitters' low end. So the cards should show dashes for a pitcher's batting grades.
+Pitchers have **no batting values of their own** (confirmed in a game). When a batter's record is copied for his
+at-bat (bank 5, `$B37A`), a record whose slot byte is 12 or more gets the same fixed values for every pitcher:
+average .150, 0 home runs, a contact penalty worse than any hitter's, power below any hitter's, and a run speed
+near the hitters' low end. Each fixed value is the operand of a load-immediate at bank 5 `$B3B1-$B3D3`; the app
+reads them from the owner's ROM at run time (file offsets in `src/ratings/rbi-layout.js`, `PITCHER_BATTING`,
+after checking the opcode before each) and grades them against the hitters (all F/F/F on this ROM; the pitchers
+are not added to the hitters' population).
+
+Confirmed in a CPU-vs-CPU game: when each team's pitcher came up in spot 9 (team 1 slot 12, and team 0 slot 14, a
+reliever after a computer pitching change), bytes 8-13 of his live batter copy (`$0620`/`$0630`) were exactly the
+ROM's fixed values, and the card showed "P" with the three batting grades.
 
 Also: a pinch hitter gets +0x40 power for that at-bat when he comes in (bank 5 `$AEBC`). Seen in the code and
 once in the 1P game: after a pinch hit, his live batter copy's power was 0x40 above his ROM value.
@@ -157,8 +164,9 @@ the code that reads or writes them was looked up. "Team A" = team `$0116` (bats 
 
 - No pitch counter: nothing counts pitches per at-bat or per pitcher (stamina is the only per-pitcher tally).
   Not needed: phase 8 gives the first pitch.
-- No computer pitching change was seen in our recordings, so the computer's relief moves were not watched (the
-  lineup and `$0600`/`$0610` reload are the same code path, bank 5 `$B319`, so they should behave the same).
+- A computer pitching change was seen once (CPU-vs-CPU game, see "Pitchers batting"): the reliever then batted in
+  spot 9, so the lineup update is the same as for the human's changes. Its `$0600`/`$0610` reload was not watched
+  separately (same code path, bank 5 `$B319`).
 - `$0022` values 0 and 2 appear only before the first pitch of the game; not decoded further.
 - An earlier messy 1P test (wrong inputs during the first at-bat) showed a team-A pitcher at stamina 0x48 before
   his first pitch; it was not repeated in the clean game and is not explained.

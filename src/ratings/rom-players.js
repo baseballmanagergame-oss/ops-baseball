@@ -1,6 +1,6 @@
 // Reads R.B.I.'s 160 player records from the owner's ROM bytes at run time (offsets in rbi-layout.js).
 // Nothing read here is stored in our files.
-import { PLAYER_TABLE, RECORD_SIZE, TEAMS, PLAYERS_PER_TEAM, FIRST_PITCHER_SLOT, FIELDS, decodeLetter } from './rbi-layout.js'
+import { PITCHER_BATTING, LDA_IMMEDIATE, PLAYER_TABLE, RECORD_SIZE, TEAMS, PLAYERS_PER_TEAM, FIRST_PITCHER_SLOT, FIELDS, decodeLetter } from './rbi-layout.js'
 
 export function readField(rec, f) {
   let v = rec[f.at]
@@ -45,4 +45,19 @@ export function readPlayers(bytes) {
     }
   }
   return out
+}
+
+// The fixed batting values every pitcher bats with (see PITCHER_BATTING), in the same units as readPlayers' hitter
+// fields: { avg, hr, contact, power, speed }. null if the code there is not as expected (a different ROM).
+export function readPitcherBatting(bytes) {
+  const at = PITCHER_BATTING
+  const offsets = [at.avg, at.hr, at.contact, ...at.power, at.speed]
+  if (offsets.some((o) => o >= bytes.length || bytes[o - 1] !== LDA_IMMEDIATE)) return null
+  return {
+    avg: (150 + bytes[at.avg]) / 1000,
+    hr: bytes[at.hr],
+    contact: bytes[at.contact],
+    power: bytes[at.power[0]] | (bytes[at.power[1]] << 8),
+    speed: bytes[at.speed],
+  }
 }

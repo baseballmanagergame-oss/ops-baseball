@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { makeTestRom } from '../fixtures/make-test-rom.js'
-import { PLAYER_TABLE, RECORD_SIZE, RAM, PLAYING_MODE } from '../../src/ratings/rbi-layout.js'
+import { PLAYER_TABLE, RECORD_SIZE, RAM, PLAYING_MODE, PITCHER_BATTING, LDA_IMMEDIATE } from '../../src/ratings/rbi-layout.js'
 import { PATCHABLE_CRC } from '../../src/patches/index.js'
 import { startRatings as start, roomFor } from '../../src/ratings/index.js'
 
@@ -101,6 +101,21 @@ describe('startRatings', () => {
     const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false } })
     await tick(300)
     expect(cards().classList.contains('show')).toBe(false)
+    r.stop()
+  })
+  it('a pitcher at bat gets batting grades from the ROM\'s fixed pitcher values', async () => {
+    const r0 = rom()
+    const put = (off, v) => { r0[off - 1] = LDA_IMMEDIATE; r0[off] = v }
+    put(PITCHER_BATTING.avg, 0); put(PITCHER_BATTING.hr, 0); put(PITCHER_BATTING.contact, 0x77)
+    put(PITCHER_BATTING.power[0], 0x10); put(PITCHER_BATTING.power[1], 0); put(PITCHER_BATTING.speed, 0x05)
+    const m = mem(); m[RAM.battingSide] = 0x10; m[RAM.batterRecord[1]] = 12; m[RAM.battingSpot[1]] = 9; m[RAM.pitcherRecord[0]] = 12
+    const emu = fakeEmu([m])
+    const r = startRatings({ emu, romBytes: r0, crc: PATCHABLE_CRC, settings: { cards: true, raw: true } })
+    await tick()
+    const b = cards().querySelector('.rc-batter')
+    expect(b.querySelector('.rc-name').textContent).toBe('CD')
+    expect([...b.querySelectorAll('.rc-raw')].map((x) => x.textContent)).toEqual(['119', '16', '5'])
+    expect([...b.querySelectorAll('.rc-chip')].every((c) => /^[A-F]$/.test(c.textContent))).toBe(true)
     r.stop()
   })
   it('Full roster pauses, opens the roster; closing resumes', async () => {

@@ -34,8 +34,14 @@ describe('roster screen', () => {
   it('batting columns and rows', () => {
     open()
     expect(heads()).toEqual(['Pos', 'Name', 'B', 'AVG', 'HR', 'RBI', 'OPS', 'SB-CS', 'CON', 'POW', 'SPD'])
-    expect(names()).toHaveLength(12)
+    expect(names()).toHaveLength(16) // 12 hitters and the 4 pitchers
     expect(dialog.querySelector('tbody tr').textContent).toContain('.300')
+    expect(names()[8]).toBe('T0P12') // the team's pitcher in the game bats 9th
+  })
+  it('batting lists the team\'s pitcher in the game ninth', () => {
+    openRoster({ el: dialog, teams: [{ ...teams[0], lineupPitcher: 13 }, teams[1]], humanTeam: 0, battingTeam: 0 })
+    expect(names().slice(8, 9)).toEqual(['T0P13'])
+    expect(names().slice(13)).toEqual(['T0P12', 'T0P14', 'T0P15'])
   })
   it('fielding columns with the out-of-position mark', () => {
     open(); dialog.querySelector('[data-tab=fielding]').click()

@@ -41,6 +41,13 @@ export const FIELDS = {
 }
 
 // Letter codes are a simple rule, not a table in the ROM, so no table offset is needed.
+// Pitchers have no batting values of their own: when a pitcher comes up, the game (bank 5, code at $B3B1-$B3D3,
+// run from $B37A) writes the same fixed values into his live batter copy. Each value is the operand of a
+// load-immediate there; these are the file offsets of those operands (the byte before each is the opcode,
+// LDA_IMMEDIATE, which we check before trusting the ROM). Read at run time; the values are not stored here.
+export const LDA_IMMEDIATE = 0xa9
+export const PITCHER_BATTING = { avg: 0xb3c2, hr: 0xb3c8, contact: 0xb3ce, power: [0xb3d4, 0xb3db], speed: 0xb3df }
+
 export const LETTERS_AT = null
 export function decodeLetter(b) {
   if (b < 0x0a) return String(b)

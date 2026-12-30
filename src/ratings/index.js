@@ -3,7 +3,7 @@
 // Only for the recognised R.B.I. ROM (PATCHABLE_CRC). Design: docs/superpowers/specs/2026-12-29-rbi-ratings-display-design.md
 import { PATCHABLE_CRC } from '../patches/index.js'
 import { PLAYERS_PER_TEAM } from './rbi-layout.js'
-import { readPlayers } from './rom-players.js'
+import { readPlayers, readPitcherBatting } from './rom-players.js'
 import { readGameState } from './game-state.js'
 import { computeGrades } from './grades.js'
 import { batterCard, pitcherCard } from './view-model.js'
@@ -62,7 +62,7 @@ export function startRatings({
 
   let opts = { cards: true, raw: false, ...settings }
   const players = readPlayers(romBytes)
-  const all = { players, grades: computeGrades(players, ratingsData) }
+  const all = { players, grades: computeGrades(players, ratingsData, { pitcherBatting: readPitcherBatting(romBytes) }) }
   const teams = new Map()
   const team = (t) => { if (!teams.has(t)) teams.set(t, teamData(t, all)); return teams.get(t) }
 
@@ -89,6 +89,7 @@ export function startRatings({
     }))
     const sides = [0, 1].map((side) => ({
       ...team(s.teams[side]),
+      lineupPitcher: s.pitchers?.[side]?.slot ?? 12,
       stamina: side === fielding ? s.stamina : null,
       staminaStart: side === fielding ? s.staminaStart : null,
     }))
