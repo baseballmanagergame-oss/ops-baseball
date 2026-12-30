@@ -6,6 +6,10 @@ import { FONT, encodeLetter } from './ratings/rbi-layout.js'
 const SPACE = 0x24
 const GLYPHS = [...Array(FONT.codes).keys()].filter((c) => c !== SPACE && c !== 0x27) // 0x27 is a symbol, not needed
 
+// Characters the game's font lacks, drawn by us in the same 8x8 blocky style (one byte per row, top bit left).
+const bitsToGlyph = (rows) => Uint8Array.from({ length: 64 }, (_, i) => (rows[i >> 3] >> (7 - (i & 7))) & 1)
+const EXTRA = { '?': bitsToGlyph([0x3c, 0x66, 0x06, 0x0c, 0x18, 0x00, 0x18, 0x00]) }
+
 // Reads the 8x8 glyphs. Returns { glyph(ch) -> Uint8Array(64) of 0/1 | null, has(ch) } or null if the ROM has no
 // CHR data or the tiles there are not a font (space not blank, a glyph blank, or colours other than ink).
 export function loadGameFont(bytes) {
@@ -34,7 +38,7 @@ export function loadGameFont(bytes) {
     glyphs.set(c, t.px)
   }
   glyphs.set(SPACE, new Uint8Array(64))
-  const glyph = (ch) => { const c = encodeLetter(ch); return c == null ? null : glyphs.get(c) ?? null }
+  const glyph = (ch) => { if (EXTRA[ch]) return EXTRA[ch]; const c = encodeLetter(ch); return c == null ? null : glyphs.get(c) ?? null }
   return { glyph, has: (ch) => glyph(ch) != null }
 }
 

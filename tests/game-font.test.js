@@ -51,6 +51,13 @@ describe('game font', () => {
     }
     expect(img.mask.reduce((a, b) => a + b, 0)).toBe(16)
   })
+  it('adds a question mark of our own (the game font has none)', () => {
+    const f = loadGameFont(fontRom())
+    expect(f.has('?')).toBe(true)
+    const q = rasterize(f, '?').mask
+    expect(q.reduce((a, b) => a + b, 0)).toBeGreaterThan(8)
+    expect(q.slice(56, 64).every((x) => x === 0)).toBe(true) // bottom row blank, like the letters
+  })
   it('characters the font lacks are drawn as spaces', () => {
     const f = loadGameFont(fontRom())
     expect(rasterize(f, 'A!').mask.slice(8, 16).every((x) => x === 0)).toBe(true)
