@@ -185,3 +185,6 @@ body.has-touch .ratings-roster:not([hidden]) ~ .ratings-cards .rc-batter { top: 
 .ro-oop { color: var(--gold); font-weight: 800; margin-left: .15rem; }
 .ro-table tr.current { background: rgb(233 196 106 / .22); }
 .ro-table tr.used { opacity: .4; }
+
+/* Text drawn in the game's own font (src/game-font.js): keep the pixels sharp when scaled. */
+.game-font { image-rendering: pixelated; image-rendering: crisp-edges; vertical-align: middle; }

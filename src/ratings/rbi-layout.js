@@ -49,6 +49,20 @@ export const LDA_IMMEDIATE = 0xa9
 export const PITCHER_BATTING = { avg: 0xb3c2, hr: 0xb3c8, contact: 0xb3ce, power: [0xb3d4, 0xb3db], speed: 0xb3df }
 
 export const LETTERS_AT = null
+
+// The game's text font: 8x8 tiles in the CHR data, one per letter code (same codes as decodeLetter, plus '-' at
+// 0x26), starting at tile FONT.firstTile of the CHR ROM (CHR file offset = 16 + 16 KB x PRG banks; each tile is 16
+// bytes, two bit planes). Glyph pixels use colour FONT.ink on colour 0. Read at run time; no tile bytes here.
+export const FONT = { firstTile: 0x400, tileBytes: 16, ink: 2, codes: 0x42 }
+
+// Letter code for a character, or null if the game's font has no such glyph.
+export function encodeLetter(ch) {
+  if (ch >= '0' && ch <= '9') return ch.charCodeAt(0) - 48
+  if (ch >= 'A' && ch <= 'Z') return 0x0a + ch.charCodeAt(0) - 65
+  if (ch >= 'a' && ch <= 'z') return 0x28 + ch.charCodeAt(0) - 97
+  return { ' ': 0x24, '.': 0x25, '-': 0x26 }[ch] ?? null
+}
+
 export function decodeLetter(b) {
   if (b < 0x0a) return String(b)
   if (b < 0x24) return String.fromCharCode(65 + b - 0x0a)
