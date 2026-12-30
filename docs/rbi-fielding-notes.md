@@ -2043,6 +2043,75 @@ Emulator against the live build (5c3db7f; the same assist code as 20eb075): grou
 each, computer against computer: from c0 27 plays, 12 outs, no uncovered throw, longest loose ball 597 frames (the
 flag is at 600); from c12 20 plays, 10 outs, none uncovered, longest 398 (the live build: c0 20 plays, 5 outs, 589).
 
+## Investigation: 2B covers a base when he has the play (2026-12-30)
+
+Owner note: the second baseman still sometimes goes to cover a base when he has the best play on the ball, and
+someone else (often 1B, or RF/CF) is the controlled fielder. Measured in the emulator on the live build (main
+3b80b40: throw-arc, faster-runners, cpu-quick-release, quick-pivot, assist, lead, hole, autorun, lock, ratings).
+No gameplay code was changed.
+
+**Method.** (a) 18 saved states played on, computer against computer, 20,000-40,000 frames each: 138 different balls
+in play, each logged per frame (CTRL, the 2B's state and position, every SCORE byte, AIRF, MANUAL, LASTV, PEND, the
+ball). (b) Injected balls from the human-side states `ha2` (bases empty) and `ha3` (runner on first) and the
+computer-side states `c1` and `c4`: grounders 2-37 degrees right of the middle and 1-12 degrees left of it, at
+1.0-3.0 px a frame; liners and bloopers into short right-center and just left of second. The game's jobs for the
+injected direction are set the way its hand-out does it. The human side ran three ways: autorun only, a player who
+steers straight at the ball, and a player who steers to the assist's own target (`TGT`). (c) A "best placed" check:
+the first frame each fielder could be at the ball from where he stood at contact, at his speed plus 6 px, while
+the ball is under 12 px (it ignores the cover run, so it is a little hard on the 2B).
+
+**Jobs (as before).** Zone 1 (the hand-out's direction byte $30-$38: the right side): 1B chases, 2B covers first.
+Zone 2 ($39-$3F): 2B chases. Zone 3 ($40-$47, just left of straight away): SS chases, 2B covers second (his
+partner SS chases, so `iscand` admits him). Zone 4 ($48-$50): 2B covers second, SS covers third: the 2B is never
+a candidate there, but those balls are on the SS's side. The runner on first does not change the jobs.
+
+**What was found.**
+
+1. *No ball where the 2B was clearly best and the pick skipped him because he was covering.* Real games: of 138
+   balls, the only plays with a covering 2B who could reach the ball were 3 of one kind (`c0`, `c2`, `c13`; two with a
+   runner on first): a skimming liner (top 9-16 px) into short right-center at direction $38, one step inside
+   zone 1. RF took it at frame 135-143, a single. Step 2's walk scores the 2B 1-5 px short of the ball's line at every
+   look, and RF reaches it at about the same step, so RF is picked (frame 10-13). When the 2B is
+   given the chase job instead (the zone-2 jobs at contact), control still goes to RF at frame 11-13, and with the
+   assist off the game's own 2B chaser does not reach it either (RF at 134-167). Not a 2B ball.
+2. *Grounders to the right of the middle that P or 1B "has" (zone 1, and the same in zone 2).* At 20-24 degrees and
+   1.3-1.7 px a frame, P (or 1B) is picked at contact. Step 2 says he reaches the ball (P's score falls to 8, his target
+   is 4-7 H to the side of where the ball passes) but the ball goes by him; only then is the 2B swapped in, at frame
+   49-103, after jogging 50-100 frames toward first. Computer side (`c1`): the 2B still fields it, 8 of 8 outs.
+   Human side with autorun only: the 2B fields it, 4 of 8 outs. This is what the owner sees: P or 1B waves at it,
+   2B is on his way to the bag, and control comes to him late. The pick was right by its model (P 44-50 frames,
+   2B 116-145); the miss is P's last few pixels.
+3. *The lock holds control on a fielder who can no longer reach it (human side).* With the player steering P,
+   P's score is "cannot reach" ($C5-$C9) from frame 42 on while the 2B reaches it (110, falling to 86), yet P stays
+   CTRL until frame 74-103: step 2's margin while steering is 120 (`assist-lock`), and the switch needs the 2B's
+   score + 120 below P's. Without the lock the margin is 40 and the 2B is in at once. Steering to the target, five
+   such balls gave the 2B control at 54-67 (live) against 31-42 with the lock cleared whenever CTRL cannot reach
+   (one more out, 21 degrees 1.7 on `ha2`); a player steering at the ball itself got no out from the 2B either way
+   (he chases the ball instead of cutting it off).
+4. Checked and not involved in any case seen: the once-a-play latch (never set when it mattered), the provisional
+   pick, AIRF 2, special plays ($BA/$BB/$011A all 0), `ifhold`. `aircov` kept the 2B out on the `c0` liner (a
+   "fly" once it passed 12 px), but he could not reach it anyway (item 1).
+
+**Possible fixes (not made; for the owner).**
+
+- **A. No lock margin when CTRL cannot reach the ball (human side).** In step 2's selection, use the 40-frame margin,
+  not 120, while CTRL's score is $B0 or more. The selection's `JSR locked` becomes a call to a small routine in the
+  second code segment: CTRL's score (`CTRLS`) $B0 or more: answer "not locked"; else the `locked` result.
+  13 bytes, all in segment 2 ($BFED-$BFF9 of the 19 free there); segment 1 unchanged (2 bytes free, $B7FE-$B7FF).
+  A few cycles per frame. Effect measured above: the 2B gets control about 30 frames sooner on balls past P or 1B.
+  Step 1's lock (`up_mh`, 60 frames) would stay as it is (step 2 is the shipping pick).
+- **B. Let the covering 2B back up the play while P or 1B is CTRL** (computer-run, like `SEC2`): if P or 1B
+  narrowly reaches the ball and the 2B can reach its line later, send the 2B after it instead of to first (the
+  P or 1B covers first). Gives the late swap a fielder who is already running at the ball. Needs a slack test on
+  CTRL's point and a second job change; roughly 30-40 bytes, which does not fit the assist segments now (segment 2
+  would need A's 13 bytes and more); it would go in bank 7 ($FFE5-$FFF9, 21 bytes, plus $EFCD-$EFDB, 15) with a
+  far call, or need space freed elsewhere. Needs its own sweep: it takes the cover man off first.
+- **C. A pickup allowance for P** (his reach measured a few px shorter, so balls beside him go to the next man
+  sooner): 0-4 bytes in segment 1, but it moves every P play and needs the full grounder and saved-state sets.
+
+Not recommended: treating direction $37-$38 as zone 2 (the 2B chases): on grounders there 1B is the better man
+(1B 81-96 frames, 2B 116-145), and the liners of item 1 are not 2B balls either.
+
 ## Investigation: double plays (2026-12-27)
 
 Question (owner): we have seen 0 double plays in the emulator sets. Are they broken? Investigated only; nothing
