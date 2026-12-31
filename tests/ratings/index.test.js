@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { makeTestRom } from '../fixtures/make-test-rom.js'
-import { PLAYER_TABLE, RECORD_SIZE, RAM, PLAYING_MODE, PITCHER_BATTING, LDA_IMMEDIATE } from '../../src/ratings/rbi-layout.js'
+import { PLAYER_TABLE, RECORD_SIZE, RAM, PLAYING_MODE, PITCHER_BATTING, LDA_IMMEDIATE, FIELD } from '../../src/ratings/rbi-layout.js'
+import { ASSIST } from '../../src/patches/assist-fielding.js'
 import { PATCHABLE_CRC } from '../../src/patches/index.js'
 import { startRatings as start, roomFor, PRESS_MS } from '../../src/ratings/index.js'
 
@@ -33,7 +34,7 @@ function mem({ phase = 7, spot = 3, timeout = 0, batter = 2, inning = 1 } = {}) 
 function fakeEmu(script) {
   let i = 0
   return {
-    ram: vi.fn(async () => { const m = script[Math.min(i++, script.length - 1)]; return m && { dump: () => m } }),
+    ram: vi.fn(async () => { const m = script[Math.min(i++, script.length - 1)]; return m && { dump: () => m, read: (a) => m[a] } }),
     pause: vi.fn(), resume: vi.fn(), down: vi.fn(), up: vi.fn(),
   }
 }
@@ -42,9 +43,45 @@ const tick = async (ms = 100) => { await vi.advanceTimersByTimeAsync(ms) }
 
 beforeEach(() => {
   vi.useFakeTimers()
-  document.body.innerHTML = '<button id="ratings-roster" hidden></button><div id="ratings-cards"></div><dialog id="roster"></dialog><div id="pinch-prompt" hidden></div>'
+  document.body.innerHTML = '<button id="ratings-roster" hidden></button><div id="ratings-cards"></div><dialog id="roster"></dialog><div id="pinch-prompt" hidden></div><div id="play"><div class="stage"><canvas id="screen"></canvas></div></div><div id="fielder-marker" hidden></div>'
 })
 afterEach(() => vi.useRealTimers())
+
+describe('fielder marker', () => {
+  // A play on: team A bats, team B (human, pad 2 type 0) fields; CTRL = 2B.
+  const playing = () => {
+    const m = mem({ phase: 10 })
+    m[RAM.controller[0]] = 0x80; m[RAM.controller[1]] = 0
+    m[ASSIST.CTRL] = 9; m[ASSIST.PLAY] = 1
+    m[FIELD.pointers + 18] = 0x90; m[FIELD.pointers + 19] = 0x04
+    m[0x490 + FIELD.u] = 150; m[0x490 + FIELD.h] = 120
+    return m
+  }
+  const ring = () => document.querySelector('#fielder-marker')
+  beforeEach(() => { document.querySelector('#screen').getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 490 }) })
+  it('follows the controlled fielder each frame while a play is on', async () => {
+    const emu = fakeEmu([playing()])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false }, assist: true })
+    await tick(150)
+    expect(ring().hidden).toBe(false)
+    expect(ring().style.transform).toMatch(/^translate\(/)
+    r.setSettings({ marker: false }); await tick(50)
+    expect(ring().hidden).toBe(true)
+    r.stop()
+  })
+  it('nothing with assisted fielding off, and hidden after stop', async () => {
+    const emu = fakeEmu([playing()])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false }, assist: false })
+    await tick(150)
+    expect(ring().hidden).toBe(true)
+    r.stop()
+    const emu2 = fakeEmu([playing()])
+    const r2 = startRatings({ emu: emu2, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false }, assist: true })
+    await tick(150)
+    r2.stop()
+    expect(ring().hidden).toBe(true)
+  })
+})
 
 describe('pinch-hit prompt', () => {
   const late = (o = {}) => mem({ spot: 9, batter: 12, inning: 7, ...o })

@@ -30,6 +30,7 @@
     <button id="ratings-roster" class="ratings-roster" type="button" aria-label="Full roster" hidden>Roster</button>
     <div id="ratings-cards" aria-live="polite"></div>
     <div id="pinch-prompt" hidden></div>
+    <div id="fielder-marker" class="fielder-marker" aria-hidden="true" hidden></div>
     <div id="tap-to-start" class="overlay"><button class="big-btn">Tap to start</button></div>
     <div id="launch-error" class="overlay" hidden><p class="error"></p><button class="big-btn">Retry</button></div>
     <dialog id="roster" class="menu roster" aria-label="Full roster"></dialog>
@@ -112,6 +113,7 @@
       <label><input type="checkbox" data-setting="ratings-cards" /> Player cards</label>
       <label><input type="checkbox" data-setting="ratings-raw" /> Show raw values</label>
       <label><input type="checkbox" data-setting="ratings-pinch" /> Pinch-hit prompt</label>
+      <label><input type="checkbox" data-setting="ratings-marker" /> Fielder marker</label>
     </div>
     <div class="menu-row toggles" id="fixes">
       <strong>Defense fixes</strong>

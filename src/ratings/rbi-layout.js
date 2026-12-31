@@ -100,6 +100,16 @@ export const RAM = {
   cpuLevel: 0xe2, // team B's pitchers get cpuLevel x 8 extra stamina in a 1P game
   used: [0x640, 0x650], // same as lineup: 0xFF = used and taken out
 }
+// Field view (docs/rbi-fielding-notes.md "Coordinate system" and "RAM map"). Positions are in the view's own
+// units: H to the right, U up the field; screen x = H - camH, screen y = 235 - U + camU (NES pixels, 240 lines).
+export const FIELD = {
+  pointers: 0x64, // + 2 x code: 16-bit pointer to the object record of fielder code 5 (P) .. 13 (RF), 6 = C
+  codes: [5, 13],
+  recordPage: 0x04, // object records live at $0400-$04FF
+  u: 2, h: 4, // record offsets of U (lo, hi) and H (lo, hi)
+  camU: 0x12c, camH: 0x12e, // camera U / H (lo, hi)
+  screenTop: 235,
+}
 export const PLAYING_MODE = 16
 // Play phases (`$0022`) as the app groups them. Not listed = 'other' (0-4 pre-game / between half-innings /
 // half-inning start, and 5-6, when the next batter's spot has advanced but his record is not yet copied, so the

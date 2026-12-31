@@ -121,6 +121,7 @@ export async function startApp() {
       const enabled = {}
       for (const f of MENU_FIXES) enabled[f.id] = await store.getSetting(`fix-${f.id}`, true)
       const romBytes = applyPatches(rom.bytes, buildPatches(rom.crc, enabled))
+      state.assistOn = !!enabled.assist // the fielder marker reads assisted fielding's RAM
       state.emu = await createEmulator({ canvas: gameCanvas, romBytes, romName: rom.name, state: initialState })
       state.muted = false // a fresh emulator starts unmuted
       await store.touchRom(rom.crc)
@@ -171,6 +172,7 @@ export async function startApp() {
       onRoster: (open) => { if (open) releaseAll() },
       // The pinch-hit prompt waits while the pause menu, controls guide or start overlay is up.
       canAsk: () => !$('#menu').open && $('#key-guide').hidden && $('#tap-to-start').hidden,
+      assist: !!state.assistOn,
     }))
   }
   async function ratingsSettings() {
@@ -178,6 +180,7 @@ export async function startApp() {
       cards: await store.getSetting('ratings-cards', settingDefault('ratings-cards')),
       raw: await store.getSetting('ratings-raw', settingDefault('ratings-raw')),
       pinch: await store.getSetting('ratings-pinch', settingDefault('ratings-pinch')),
+      marker: await store.getSetting('ratings-marker', settingDefault('ratings-marker')),
     }
   }
 

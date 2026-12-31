@@ -277,3 +277,47 @@ PC check in the app: with the inning set to 1 and the pitcher sent up next, no p
 the prompt appeared at the pitcher's phase 7, with the game paused (no RAM change in 3 s). YES (button, and the A key)
 resumed and opened TIME with the Roster button. NO (a real Escape key press) let him bat (pitches followed), with
 no second prompt in that at-bat and no game menu.
+
+## Fielder marker (play notes, group 4)
+
+**Which fielder.** Assisted fielding's CTRL byte (`$06E0`, our own RAM, see `docs/rbi-fielding-notes.md`): the
+position code (5 = P, 6 = C, 7 = 1B ... 13 = RF) of the one fielder the pad steers, 0 = none (ball held or thrown,
+between plays). PLAY (`$06E3`) is non-zero while a batted-ball play is on. With assisted fielding off the game never
+writes these (0), so nothing is marked. Only one team fields at a time, so in 2P the marker is simply the fielding
+side's, when that side's pad is human (`$C5`/`$C6` = 0); the computer's side and WATCH show nothing.
+
+**Where he is on screen.** From the fielding notes: the record pointer for code `c` is the 16-bit word at
+`$0064 + 2c`; the record holds U at `+2/+3` and H at `+4/+5`; the camera is `$012C/$012D` (U) and `$012E/$012F` (H).
+NES screen x = H - camH, y = 235 - U + camU. On the PC that point is at the fielder's waist; his feet end about 6 px
+lower, so the ring is centred 5 px below it. RetroArch shows lines 8-231 of the 240, in an 8:7 picture centred in
+the canvas, which gives the page position.
+
+**PC check** (1P, human team A fielding in the bottom half; assisted fielding on):
+- Landscape 1368 x 743: ring at the feet of 1B (camera H 256), 3B (camera H 0, field scrolled sideways) and P.
+- A fly to right: the camera scrolled up (U 104) and RF was above the picture; the ring now hides when it would
+  not fit whole on the picture (6 NES px margin), instead of showing cut at the edge.
+- Portrait 412 wide without touch controls (picture centred) and with them (picture at the top): ring at the feet
+  of P and of 2B.
+- Frame pacing over ball-in-play frames, marker on (7 plays, 1,551 frames) vs off (6 plays, 891 frames): median
+  16.7 ms both, 95th percentile 17 ms both, longest 18.9 vs 19 ms, none over 25 ms.
+- Timing: the ring is moved in the page's animation frame from the live RAM, so it can trail the picture by one
+  frame at most (under 1 NES px for a running fielder, a few px while the camera scrolls fast).
+- Once, pausing the game on the very first frame the ring appeared showed a black picture. Pausing on the first
+  frame CTRL was set, and later frames, always showed the field view, so this looks like a capture of the paused
+  canvas rather than a wrong screen. Not seen otherwise.
+
+## Runners on base: what the game keeps
+
+Researched for the runner vs catcher strip (code read in the disassembler, terminal only, and RAM on the PC):
+
+- `$B3` / `$B4` / `$B5`: a runner is on first / second / third (non-zero). Moved base to base by the game's advance
+  code (for example on a walk), cleared at the side change.
+- `$B6` / `$B7` / `$B8`: that runner's speed value, copied from the batter's live record (`+$0D`) as he reaches
+  base and moved along with him (it is what the runner speed is reloaded from before each pitch).
+- **No player identity is kept for runners.** The base-advance code moves only these two sets of bytes. On the PC,
+  three snapshots with different runners on first (and one with runners on first and second) had no RAM byte in
+  `$0000-$07FF` that followed the runner's roster slot or batting spot (the only matches were box-score counters
+  that happened to equal the at-bat count). So the strip cannot name the runner from RAM alone; see the options
+  in the report.
+- Who is catching: the fielding team's lineup (`$0640`/`$0650`, by roster slot) gives the player in the catcher's
+  batting spot (the team's catcher spot from `data/rbi-ratings.json` posmap; a substitute takes over that spot).

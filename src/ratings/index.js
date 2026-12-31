@@ -12,6 +12,7 @@ import { mountCards } from './cards.js'
 import { openRoster } from './roster.js'
 import { loadGameFont } from '../game-font.js'
 import { createPinchDecider, mountPinchPrompt } from './pinch-prompt.js'
+import { createFielderMarker } from './fielder-marker.js'
 import statsData from '../../data/rbi-stats.json'
 import ratingsData from '../../data/rbi-ratings.json'
 
@@ -61,11 +62,13 @@ export function startRatings({
   el = document.querySelector('#ratings-cards'), rosterEl = document.querySelector('#roster'),
   rosterBtn = document.querySelector('#ratings-roster'), promptEl = document.querySelector('#pinch-prompt'),
   canAsk = () => true, // false while something else is over the game (pause menu, controls guide, start overlay)
+  markerEl = document.querySelector('#fielder-marker'), canvas = document.querySelector('#play .stage canvas'), // Nostalgist renames the canvas's id
+  assist = false, // assisted fielding is on in this game (the marker needs its CTRL byte)
 }) {
   const none = { stop() {}, setSettings() {}, canOpenRoster: () => false, openRoster() {}, rosterOpen: () => false, promptOpen: () => false, promptInput: () => false, takesUp: () => false }
   if (crc !== PATCHABLE_CRC || !el) return none
 
-  let opts = { cards: true, raw: false, pinch: true, ...settings }
+  let opts = { cards: true, raw: false, pinch: true, marker: true, ...settings }
   const players = readPlayers(romBytes)
   const all = { players, grades: computeGrades(players, ratingsData, { pitcherBatting: readPitcherBatting(romBytes) }) }
   const font = loadGameFont(romBytes)
@@ -79,6 +82,17 @@ export function startRatings({
   let roster = null // the open roster screen
 
   const cards = mountCards(el)
+
+  // Fielder marker: every animation frame, from the RAM found by the last poll (reads go to the live heap).
+  let liveRam = null
+  const marker = markerEl && canvas
+    ? createFielderMarker({ el: markerEl, canvas, assist, enabled: () => opts.marker && !roster, getRead: () => liveRam?.read ?? null })
+    : null
+  const nextFrame = globalThis.requestAnimationFrame?.bind(globalThis) ?? ((f) => setTimeout(f, 16))
+  const cancelFrame = globalThis.cancelAnimationFrame?.bind(globalThis) ?? clearTimeout
+  let frameId = null
+  const onFrame = () => { if (stopped) return; frameId = nextFrame(onFrame); try { marker.update() } catch { marker.hide() } }
+  if (marker) frameId = nextFrame(onFrame)
 
   // Pinch-hit prompt (onRoster(true / false) also brackets it, so held buttons are let go while it is up).
   const pinch = createPinchDecider()
@@ -151,6 +165,7 @@ export function startRatings({
     try {
       const ram = await emu.ram()
       if (stopped) return
+      liveRam = ram
       if (!ram) { last = null; cards.hide(); if (rosterBtn) rosterBtn.hidden = true; return }
       last = readGameState(ram.dump(), { players })
       draw(last)
@@ -178,6 +193,8 @@ export function startRatings({
       stopped = true
       clearInterval(timer)
       prompt?.destroy()
+      if (frameId != null) cancelFrame(frameId)
+      marker?.hide()
       if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; emu.up('start', 1) }
       roster?.close()
       cards.destroy()

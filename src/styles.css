@@ -203,3 +203,9 @@ span.ro-tag { color: rgb(255 214 102); font: 700 .7rem/1 ui-monospace, monospace
 .pp-buttons button:focus-visible { outline: 2px solid rgb(255 214 102); }
 .pp-buttons span.pp-word { font: 700 1rem/1 ui-monospace, monospace; }
 .pp-buttons small { font-size: .65rem; opacity: .75; }
+
+/* Fielder marker: a small ring at the controlled fielder's feet. Fixed at the page origin and moved with a
+   transform (page pixels from fielder-marker.js); centred on that point. Cyan from the NES palette: no team
+   wears it. */
+.fielder-marker { position: fixed; left: 0; top: 0; z-index: 2; width: 22px; height: 10px; margin: -5px 0 0 -11px; border: 2px solid rgb(0 232 216); border-radius: 50%; box-shadow: 0 0 0 1px rgb(0 0 0 / .6); pointer-events: none; will-change: transform; }
+.fielder-marker[hidden] { display: none; }
