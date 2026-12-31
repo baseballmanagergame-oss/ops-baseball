@@ -1,5 +1,7 @@
-// Batter and pitcher cards drawn by the app beside the game picture (never inside it).
-// Content comes from view-model.js (batterCard / pitcherCard). Styles: .ratings-cards in src/styles.css.
+// Batter and pitcher cards drawn by the app beside the game picture (never inside it), and the runner vs catcher
+// strip. Content comes from view-model.js (batterCard / pitcherCard / runnerStrip). Styles: .ratings-cards in
+// src/styles.css. The strip's words are drawn in the game's own font (src/game-font.js; plain text without it).
+import { gameText } from '../game-font.js'
 
 function h(tag, cls, text) {
   const e = document.createElement(tag)
@@ -29,13 +31,43 @@ function card(kind, title, sub, c, showRaw) {
 
 const level = (f) => (f > 0.5 ? 'high' : f > 0.25 ? 'mid' : 'low')
 
-export function mountCards(el) {
+const STRIP_COLOR = [255, 255, 255]
+const TITLE_COLOR = [169, 180, 200]
+
+export function mountCards(el, { font = null, drawText = gameText } = {}) {
   el.classList.add('ratings-cards')
   let lastKey = null
+  const text = (t, color = STRIP_COLOR) => { const x = drawText(font, t, { color, scale: 2 }); x.classList.add('rc-gf'); return x }
+
+  function stripBox(s, showRaw) {
+    const box = h('section', 'rc-card rc-runners')
+    box.append(text('ON BASE', TITLE_COLOR))
+    const row = h('div', 'rc-bases')
+    for (const r of s.runners) {
+      const item = h('span', 'rc-base')
+      item.append(text(r.base))
+      const g = gradeRow(r.grade, showRaw)
+      g.querySelector('.rc-label').remove()
+      item.append(...g.childNodes)
+      row.append(item)
+    }
+    box.append(row)
+    if (s.catcher) {
+      const c = h('div', 'rc-row')
+      const name = h('span', 'rc-label')
+      name.append(text(`C ${s.catcher.name}`))
+      const g = gradeRow(s.catcher.grade, showRaw)
+      g.querySelector('.rc-label').replaceWith(name)
+      g.insertBefore(text('ARM', TITLE_COLOR), g.querySelector('.rc-raw') ?? g.querySelector('.rc-chip'))
+      box.append(g)
+    }
+    if (s.pitcherHand) box.append(text(`P THROWS ${s.pitcherHand}`))
+    return box
+  }
 
   // mode ('atbat' | 'timeout') is accepted for callers; both look the same (the roster button is separate).
-  function render(batter, pitcher, { raw = false } = {}) {
-    const key = JSON.stringify([batter, pitcher, raw])
+  function render(batter, pitcher, { raw = false, strip = null } = {}) {
+    const key = JSON.stringify([batter, pitcher, raw, strip])
     if (key !== lastKey) {
       lastKey = key
       const parts = []
@@ -55,6 +87,8 @@ export function mountCards(el) {
         }
         parts.push(p)
       }
+      if (strip) parts.push(stripBox(strip, raw))
+      el.classList.toggle('has-runners', !!strip)
       el.replaceChildren(...parts)
     }
     el.classList.add('show')
@@ -63,6 +97,6 @@ export function mountCards(el) {
   return {
     render,
     hide: () => el.classList.remove('show'),
-    destroy: () => { el.replaceChildren(); el.classList.remove('show', 'ratings-cards'); lastKey = null },
+    destroy: () => { el.replaceChildren(); el.classList.remove('show', 'ratings-cards', 'has-runners'); lastKey = null },
   }
 }

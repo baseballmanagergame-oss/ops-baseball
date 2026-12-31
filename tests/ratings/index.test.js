@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { makeTestRom } from '../fixtures/make-test-rom.js'
 import { PLAYER_TABLE, RECORD_SIZE, RAM, PLAYING_MODE, PITCHER_BATTING, LDA_IMMEDIATE, FIELD } from '../../src/ratings/rbi-layout.js'
 import { ASSIST } from '../../src/patches/assist-fielding.js'
+import ratingsJson from '../../data/rbi-ratings.json'
 import { PATCHABLE_CRC } from '../../src/patches/index.js'
 import { startRatings as start, roomFor, PRESS_MS } from '../../src/ratings/index.js'
 
@@ -46,6 +47,43 @@ beforeEach(() => {
   document.body.innerHTML = '<button id="ratings-roster" hidden></button><div id="ratings-cards"></div><dialog id="roster"></dialog><div id="pinch-prompt" hidden></div><div id="play"><div class="stage"><canvas id="screen"></canvas></div></div><div id="fielder-marker" hidden></div>'
 })
 afterEach(() => vi.useRealTimers())
+
+describe('runner vs catcher strip', () => {
+  // Team 3 bats (side 0), team 7 fields (side 1) with its catcher in his posmap spot.
+  const withRunner = () => {
+    const m = mem()
+    m[RAM.bases[0]] = 1; m[RAM.runnerSpeed[0]] = 0x88
+    const cSpot = ratingsJson.posmap[7 * 8] // team 7's catcher spot
+    for (let slot = 0; slot < 16; slot++) m[RAM.lineup[1] + slot] = 0
+    m[RAM.lineup[1] + 5] = cSpot // slot 5 holds that spot (as after a substitution)
+    return m
+  }
+  const strip = () => document.querySelector('.rc-runners')
+  it('shows with the cards when a runner is on: base, catcher (from the live lineup), pitcher\'s hand', async () => {
+    const emu = fakeEmu([withRunner()])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: true, raw: false } })
+    await tick()
+    expect(cards().classList.contains('show')).toBe(true)
+    const labels = [...strip().querySelectorAll('[aria-label]')].map((x) => x.getAttribute('aria-label'))
+    expect(labels[0]).toBe('ON BASE')
+    expect(labels[1]).toBe('1B')
+    expect(labels.some((t) => /^C /.test(t))).toBe(true) // the slot-5 player's name (synthetic ROM: blank)
+    r.setSettings({ runners: false }); await tick()
+    expect(strip()).toBeNull()
+    r.stop()
+  })
+  it('no strip with the bases empty; the strip alone when the cards are off', async () => {
+    const emu = fakeEmu([mem(), mem(), withRunner()])
+    const r = startRatings({ emu, romBytes: rom(), crc: PATCHABLE_CRC, settings: { cards: false, raw: false } })
+    await tick()
+    expect(cards().classList.contains('show')).toBe(false)
+    await tick(); await tick()
+    expect(cards().classList.contains('show')).toBe(true)
+    expect(strip()).not.toBeNull()
+    expect(cards().querySelector('.rc-batter')).toBeNull()
+    r.stop()
+  })
+})
 
 describe('fielder marker', () => {
   // A play on: team A bats, team B (human, pad 2 type 0) fields; CTRL = 2B.

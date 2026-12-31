@@ -22,7 +22,7 @@ button:disabled { opacity: .4; }
 #play { --game-h: 100dvh; }
 .stage { position: absolute; left: 0; right: 0; top: 0; height: var(--game-h); overflow: hidden; background: #000; }
 .stage canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
-.overlay { position: absolute; inset: 0; display: grid; place-content: center; gap: 1rem; text-align: center; background: rgb(0 0 0 / .6); }
+.overlay { position: absolute; inset: 0; z-index: 10; display: grid; place-content: center; gap: 1rem; text-align: center; background: rgb(0 0 0 / .6); }
 body:not(.has-touch) #touch { display: none; }
 .overlay[hidden] { display: none; }
 
@@ -83,7 +83,7 @@ body:not(.has-touch) #touch { display: none; }
 .btn input { display: none; }
 
 /* Controls guide */
-.guide { z-index: 5; overflow: auto; padding: 1rem; }
+.guide { z-index: 11; overflow: auto; padding: 1rem; }
 .guide-card { background: var(--bg); border: 2px solid var(--gold); border-radius: 16px; padding: 1rem 1.25rem; max-width: 30rem; text-align: left; }
 .guide-card h2, .guide-card h3 { color: var(--gold); margin: .25rem 0 .5rem; }
 .guide-card table { width: 100%; border-collapse: collapse; font-size: .9rem; }
@@ -163,6 +163,27 @@ body.has-touch .ratings-roster:not([hidden]) ~ .ratings-cards .rc-batter { top: 
   .ratings-roster { max-width: none; }
   body.has-touch .ratings-roster { top: calc(var(--game-h) + 10px); left: auto; right: max(env(safe-area-inset-right), 12px); }
   body:not(.has-touch) .ratings-roster { top: 10px; left: auto; right: 12px; }
+}
+
+/* Runner vs catcher strip (cards.js stripBox): a small box in the game font. Landscape: in the right bar under
+   the pitcher card, just above the stick / A-B area; portrait with touch: full width under the two cards. The
+   cards give up --strip-h of height while it shows. */
+.rc-runners { display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+.rc-runners .rc-gf { display: block; }
+.rc-bases { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.rc-base { display: inline-flex; align-items: center; gap: 5px; }
+.rc-runners .rc-row { margin-top: 0; }
+.rc-runners .rc-label .rc-gf { max-width: 100%; }
+.ratings-cards { --strip-h: 0px; }
+.ratings-cards.has-runners { --strip-h: 112px; }
+.rc-runners { top: auto; bottom: 146px; right: 12px; max-height: 106px; }
+.ratings-cards.has-runners .rc-pitcher { max-height: calc(100% - 52px - 140px - var(--strip-h)); }
+@media (orientation: portrait) {
+  .ratings-cards.has-runners { --strip-h: 76px; }
+  body.has-touch .rc-runners { top: auto; left: 8px; right: 8px; width: auto; bottom: 146px; max-height: 70px; }
+  body.has-touch .rc-runners { flex-flow: row wrap; align-items: center; column-gap: 14px; }
+  body.has-touch .ratings-cards.has-runners .rc-card:not(.rc-runners),
+  body.has-touch .ratings-roster:not([hidden]) ~ .ratings-cards.has-runners .rc-batter { max-height: calc(100% - var(--game-h) - 46px - 142px - var(--strip-h)); }
 }
 
 /* Full roster screen (src/ratings/roster.js) */

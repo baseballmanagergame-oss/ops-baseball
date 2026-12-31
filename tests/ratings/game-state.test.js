@@ -23,6 +23,16 @@ function ram({ phase = 7, side = 0, timeout = 0, mode = PLAYING_MODE } = {}) {
 const players = Array.from({ length: 160 }, (_, i) => ({ team: i >> 4, slot: i & 15, stamina: (i & 15) >= 12 ? 40 + (i & 15) : null }))
 
 describe('readGameState', () => {
+  it('runners: speed value on each occupied base (null when empty), and both lineups', () => {
+    const m = ram()
+    m[RAM.bases[0]] = 1; m[RAM.runnerSpeed[0]] = 0x88
+    m[RAM.bases[2]] = 1; m[RAM.runnerSpeed[2]] = 0x7a
+    m[RAM.runnerSpeed[1]] = 0x90 // stale speed on an empty base: ignored
+    const s = readGameState(m, { players })
+    expect(s.runners).toEqual([0x88, null, 0x7a])
+    expect(s.lineups[1][13]).toBe(0xff)
+    expect(s.lineups[0]).toHaveLength(16)
+  })
   it('inning and which sides are human', () => {
     const m = ram(); m[RAM.inning] = 7
     expect(readGameState(m, { players })).toMatchObject({ inning: 7, humanSides: [true, false] })

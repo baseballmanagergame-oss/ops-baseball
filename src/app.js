@@ -181,6 +181,7 @@ export async function startApp() {
       raw: await store.getSetting('ratings-raw', settingDefault('ratings-raw')),
       pinch: await store.getSetting('ratings-pinch', settingDefault('ratings-pinch')),
       marker: await store.getSetting('ratings-marker', settingDefault('ratings-marker')),
+      runners: await store.getSetting('ratings-runners', settingDefault('ratings-runners')),
     }
   }
 

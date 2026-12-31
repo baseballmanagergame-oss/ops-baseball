@@ -99,6 +99,8 @@ export const RAM = {
   controller: [0xc5, 0xc6], // 0 = human, non-zero = computer
   cpuLevel: 0xe2, // team B's pitchers get cpuLevel x 8 extra stamina in a 1P game
   used: [0x640, 0x650], // same as lineup: 0xFF = used and taken out
+  bases: [0xb3, 0xb4, 0xb5], // non-zero = a runner on first / second / third (the game keeps no runner identity)
+  runnerSpeed: [0xb6, 0xb7, 0xb8], // that runner's speed value (copied from his batter record's speed byte)
 }
 // Field view (docs/rbi-fielding-notes.md "Coordinate system" and "RAM map"). Positions are in the view's own
 // units: H to the right, U up the field; screen x = H - camH, screen y = 235 - U + camU (NES pixels, 240 lines).

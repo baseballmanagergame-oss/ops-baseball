@@ -1,3 +1,4 @@
+import { gradeAgainst } from './grades.js'
 // Turns players (from the ROM), our stats and grades into the exact rows the cards and roster screen show.
 const DASH = '—'
 const POSITIONS = ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF']
@@ -42,6 +43,30 @@ export function batterCard({ players, stats, grades, posmap, slot, spot }) {
     side: p.bats ?? null,
     line: [['AVG', fmt.avg(s?.avg)], ['HR', fmt.num(s?.hr)], ['RBI', fmt.num(s?.rbi)], ['OPS', fmt.avg(s?.ops)], ['SB-CS', fmt.sbcs(s?.sb, s?.cs)]],
     grades: gradeCells(grades[slot], BAT),
+  }
+}
+
+// The catcher: the player holding the catcher's batting spot in this team's live lineup (16 bytes by roster slot,
+// spot 1-9 / 0 bench / 0xFF out), so a substitute who took that spot counts. posmap[0] = the catcher's spot.
+export function catcherSlot(lineup, posmap) {
+  if (!lineup || !posmap) return null
+  const i = lineup.indexOf(posmap[0])
+  return i >= 0 ? i : null
+}
+
+const BASES = ['1B', '2B', '3B']
+// Runner vs catcher strip. runners: speed value on first / second / third, or null (the game keeps no runner names).
+// hitterSpeeds: every hitter's speed value (the Speed grade's population). catcher: { players, grades, slot } of
+// the fielding team, or null. Returns null when nobody is on base.
+export function runnerStrip({ runners, hitterSpeeds, catcher, pitcherHand = null }) {
+  const on = (runners ?? []).map((v, i) => [v, i]).filter(([v]) => v != null)
+  if (!on.length) return null
+  const speedCell = (v) => { const g = gradeAgainst(v, hitterSpeeds); return ['Speed', g ? g.grade : DASH, v] }
+  const c = catcher && catcher.slot != null ? catcher : null
+  return {
+    runners: on.map(([v, i]) => ({ base: BASES[i], grade: speedCell(v) })),
+    catcher: c && { name: c.players[c.slot].name, grade: gradeCells(c.grades[c.slot], [['Arm', 'arm']])[0] },
+    pitcherHand,
   }
 }
 

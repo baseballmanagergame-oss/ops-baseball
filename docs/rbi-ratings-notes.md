@@ -318,6 +318,32 @@ Researched for the runner vs catcher strip (code read in the disassembler, termi
   three snapshots with different runners on first (and one with runners on first and second) had no RAM byte in
   `$0000-$07FF` that followed the runner's roster slot or batting spot (the only matches were box-score counters
   that happened to equal the at-bat count). So the strip cannot name the runner from RAM alone; see the options
-  in the report.
+  in the report (the owner chose a Speed grade per base, no names).
 - Who is catching: the fielding team's lineup (`$0640`/`$0650`, by roster slot) gives the player in the catcher's
   batting spot (the team's catcher spot from `data/rbi-ratings.json` posmap; a substitute takes over that spot).
+
+## Runner vs catcher strip (group 4)
+
+What it shows: each occupied base with a Speed grade of the speed value in `$B6-$B8` (graded against all 120
+hitters' speed values, the same population and cut points as the hitters' Speed grade, via `gradeAgainst`); the
+fielding team's catcher with his Arm grade (a dash if he has no fielding rating); and the pitcher's throwing hand.
+Words are drawn in the game font; "Show raw values" adds the raw speed and arm numbers. Switch: ☰ → Ratings →
+"Runner vs catcher" (on by default).
+
+When it shows: with the cards (new batter, fades with them, back on a timeout), and only while someone is on
+base. It is drawn inside the cards' layer, so it also shows when the cards switch is off (the strip alone), and it
+is hidden where the cards have no room (portrait without touch controls). It is not updated mid-at-bat.
+
+Placement: landscape, in the right bar under the pitcher card, above the area kept for the touch controls; the
+pitcher card gives up height while it shows. Portrait with touch, full width under the two cards.
+
+PC check (Dec 31): Ca vs Bo, human team A. In the top half the catcher came up and was pinch-hit for; the lineup
+then showed the catcher's spot on the bench player's slot and his old slot marked out. In the bottom half, with
+runners on, the strip named that substitute as catcher with his Arm grade (the low arm value in our ratings data
+gave the expected low grade), and runner grades matched `$B6-$B8`. Landscape 1368x743: strip in the right bar
+below the pitcher card, clear of the game picture. Portrait 412x740 (sized frame) with touch: strip spans the
+width under both cards and ends above the space kept for the controls; without touch it is hidden with the cards.
+
+Overlay fix: `.overlay` (tap to start, launch error) now has z-index 10 and the controls guide 11, above the
+cards (2), fielder marker (2), roster button (3) and pinch prompt (5). Checked on the PC: with the guide open the
+cards sit dimmed under its backdrop.

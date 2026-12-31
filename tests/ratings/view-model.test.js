@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { fmt, batterCard, pitcherCard, rosterRows, positionOf } from '../../src/ratings/view-model.js'
+import { fmt, batterCard, pitcherCard, rosterRows, positionOf, catcherSlot, runnerStrip } from '../../src/ratings/view-model.js'
 
 describe('fmt', () => {
   it('formats stats', () => {
@@ -126,5 +126,34 @@ describe('rosterRows', () => {
     expect(rows[0].grades.map((x) => x[0])).toEqual(['Velocity', 'Curve', 'Sinker', 'Stamina'])
     expect(rows[1].stamina).toEqual({ now: 10, full: 40, fraction: 0.25 })
     expect(rows[0].stamina).toBeNull()
+  })
+})
+
+describe('catcherSlot', () => {
+  it('the player in the catcher\'s batting spot (posmap), so a substitute who took over that spot counts', () => {
+    const lineup = [1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0, 9, 0, 0, 0] // posmap: C bats 8th -> slot 7
+    expect(catcherSlot(lineup, posmap)).toBe(7)
+    const sub = lineup.slice(); sub[7] = 0xff; sub[10] = 8 // bench slot 10 replaced him
+    expect(catcherSlot(sub, posmap)).toBe(10)
+    expect(catcherSlot(null, posmap)).toBeNull()
+    expect(catcherSlot(lineup, null)).toBeNull()
+    expect(catcherSlot(new Array(16).fill(0), posmap)).toBeNull()
+  })
+})
+
+describe('runnerStrip', () => {
+  const hitterSpeeds = [100, 110, 120, 130, 140, 150, 160, 170, 180, 190]
+  const base = { hitterSpeeds, catcher: { players, grades, slot: 7 }, pitcherHand: 'L' }
+  it('each occupied base with a Speed grade of the runner\'s own speed value (against all hitters)', () => {
+    const s = runnerStrip({ ...base, runners: [185, null, 95] })
+    expect(s.runners).toEqual([{ base: '1B', grade: ['Speed', 'A', 185] }, { base: '3B', grade: ['Speed', 'F', 95] }])
+    expect(s.catcher).toEqual({ name: 'H7', grade: ['Arm', 'C', 0] })
+    expect(s.pitcherHand).toBe('L')
+  })
+  it('null with nobody on base; a dash for a catcher with no arm rating or none found', () => {
+    expect(runnerStrip({ ...base, runners: [null, null, null] })).toBeNull()
+    const noArm = grades.map((x, i) => (i === 7 ? { ...x, arm: null } : x))
+    expect(runnerStrip({ ...base, catcher: { players, grades: noArm, slot: 7 }, runners: [150, null, null] }).catcher).toEqual({ name: 'H7', grade: ['Arm', '—', null] })
+    expect(runnerStrip({ ...base, catcher: null, runners: [150, null, null] }).catcher).toBeNull()
   })
 })

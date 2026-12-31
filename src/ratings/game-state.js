@@ -54,6 +54,10 @@ export function readGameState(ram, { players = null, layout = RAM } = {}) {
     return s
   })
 
+  const runners = layout.bases == null ? [null, null, null]
+    : layout.bases.map((a, i) => (at(a) ? at(layout.runnerSpeed[i]) : null))
+  const lineups = layout.lineup == null ? [null, null] : layout.lineup.map((base) => Array.from(ram.slice(base, base + PLAYERS_PER_TEAM)))
+
   const types = pair('controller')
   const humans = types.map((t) => t === 0)
   const humanTeam = types.includes(null) || humans[0] === humans[1] ? null : humans[0] ? 0 : 1
@@ -73,6 +77,8 @@ export function readGameState(ram, { players = null, layout = RAM } = {}) {
     stamina: fielding == null ? null : staminas[fielding],
     staminaStart: start,
     used,
+    runners,
+    lineups,
     humanTeam,
   }
 }

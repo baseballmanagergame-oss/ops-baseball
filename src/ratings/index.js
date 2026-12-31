@@ -6,7 +6,7 @@ import { PLAYERS_PER_TEAM } from './rbi-layout.js'
 import { readPlayers, readPitcherBatting } from './rom-players.js'
 import { readGameState } from './game-state.js'
 import { computeGrades } from './grades.js'
-import { batterCard, pitcherCard } from './view-model.js'
+import { catcherSlot, runnerStrip, batterCard, pitcherCard } from './view-model.js'
 import { createCardController } from './card-controller.js'
 import { mountCards } from './cards.js'
 import { openRoster } from './roster.js'
@@ -68,10 +68,11 @@ export function startRatings({
   const none = { stop() {}, setSettings() {}, canOpenRoster: () => false, openRoster() {}, rosterOpen: () => false, promptOpen: () => false, promptInput: () => false, takesUp: () => false }
   if (crc !== PATCHABLE_CRC || !el) return none
 
-  let opts = { cards: true, raw: false, pinch: true, marker: true, ...settings }
+  let opts = { cards: true, raw: false, pinch: true, marker: true, runners: true, ...settings }
   const players = readPlayers(romBytes)
   const all = { players, grades: computeGrades(players, ratingsData, { pitcherBatting: readPitcherBatting(romBytes) }) }
   const font = loadGameFont(romBytes)
+  const hitterSpeeds = players.filter((p) => p.role !== 'pitcher').map((p) => p.speed) // the Speed grade's population
   const teams = new Map()
   const team = (t) => { if (!teams.has(t)) teams.set(t, teamData(t, all)); return teams.get(t) }
 
@@ -81,7 +82,7 @@ export function startRatings({
   let stopped = false
   let roster = null // the open roster screen
 
-  const cards = mountCards(el)
+  const cards = mountCards(el, { font })
 
   // Fielder marker: every animation frame, from the RAM found by the last poll (reads go to the live heap).
   let liveRam = null
@@ -151,12 +152,25 @@ export function startRatings({
     const fit = roomFor(room)
     if (rosterBtn) rosterBtn.hidden = !(fit.rosterButton && canOpenRoster())
     el.classList.toggle('no-room', !fit.cards)
-    if (!opts.cards || !out.show || !fit.cards) return cards.hide()
+    if (!(opts.cards || opts.runners) || !out.show || !fit.cards) return cards.hide()
     const b = s.batter, p = s.pitcher
-    const bc = b?.team != null && b.slot != null ? batterCard({ ...team(b.team), slot: b.slot, spot: s.battingSpot }) : null
-    const pc = p?.team != null && p.slot != null ? pitcherCard({ ...team(p.team), slot: p.slot, stamina: s.stamina, staminaStart: s.staminaStart }) : null
-    if (!bc && !pc) return cards.hide()
-    cards.render(bc, pc, { mode: out.mode, raw: opts.raw })
+    const bc = opts.cards && b?.team != null && b.slot != null ? batterCard({ ...team(b.team), slot: b.slot, spot: s.battingSpot }) : null
+    const pc = opts.cards && p?.team != null && p.slot != null ? pitcherCard({ ...team(p.team), slot: p.slot, stamina: s.stamina, staminaStart: s.staminaStart }) : null
+    const strip = opts.runners ? stripFor(s) : null
+    if (!bc && !pc && !strip) return cards.hide()
+    cards.render(bc, pc, { mode: out.mode, raw: opts.raw, strip })
+  }
+
+  // Runner vs catcher: runners' speed values from RAM (no names: the game keeps none), the fielding team's catcher
+  // from its live lineup, the pitcher's throwing hand.
+  function stripFor(s) {
+    const fielding = s.batting == null ? null : 1 - s.batting
+    const ft = fielding == null ? null : s.teams[fielding]
+    const t = ft == null ? null : team(ft)
+    const slot = t ? catcherSlot(s.lineups?.[fielding], t.posmap) : null
+    const p = s.pitcher
+    const hand = p?.team != null && p.slot != null ? team(p.team).players[p.slot]?.throws ?? null : null
+    return runnerStrip({ runners: s.runners, hitterSpeeds, catcher: slot == null ? null : { players: t.players, grades: t.grades, slot }, pitcherHand: hand })
   }
 
   async function tick() {

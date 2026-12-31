@@ -92,3 +92,54 @@ describe('card layout CSS', () => {
     expect(css).toMatch(/\.rc-card \{[^}]*overflow-y: auto/)
   })
 })
+
+describe('runner vs catcher strip', () => {
+  const strip = {
+    runners: [{ base: '1B', grade: ['Speed', 'A', 185] }, { base: '3B', grade: ['Speed', 'F', 95] }],
+    catcher: { name: 'H7', grade: ['Arm', 'C', 4] },
+    pitcherHand: 'L',
+  }
+  const labels = (el) => [...el.querySelectorAll('[aria-label]')].map((x) => x.getAttribute('aria-label'))
+  it('shows each runner\'s base and Speed grade, the catcher\'s name and Arm grade, and the pitcher\'s hand', () => {
+    const { el, cards } = mount()
+    cards.render(batter, pitcher, { raw: false, strip })
+    const s = el.querySelector('.rc-runners')
+    expect(labels(s)).toEqual(['ON BASE', '1B', '3B', 'C H7', 'ARM', 'P THROWS L'])
+    expect([...s.querySelectorAll('.rc-chip')].map((c) => c.textContent)).toEqual(['A', 'F', 'C'])
+    expect(s.querySelectorAll('.rc-raw')).toHaveLength(0)
+    expect(el.classList.contains('has-runners')).toBe(true)
+  })
+  it('follows Show raw values; a missing catcher or hand is left out', () => {
+    const { el, cards } = mount()
+    cards.render(null, null, { raw: true, strip: { ...strip, catcher: null, pitcherHand: null } })
+    const s = el.querySelector('.rc-runners')
+    expect([...s.querySelectorAll('.rc-raw')].map((x) => x.textContent)).toEqual(['185', '95'])
+    expect(labels(s)).toEqual(['ON BASE', '1B', '3B'])
+    expect(el.classList.contains('show')).toBe(true)
+  })
+  it('no strip: no box and no has-runners class', () => {
+    const { el, cards } = mount()
+    cards.render(batter, pitcher, { raw: false, strip })
+    cards.render(batter, pitcher, { raw: false, strip: null })
+    expect(el.querySelector('.rc-runners')).toBeNull()
+    expect(el.classList.contains('has-runners')).toBe(false)
+  })
+  it('uses the game font when given one', () => {
+    const font = { glyph: () => new Uint8Array(64), has: () => true }
+    const drawn = []
+    const { el, cards } = mount({ font, drawText: (f, t) => { drawn.push(f === font ? t : null); const x = document.createElement('span'); x.setAttribute('aria-label', t); return x } })
+    cards.render(null, null, { strip })
+    expect(drawn).toEqual(['ON BASE', '1B', '3B', 'C H7', 'ARM', 'P THROWS L'])
+    expect(el.querySelector('.rc-runners')).not.toBeNull()
+  })
+})
+
+describe('overlays sit above the ratings layer', () => {
+  it('.overlay (controls guide, tap to start) has a z-index above the cards, marker, prompt and roster button', () => {
+    const css = readFileSync('src/styles.css', 'utf8')
+    const z = (sel) => Number(new RegExp(`${sel.replace('.', '\\.')} \\{[^}]*z-index: (\\d+)`).exec(css)?.[1])
+    for (const top of ['.overlay', '.guide']) {
+      for (const sel of ['.ratings-cards', '.ratings-roster', '.pinch-prompt', '.fielder-marker']) expect(z(top)).toBeGreaterThan(z(sel))
+    }
+  })
+})
